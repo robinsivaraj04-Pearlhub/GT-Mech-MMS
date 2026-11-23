@@ -51,6 +51,7 @@ import MaterialRequests from './pages/MaterialRequests';
 import ToolsLog from './pages/ToolsLog';
 import ToolsMaster from './pages/ToolsMaster';
 import QualityModule from './pages/QualityModule';
+import IsoModule from './pages/IsoModule';
 
 function KeepAlive() {
   useEffect(() => {
@@ -118,7 +119,8 @@ export default function App() {
             <Route path="/budget" element={<Placeholder title="Budget Management" description="Annual and monthly budget planning, maintenance cost tracking, utility costs, variance analysis, and budget approvals." />} />
             <Route path="/vendors" element={<Placeholder title="Vendor Management" description="Vendor details, AMC contracts, service history, performance ratings, and invoice management." />} />
             {/* ISO & Quality */}
-            <Route path="/iso" element={<Placeholder title="ISO Documentation" description="ISO 9001, ISO 14001, ISO 45001 document control, revision history, audit findings, CAPA management." />} />
+            <Route path="/iso" element={<IsoModule />} />
+            <Route path="/iso/:std" element={<IsoModule />} />
             <Route path="/quality" element={<QualityModule />} />
             {/* Other */}
             <Route path="/logbook" element={<Placeholder title="Daily Logbook" description="Shift log with events, power failures, breakdowns, PM completions, safety observations, production losses, and digital signatures." />} />
