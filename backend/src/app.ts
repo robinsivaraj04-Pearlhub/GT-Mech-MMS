@@ -28,6 +28,7 @@ import amcRoutes from './routes/amc';
 import projectRoutes from './routes/projects';
 import pendingJobRoutes from './routes/pendingJobs';
 import materialRequestRoutes from './routes/materialRequests';
+import { toolRouter, loanRouter } from './routes/tools';
 import followupJobRoutes from './routes/followupJobs';
 import reminderRoutes from './routes/reminders';
 import sparePartRoutes from './routes/spareParts';
@@ -64,6 +65,8 @@ app.use('/api/amc',amcRoutes);
 app.use('/api/projects',projectRoutes);
 app.use('/api/pending-jobs',pendingJobRoutes);
 app.use('/api/material-requests',materialRequestRoutes);
+app.use('/api/tools',toolRouter);            // Tools digital log: register
+app.use('/api/tool-loans',loanRouter);       // Tools digital log: issue / return
 app.use('/api/followup-jobs',followupJobRoutes);
 app.use('/api/reminders',reminderRoutes);
 app.use('/api/spare-parts',sparePartRoutes);

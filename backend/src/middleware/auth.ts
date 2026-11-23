@@ -66,6 +66,8 @@ const ENGINEER_WRITE_PREFIXES = [
   '/followup-jobs',        // Job Tracker: follow-ups
   '/reminders',            // Job Tracker: reminders
   '/material-requests',    // Material Request: raise / edit / cancel own (approval is manager-only in the route)
+  '/tools',                // Tools log: register (delete is manager-only in the route)
+  '/tool-loans',           // Tools log: issue / return / extend
 ];
 export function engineerWriteScope(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
