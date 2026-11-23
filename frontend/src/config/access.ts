@@ -12,6 +12,7 @@ const ENGINEER_PAGES = [
   '/job-tracker',                                                 // Job Tracker: add / update jobs from site work
   '/material-requests',                                           // Material Request: raise; approval is Manager / Deputy only
   '/tools-log',                                                   // Tools log: issue / return / inspect tools
+  '/tools-master',                                                // Tools master list + monthly audit
   '/attendance',                                                  // Employee attendance — view only
   '/org-chart',                                                   // Org Chart + team summary — view only
   '/notifications', '/settings',                                  // own notifications, change password

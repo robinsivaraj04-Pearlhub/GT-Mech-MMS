@@ -1,6 +1,7 @@
 import { Router, Request } from 'express';
 import Tool from '../models/Tool';
 import ToolLoan from '../models/ToolLoan';
+import ToolAudit from '../models/ToolAudit';
 import User from '../models/User';
 
 // ── /api/tools — tool register, /api/tool-loans — issue / return log ──
@@ -23,26 +24,88 @@ async function outQty(toolId: string, exceptLoan?: string): Promise<number> {
 }
 
 // ─── Register ───
-const TOOL_FIELDS = ['toolCode', 'name', 'category', 'make', 'serialNo', 'quantity', 'unit', 'homeLocation', 'condition', 'calibrationDue', 'remarks'];
+const TOOL_FIELDS = ['toolCode', 'name', 'category', 'make', 'modelNo', 'serialNo', 'purchaseDate', 'cost', 'quantity', 'unit', 'homeLocation', 'condition', 'calibrationDue', 'remarks'];
 
 toolRouter.get('/', async (_req, res) => {
   const tools: any[] = await Tool.find().sort({ toolCode: 1 }).lean();
   const open: any[] = await ToolLoan.find({ status: 'Issued' }).lean();
+  const audits: any[] = await ToolAudit.find().sort({ month: -1 }).lean();
+  const lastAudit = new Map<string, any>();
+  audits.forEach(a => { const p = lastAudit.get(a.toolId); if (!p || a.month > p.month) lastAudit.set(a.toolId, a); });
   res.json(tools.map(t => {
     const loans = open.filter(l => l.toolId === String(t._id));
     const issued = loans.reduce((s, l) => s + (Number(l.quantity) || 0), 0);
-    return { ...out(t), issuedQty: issued, available: Math.max(0, (Number(t.quantity) || 0) - issued), holders: loans.map(l => l.issuedToName) };
+    const la = lastAudit.get(String(t._id));
+    return { ...out(t), issuedQty: issued, available: Math.max(0, (Number(t.quantity) || 0) - issued), holders: loans.map(l => l.issuedToName),
+      lastAudit: la ? { month: la.month, status: la.status, checkedBy: la.checkedBy, checkedAt: la.checkedAt } : null };
   }));
+});
+
+// Next free TL-nnn codes
+async function nextCodes(n: number): Promise<string[]> {
+  const all: any[] = await Tool.find({}, { toolCode: 1 }).lean();
+  let max = Math.max(0, ...all.map(t => parseInt(String(t.toolCode || '').replace(/^TL-/, ''))).filter(x => !isNaN(x)));
+  return Array.from({ length: n }, () => `TL-${String(++max).padStart(3, '0')}`);
+}
+
+// ─── Monthly audit ───
+toolRouter.get('/audits', async (req, res) => {
+  const month = String(req.query.month || '');
+  if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ message: 'month=YYYY-MM is required' });
+  res.json((await ToolAudit.find({ month }).lean()).map(out));
+});
+// Record (or change) one tool's check for a month; status '' clears it
+toolRouter.post('/audits', async (req, res) => {
+  const month = String(req.body?.month || ''), toolId = String(req.body?.toolId || ''), status = String(req.body?.status || '');
+  if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ message: 'Select the audit month' });
+  if (month > new Date().toISOString().slice(0, 7)) return res.status(400).json({ message: 'Cannot audit a future month' });
+  const tool: any = await Tool.findById(toolId).lean();
+  if (!tool) return res.status(404).json({ message: 'Tool not found' });
+  const existing: any = await ToolAudit.findOne({ month, toolId }).lean();
+  if (!status) {
+    if (existing) await ToolAudit.findByIdAndDelete(existing._id);
+    return res.json({ message: 'Cleared', toolId, month });
+  }
+  if (!['Verified', 'With user', 'Damaged', 'Missing'].includes(status)) return res.status(400).json({ message: 'Invalid audit status' });
+  const remarks = String(req.body?.remarks || '').trim();
+  if (['Damaged', 'Missing'].includes(status) && !remarks) return res.status(400).json({ message: 'Add a remark for a damaged or missing tool' });
+  const set: any = { month, toolId, toolCode: tool.toolCode, status, remarks, checkedBy: await who(req), checkedAt: new Date() };
+  const doc = existing ? await ToolAudit.findByIdAndUpdate(existing._id, { $set: set }, { new: true }) : await ToolAudit.create(set);
+  if (status === 'Damaged' && tool.condition === 'Good') await Tool.findByIdAndUpdate(toolId, { $set: { condition: 'Under repair' } });
+  res.json(out(doc));
+});
+
+// Bulk import from Excel (rows already mapped to tool fields); duplicates by code or serial no. are skipped
+toolRouter.post('/import', async (req, res) => {
+  const rows: any[] = Array.isArray(req.body?.rows) ? req.body.rows : [];
+  if (!rows.length) return res.status(400).json({ message: 'No rows to import' });
+  if (rows.length > 2000) return res.status(400).json({ message: 'Import at most 2000 rows at a time' });
+  const existing: any[] = await Tool.find({}, { toolCode: 1, serialNo: 1 }).lean();
+  const codes = new Set(existing.map(t => String(t.toolCode || '').trim().toLowerCase()).filter(Boolean));
+  const serials = new Set(existing.map(t => String(t.serialNo || '').trim().toLowerCase()).filter(Boolean));
+  const skipped: string[] = []; const toCreate: any[] = [];
+  rows.forEach((r, i) => {
+    const b: any = pick(r, TOOL_FIELDS);
+    const name = String(b.name || '').trim();
+    const code = String(b.toolCode || '').trim(), sn = String(b.serialNo || '').trim();
+    if (!name) { skipped.push(`Row ${i + 2}: no description`); return; }
+    if (code && codes.has(code.toLowerCase())) { skipped.push(`Row ${i + 2}: code ${code} already exists`); return; }
+    if (sn && serials.has(sn.toLowerCase())) { skipped.push(`Row ${i + 2}: serial no. ${sn} already exists`); return; }
+    if (code) codes.add(code.toLowerCase()); if (sn) serials.add(sn.toLowerCase());
+    b.quantity = Number(b.quantity) > 0 ? Number(b.quantity) : 1; b.cost = Number(b.cost) || 0;
+    if (!['Good', 'Under repair', 'Out of service'].includes(b.condition)) b.condition = 'Good';
+    toCreate.push(b);
+  });
+  const fresh = await nextCodes(toCreate.filter(b => !String(b.toolCode || '').trim()).length);
+  for (const b of toCreate) { if (!String(b.toolCode || '').trim()) b.toolCode = fresh.shift(); await Tool.create(b); }
+  res.json({ created: toCreate.length, skipped });
 });
 
 toolRouter.post('/', async (req, res) => {
   const body: any = pick(req.body, TOOL_FIELDS);
   if (!String(body.name || '').trim()) return res.status(400).json({ message: 'Tool name is required' });
-  if (!String(body.toolCode || '').trim()) {
-    const all: any[] = await Tool.find({}, { toolCode: 1 }).lean();
-    const nums = all.map(t => parseInt(String(t.toolCode || '').replace(/^TL-/, ''))).filter(n => !isNaN(n));
-    body.toolCode = `TL-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0')}`;
-  } else if (await Tool.findOne({ toolCode: String(body.toolCode).trim() }).lean()) {
+  if (!String(body.toolCode || '').trim()) body.toolCode = (await nextCodes(1))[0];
+  else if (await Tool.findOne({ toolCode: String(body.toolCode).trim() }).lean()) {
     return res.status(400).json({ message: `Tool code ${body.toolCode} already exists` });
   }
   res.status(201).json(out(await Tool.create(body)));

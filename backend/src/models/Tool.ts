@@ -1,12 +1,15 @@
 import mongoose, { Schema } from 'mongoose';
 
-// Tool register — every tool / tool set the E&I team owns and lends out.
+// Tools master list — every tool / tool set the E&I department owns (used by the Tools Log and monthly audit).
 const ToolSchema = new Schema({
   toolCode:       { type: String, default: '' },              // TL-001 (auto) or own tag
   name:           { type: String, required: true, trim: true },
   category:       { type: String, default: '' },              // Power tool, Hand tool, Test instrument …
   make:           { type: String, default: '' },
+  modelNo:        { type: String, default: '' },
   serialNo:       { type: String, default: '' },
+  purchaseDate:   { type: String, default: '' },              // YYYY-MM-DD
+  cost:           { type: Number, default: 0 },               // AED per unit (optional)
   quantity:       { type: Number, default: 1, min: 0 },
   unit:           { type: String, default: 'Nos' },
   homeLocation:   { type: String, default: '' },              // where it is kept (store / cabinet / rack)
