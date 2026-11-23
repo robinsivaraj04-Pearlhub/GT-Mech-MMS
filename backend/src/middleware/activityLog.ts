@@ -5,7 +5,7 @@ import User from '../models/User';
 
 // API path (first segment after /api) → module name shown in the log
 const MODULES: Record<string, string> = {
-  'material-requests': 'Material Request', 'pending-jobs': 'Job Tracker', 'followup-jobs': 'Job Tracker – Follow-up', 'reminders': 'Job Tracker – Reminders',
+  'material-requests': 'Material Request', 'tools': 'Tools Log – Register', 'tool-loans': 'Tools Log', 'pending-jobs': 'Job Tracker', 'followup-jobs': 'Job Tracker – Follow-up', 'reminders': 'Job Tracker – Reminders',
   'purchase-followup': 'E&I Purchase Status', 'purchase-rfq': 'RFQ Management', 'purchase-po': 'PO Follow-up',
   'outsource': 'Outsource Work Entry', 'contracts': 'Contract Master',
   'equipment': 'Rental Equipment Master', 'equipment-entries': 'Rental Work Entry',
@@ -17,7 +17,7 @@ const MODULES: Record<string, string> = {
 };
 export const moduleOf = (path: string) => { const seg = path.split('/').filter(Boolean)[0] || ''; return MODULES[seg] || seg; };
 
-const LABEL_FIELDS = ['description', 'itemDescription', 'title', 'subject', 'name', 'empName', 'rfqNo', 'poNo', 'prNumber', 'role', 'code', 'personName', 'equipmentName', 'contractNo', 'jobId'];
+const LABEL_FIELDS = ['description', 'itemDescription', 'toolName', 'title', 'subject', 'name', 'empName', 'rfqNo', 'poNo', 'prNumber', 'role', 'code', 'personName', 'equipmentName', 'contractNo', 'jobId'];
 const SKIP_FIELDS = new Set(['_id', 'id', '__v', 'createdAt', 'updatedAt', 'statusHistory', 'password', 'paymentHistory', 'photo', 'file', 'fileData', 'documents']);
 
 function labelOf(...objs: any[]): string {
@@ -52,6 +52,7 @@ const MODEL_OF: Record<string, string> = {
   'outsource': 'OutsourceEntry', 'contracts': 'Contract', 'equipment': 'Equipment', 'equipment-entries': 'EquipmentEntry',
   'accessories': 'AccessoryEntry', 'employees': 'Employee', 'org-positions': 'OrgPosition', 'assets': 'Asset',
   'spare-parts': 'SparePart', 'projects': 'Project', 'quality': 'QualityRecord', 'calibration': 'Calibration', 'breakdowns': 'Breakdown',
+  'tools': 'Tool', 'tool-loans': 'ToolLoan',
 };
 async function findRecord(path: string): Promise<any> {
   const [seg, id] = path.split('/').filter(Boolean);

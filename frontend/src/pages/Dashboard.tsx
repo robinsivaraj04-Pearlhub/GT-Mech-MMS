@@ -5,6 +5,7 @@ import {
 import {
   AlertTriangle, CheckCircle, CheckCircle2, Clock, Users, DollarSign, ShoppingCart, PackageCheck,
   ClipboardList, CalendarCheck, ChevronRight, Calendar, Bell, Repeat, FileText, Zap, RefreshCw,
+  Hammer,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -90,6 +91,7 @@ export default function Dashboard() {
   const [outDash, setOutDash] = useState<any>({});
   const [rentalEntries, setRentalEntries] = useState<any[]>([]);
   const [accEntries, setAccEntries] = useState<any[]>([]);
+  const [toolLoans, setToolLoans] = useState<any[]>([]);
 
   const load = () => {
     setLoading(true);
@@ -106,9 +108,10 @@ export default function Dashboard() {
       apiFetch('/api/outsource/dashboard').catch(() => ({})),
       apiFetch(`/api/equipment-entries?from=${from}&to=${to}&limit=2000`).then((d: any) => d?.entries || []).catch(() => []),
       apiFetch(`/api/accessories?from=${from}&to=${to}&limit=2000`).then((d: any) => d?.entries || []).catch(() => []),
-    ]).then(([j, f, r, p, t, a, o, od, re, ac]) => {
+      apiFetch('/api/tool-loans').then(arr).catch(() => []),
+    ]).then(([j, f, r, p, t, a, o, od, re, ac, tl]) => {
       setJobs(j); setFollowups(f); setReminders(r); setPurchases(p); setTeam(t); setAttMonth(a);
-      setOrg(o); setOutDash(od || {}); setRentalEntries(re); setAccEntries(ac);
+      setOrg(o); setOutDash(od || {}); setRentalEntries(re); setAccEntries(ac); setToolLoans(tl);
     }).finally(() => setLoading(false));
   };
   useEffect(load, []);
@@ -294,6 +297,16 @@ export default function Dashboard() {
             <button onClick={() => go('/purchase/followup')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontSize: 12, fontWeight: 700, border: '1px solid #FDE68A', background: '#FFFBEB', color: '#B45309' }}>
               <ShoppingCart size={14}/> {P.pending.length} Pending Purchase{P.pending.length === 1 ? '' : 's'}
             </button>
+            {(() => {
+              const out = toolLoans.filter((l: any) => l.status === 'Issued');
+              const late = out.filter((l: any) => l.expectedReturn && parseDay(l.expectedReturn)! < today0);
+              return out.length > 0 && (
+                <button onClick={() => go('/tools-log')} title={late.map((l: any) => `${l.toolName} — ${l.issuedToName}`).join('\n')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontSize: 12, fontWeight: 700,
+                  border: `1px solid ${late.length ? '#FECACA' : '#E2E8F0'}`, background: late.length ? '#FEF2F2' : '#fff', color: late.length ? '#DC2626' : '#475569' }}>
+                  <Hammer size={14}/> {late.length ? `${late.length} Tool${late.length === 1 ? '' : 's'} Overdue` : `${out.length} Tool${out.length === 1 ? '' : 's'} Out`}
+                </button>
+              );
+            })()}
             <button onClick={load} title="Refresh" style={{ padding: '8px 10px', borderRadius: 10, cursor: 'pointer', border: '1px solid #E2E8F0', background: '#fff', color: '#64748B', display: 'flex', alignItems: 'center' }}>
               <RefreshCw size={14} style={{ animation: loading ? 'spin 1s linear infinite' : undefined }}/>
             </button>
