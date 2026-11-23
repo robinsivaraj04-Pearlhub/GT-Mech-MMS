@@ -14,6 +14,7 @@ const BREADCRUMB_MAP: Record<string, string> = {
   '/work-orders':          'Work Orders',
   '/predictive':           'Predictive Maintenance',
   '/job-tracker':          'Job Tracker',
+  '/material-requests':    'Material Request',
   '/assets':               'Asset Management',
   '/machines':             'Machine Master Data',
   '/calibration':          'Calibration Management',

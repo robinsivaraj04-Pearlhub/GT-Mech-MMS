@@ -47,6 +47,7 @@ import PurchaseCosting from './pages/PurchaseCosting';
 import FinanceEIPurReport from './pages/FinanceEIPurReport';
 import AMC from './pages/AMC';
 import JobTracker from './pages/JobTracker';
+import MaterialRequests from './pages/MaterialRequests';
 import QualityModule from './pages/QualityModule';
 
 function KeepAlive() {
@@ -89,6 +90,7 @@ export default function App() {
             {/* AMC */}
             <Route path="/amc" element={<AMC />} />
             <Route path="/job-tracker" element={<JobTracker />} />
+            <Route path="/material-requests" element={<MaterialRequests />} />
             {/* Spare Parts */}
             <Route path="/spare-parts" element={<SpareParts />} />
             {/* Energy */}

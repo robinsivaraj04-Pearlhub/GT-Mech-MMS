@@ -10,6 +10,7 @@ const ENGINEER_PAGES = [
   '/purchase/rfq',                                                // Purchase: RFQ creation
   '/purchase/followup',                                           // E&I Purchase Status — view only
   '/job-tracker',                                                 // Job Tracker: add / update jobs from site work
+  '/material-requests',                                           // Material Request: raise; approval is Manager / Deputy only
   '/attendance',                                                  // Employee attendance — view only
   '/org-chart',                                                   // Org Chart + team summary — view only
   '/notifications', '/settings',                                  // own notifications, change password
