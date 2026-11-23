@@ -5,7 +5,7 @@ import User from '../models/User';
 
 // API path (first segment after /api) → module name shown in the log
 const MODULES: Record<string, string> = {
-  'pending-jobs': 'Job Tracker', 'followup-jobs': 'Job Tracker – Follow-up', 'reminders': 'Job Tracker – Reminders',
+  'material-requests': 'Material Request', 'pending-jobs': 'Job Tracker', 'followup-jobs': 'Job Tracker – Follow-up', 'reminders': 'Job Tracker – Reminders',
   'purchase-followup': 'E&I Purchase Status', 'purchase-rfq': 'RFQ Management', 'purchase-po': 'PO Follow-up',
   'outsource': 'Outsource Work Entry', 'contracts': 'Contract Master',
   'equipment': 'Rental Equipment Master', 'equipment-entries': 'Rental Work Entry',

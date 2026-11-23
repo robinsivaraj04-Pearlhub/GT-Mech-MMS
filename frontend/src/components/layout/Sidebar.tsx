@@ -25,6 +25,7 @@ const navItems: NavItem[] = [
     label: 'Maintenance',  icon: <Wrench size={16} />,
     children: [
       { label: 'Job Tracker',    path: '/job-tracker',  icon: <Bell size={14} /> },
+      { label: 'Material Request', path: '/material-requests', icon: <ClipboardList size={14} /> },
     ],
   },
   {
