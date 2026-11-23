@@ -75,30 +75,58 @@ toolRouter.post('/audits', async (req, res) => {
   res.json(out(doc));
 });
 
-// Bulk import from Excel (rows already mapped to tool fields); duplicates by code or serial no. are skipped
+// Bulk import / update from Excel (rows already mapped to tool fields).
+// A row whose Tool code (or, without a code, Serial no.) matches an existing tool updates it —
+// blank cells keep the current value; other rows are added as new tools.
 toolRouter.post('/import', async (req, res) => {
   const rows: any[] = Array.isArray(req.body?.rows) ? req.body.rows : [];
   if (!rows.length) return res.status(400).json({ message: 'No rows to import' });
   if (rows.length > 2000) return res.status(400).json({ message: 'Import at most 2000 rows at a time' });
-  const existing: any[] = await Tool.find({}, { toolCode: 1, serialNo: 1 }).lean();
-  const codes = new Set(existing.map(t => String(t.toolCode || '').trim().toLowerCase()).filter(Boolean));
-  const serials = new Set(existing.map(t => String(t.serialNo || '').trim().toLowerCase()).filter(Boolean));
-  const skipped: string[] = []; const toCreate: any[] = [];
+  const existing: any[] = await Tool.find().lean();
+  const open: any[] = await ToolLoan.find({ status: 'Issued' }).lean();
+  const key = (v: any) => String(v ?? '').trim().toLowerCase();
+  const byCode = new Map(existing.filter(t => key(t.toolCode)).map(t => [key(t.toolCode), t]));
+  const bySerial = new Map(existing.filter(t => key(t.serialNo)).map(t => [key(t.serialNo), t]));
+  const seen = new Set<string>(); const newSerials = new Set<string>();
+  const skipped: string[] = []; const toCreate: any[] = []; const toUpdate: [string, any][] = [];
+  let unchanged = 0;
   rows.forEach((r, i) => {
+    const row = `Row ${i + 2}`;
     const b: any = pick(r, TOOL_FIELDS);
-    const name = String(b.name || '').trim();
-    const code = String(b.toolCode || '').trim(), sn = String(b.serialNo || '').trim();
-    if (!name) { skipped.push(`Row ${i + 2}: no description`); return; }
-    if (code && codes.has(code.toLowerCase())) { skipped.push(`Row ${i + 2}: code ${code} already exists`); return; }
-    if (sn && serials.has(sn.toLowerCase())) { skipped.push(`Row ${i + 2}: serial no. ${sn} already exists`); return; }
-    if (code) codes.add(code.toLowerCase()); if (sn) serials.add(sn.toLowerCase());
-    b.quantity = Number(b.quantity) > 0 ? Number(b.quantity) : 1; b.cost = Number(b.cost) || 0;
-    if (!['Good', 'Under repair', 'Out of service'].includes(b.condition)) b.condition = 'Good';
-    toCreate.push(b);
+    Object.keys(b).forEach(k => { if (typeof b[k] === 'string') b[k] = b[k].trim(); if (b[k] === '' || b[k] === null) delete b[k]; });
+    if (b.quantity !== undefined) { b.quantity = Number(b.quantity); if (!(b.quantity >= 0)) { skipped.push(`${row}: quantity “${r.quantity}” is not a number`); return; } }
+    if (b.cost !== undefined) { b.cost = Number(String(b.cost).replace(/[^\d.]/g, '')) || 0; }
+    for (const d of ['purchaseDate', 'calibrationDue']) if (b[d] !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(b[d])) { skipped.push(`${row}: date “${b[d]}” not understood (use DD/MM/YYYY)`); return; }
+    if (b.condition !== undefined) {
+      const c = ['Good', 'Under repair', 'Out of service'].find(x => x.toLowerCase() === key(b.condition));
+      if (!c) { skipped.push(`${row}: condition “${b.condition}” must be Good / Under repair / Out of service`); return; }
+      b.condition = c;
+    }
+    const match = (b.toolCode && byCode.get(key(b.toolCode))) || (!b.toolCode && b.serialNo && bySerial.get(key(b.serialNo))) || null;
+    if (match) {
+      const id = String(match._id);
+      if (seen.has(id)) { skipped.push(`${row}: ${match.toolCode} appears twice in the file`); return; }
+      seen.add(id);
+      if (b.serialNo && key(b.serialNo) !== key(match.serialNo) && bySerial.has(key(b.serialNo))) { skipped.push(`${row}: serial no. ${b.serialNo} belongs to ${bySerial.get(key(b.serialNo)).toolCode}`); return; }
+      const out = open.filter(l => l.toolId === id).reduce((s, l) => s + (Number(l.quantity) || 0), 0);
+      if (b.quantity !== undefined && b.quantity < out) { skipped.push(`${row}: ${match.toolCode} has ${out} issued now — quantity can't be ${b.quantity}`); return; }
+      delete b.toolCode;
+      const changes = Object.fromEntries(Object.entries(b).filter(([k, v]) => String(v) !== String(match[k] ?? '')));
+      if (!Object.keys(changes).length) { unchanged++; return; }
+      toUpdate.push([id, changes]);
+    } else {
+      if (!b.name) { skipped.push(`${row}: ${b.toolCode ? `code ${b.toolCode} not found and ` : ''}no description`); return; }
+      if (b.serialNo && (bySerial.has(key(b.serialNo)) || newSerials.has(key(b.serialNo)))) { skipped.push(`${row}: serial no. ${b.serialNo} already exists${bySerial.has(key(b.serialNo)) ? ` (${bySerial.get(key(b.serialNo)).toolCode})` : ''}`); return; }
+      if (b.toolCode && toCreate.some(x => key(x.toolCode) === key(b.toolCode))) { skipped.push(`${row}: code ${b.toolCode} appears twice in the file`); return; }
+      if (b.serialNo) newSerials.add(key(b.serialNo));
+      b.quantity = b.quantity > 0 ? b.quantity : 1;
+      toCreate.push(b);
+    }
   });
-  const fresh = await nextCodes(toCreate.filter(b => !String(b.toolCode || '').trim()).length);
-  for (const b of toCreate) { if (!String(b.toolCode || '').trim()) b.toolCode = fresh.shift(); await Tool.create(b); }
-  res.json({ created: toCreate.length, skipped });
+  const fresh = await nextCodes(toCreate.filter(b => !b.toolCode).length);
+  for (const b of toCreate) { if (!b.toolCode) b.toolCode = fresh.shift(); await Tool.create(b); }
+  for (const [id, changes] of toUpdate) await Tool.findByIdAndUpdate(id, { $set: changes }, { runValidators: true });
+  res.json({ created: toCreate.length, updated: toUpdate.length, unchanged, skipped });
 });
 
 toolRouter.post('/', async (req, res) => {
