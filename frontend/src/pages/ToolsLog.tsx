@@ -14,7 +14,7 @@ interface LoanHistory { action: string; by: string; at: string; comment: string;
 interface Loan {
   id: string; loanNo: string; toolId: string; toolCode: string; toolName: string; quantity: number; accessories: string; conditionOut: string;
   issuedByName: string; issuedByEmpId: string; issuedToType: string; issuedToName: string; issuedToEmpId: string; issuedToCompany: string; issuedToPhone: string;
-  purpose: string; workLocation: string; issueDate: string; expectedReturn: string; status: 'Issued' | 'Returned' | 'Lost';
+  purpose: string; workLocation: string; issueDate: string; expectedReturn: string; status: 'Pending' | 'Rejected' | 'Issued' | 'Returned' | 'Lost'; approvedBy?: string; approvedAt?: string; decisionComment?: string;
   returnDate: string; returnedByName: string; receivedByName: string; inspectedByName: string; quantityReturned: number; conditionIn: string;
   inspectionRemarks: string; storageLocation: string; recordedBy: string; recordedById: string; history: LoanHistory[]; createdAt: string;
 }
@@ -40,7 +40,7 @@ const BLANK_ISSUE = { toolId: '', toolName: '', quantity: '1', accessories: '', 
   issuedToName: '', issuedToEmpId: '', issuedToCompany: '', issuedToPhone: '', purpose: '', workLocation: '', issueDate: '', expectedReturn: '' };
 const BLANK_RETURN = { returnDate: '', returnedByName: '', receivedByName: '', inspectedByName: '', quantityReturned: '1', conditionIn: 'Good', inspectionRemarks: '', storageLocation: '' };
 
-type Tab = 'out' | 'overdue' | 'returned' | 'all';
+type Tab = 'pending' | 'out' | 'overdue' | 'returned' | 'all';
 
 export default function ToolsLog() {
   const { user } = useAuth();
@@ -65,6 +65,7 @@ export default function ToolsLog() {
   const [ret, setRet] = useState<{ loan: Loan; f: typeof BLANK_RETURN } | null>(null);
   const [ext, setExt] = useState<{ loan: Loan; date: string; comment: string } | null>(null);
   const [remind, setRemind] = useState<Loan | null>(null);
+  const [rej, setRej] = useState<{ loan: Loan; comment: string } | null>(null);
 
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -90,6 +91,7 @@ export default function ToolsLog() {
   const stats = useMemo(() => ({
     tools: tools.length, units: tools.reduce((t, x) => t + (Number(x.quantity) || 0), 0),
     out: loans.filter(l => l.status === 'Issued').length,
+    pending: loans.filter(l => l.status === 'Pending').length,
     overdue: loans.filter(isOverdue).length,
     returnedMonth: loans.filter(l => l.status === 'Returned' && (l.returnDate || '').startsWith(month)).length,
     problem: loans.filter(l => l.status === 'Lost').length + tools.filter(t => t.condition !== 'Good').length,
@@ -97,10 +99,10 @@ export default function ToolsLog() {
 
   const shownLoans = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return loans.filter(l => (tab === 'all' || (tab === 'out' && l.status === 'Issued') || (tab === 'overdue' && isOverdue(l)) || (tab === 'returned' && l.status !== 'Issued'))
+    return loans.filter(l => (tab === 'all' || (tab === 'out' && l.status === 'Issued') || (tab === 'overdue' && isOverdue(l)) || (tab === 'returned' && (l.status === 'Returned' || l.status === 'Lost')) || (tab === 'pending' && l.status === 'Pending'))
       && (!t || `${l.loanNo} ${l.toolCode} ${l.toolName} ${l.issuedToName} ${l.issuedToCompany} ${l.issuedByName} ${l.purpose} ${l.workLocation} ${l.storageLocation} ${l.inspectedByName} ${l.receivedByName}`.toLowerCase().includes(t)))
       .sort((a, b) => tab === 'returned' ? (b.returnDate || '').localeCompare(a.returnDate || '')
-        : a.status !== b.status ? (a.status === 'Issued' ? -1 : 1)
+        : a.status !== b.status ? ((a.status === 'Pending' ? -2 : a.status === 'Issued' ? -1 : 0) - (b.status === 'Pending' ? -2 : b.status === 'Issued' ? -1 : 0))
         : a.status === 'Issued' ? (a.expectedReturn || '').localeCompare(b.expectedReturn || '') : (b.issueDate || '').localeCompare(a.issueDate || ''));
   }, [loans, tab, q]);
   const places = useMemo(() => [...new Set([...STORE_PLACES, ...tools.map(t => t.homeLocation).filter(Boolean)])], [tools]);
@@ -125,7 +127,7 @@ export default function ToolsLog() {
     try {
       const body = JSON.stringify({ ...issue, quantity: Number(issue.quantity) || 1 });
       if (issueEditId) replaceLoan(await apiFetch(`/api/tool-loans/${issueEditId}`, { method: 'PUT', body }));
-      else { const l = await apiFetch('/api/tool-loans', { method: 'POST', body }); setLoans(ls => [l, ...ls]); setTab('out'); }
+      else { const l = await apiFetch('/api/tool-loans', { method: 'POST', body }); setLoans(ls => [l, ...ls]); setTab(l.status === 'Pending' ? 'pending' : 'out'); }
       await reloadTools(); setIssue(null); setIssueEditId(null);
     } catch (e: any) { alert(e?.message || 'Could not save'); }
     finally { setSaving(false); }
@@ -160,8 +162,15 @@ export default function ToolsLog() {
     catch (e: any) { alert(e?.message || 'Could not extend'); }
     finally { setSaving(false); }
   };
-  const removeLoan = async (l: Loan) => {
-    if (!window.confirm(`Delete ${l.loanNo} permanently?`)) return;
+  const decideLoan = async (l: Loan, decision: 'Approved' | 'Rejected', comment = '') => {
+    if (decision === 'Approved' && !window.confirm(`Approve ${l.loanNo}: ${l.toolName}${l.quantity > 1 ? ` × ${l.quantity}` : ''} to ${l.issuedToName}?`)) return false;
+    setSaving(true);
+    try { replaceLoan(await apiFetch(`/api/tool-loans/${l.id}/decision`, { method: 'POST', body: JSON.stringify({ decision, comment }) })); await reloadTools(); return true; }
+    catch (e: any) { alert(e?.message || 'Could not save the decision'); return false; }
+    finally { setSaving(false); }
+  };
+  const removeLoan = async (l: Loan, cancel = false) => {
+    if (!window.confirm(cancel ? `Cancel request ${l.loanNo}?` : `Delete ${l.loanNo} permanently?`)) return;
     try { await apiFetch(`/api/tool-loans/${l.id}`, { method: 'DELETE' }); setLoans(ls => ls.filter(x => x.id !== l.id)); await reloadTools(); }
     catch (e: any) { alert(e?.message || 'Could not delete'); }
   };
@@ -246,6 +255,7 @@ export default function ToolsLog() {
   );
 
   const dueCell = (l: Loan) => {
+    if (l.status === 'Pending' || l.status === 'Rejected') return <div style={{ color: '#475569' }}>{fmtD(l.expectedReturn)}</div>;
     if (l.status !== 'Issued') {
       const late = l.expectedReturn && l.returnDate ? daysBetween(l.expectedReturn, l.returnDate) : 0;
       return <><div style={{ color: '#475569' }}>{fmtD(l.expectedReturn)}</div>{late > 0 && <div style={{ fontSize: 10, color: '#B45309', fontWeight: 700 }}>returned {late}d late</div>}</>;
@@ -258,11 +268,12 @@ export default function ToolsLog() {
     </>;
   };
   const statusChip = (l: Loan) => {
-    const s = isOverdue(l) ? { t: 'Overdue', bg: '#FEE2E2', c: '#B91C1C' } : l.status === 'Issued' ? { t: 'With taker', bg: '#DBEAFE', c: '#1D4ED8' } : l.status === 'Lost' ? { t: 'Lost', bg: '#FEE2E2', c: '#7F1D1D' } : { t: 'Returned', bg: '#DCFCE7', c: '#15803D' };
-    return <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 12, fontSize: 11, fontWeight: 700, background: s.bg, color: s.c, whiteSpace: 'nowrap' }}>{s.t}</span>;
+    const s = l.status === 'Pending' ? { t: 'Waiting approval', bg: '#FEF3C7', c: '#B45309' } : l.status === 'Rejected' ? { t: 'Rejected', bg: '#F1F5F9', c: '#64748B' }
+      : isOverdue(l) ? { t: 'Overdue', bg: '#FEE2E2', c: '#B91C1C' } : l.status === 'Issued' ? { t: 'With taker', bg: '#DBEAFE', c: '#1D4ED8' } : l.status === 'Lost' ? { t: 'Lost', bg: '#FEE2E2', c: '#7F1D1D' } : { t: 'Returned', bg: '#DCFCE7', c: '#15803D' };
+    return <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 12, fontSize: 11, fontWeight: 700, background: s.bg, color: s.c, whiteSpace: l.status === 'Pending' ? 'normal' : 'nowrap', lineHeight: 1.3 }}>{s.t}</span>;
   };
 
-  const tabs: [Tab, string, number][] = [['out', 'Out now', stats.out], ['overdue', 'Overdue', stats.overdue], ['returned', 'Returned', loans.filter(l => l.status !== 'Issued').length], ['all', 'All records', loans.length]];
+  const tabs: [Tab, string, number][] = [['pending', 'Waiting approval', stats.pending], ['out', 'Out now', stats.out], ['overdue', 'Overdue', stats.overdue], ['returned', 'Returned', loans.filter(l => l.status === 'Returned' || l.status === 'Lost').length], ['all', 'All records', loans.length]];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -276,7 +287,7 @@ export default function ToolsLog() {
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn-secondary" onClick={exportXlsx} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Download size={14}/> Excel</button>
           <button className="btn-secondary" onClick={() => navigate('/tools-master')} title="All department tools: add, edit, audit" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Boxes size={14}/> Tools Master</button>
-          {canWrite && <button className="btn-primary" onClick={() => openIssue()} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Hammer size={14}/> Issue tool</button>}
+          {canWrite && <button className="btn-primary" onClick={() => openIssue()} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Hammer size={14}/> {isManager ? 'Issue tool' : 'Request tool issue'}</button>}
         </div>
       </div>
 
@@ -297,6 +308,11 @@ export default function ToolsLog() {
         ))}
       </div>
 
+      {isManager && stats.pending > 0 && tab !== 'pending' && (
+        <div onClick={() => setTab('pending')} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', borderRadius: 10, background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E', fontSize: 13 }}>
+          <Hammer size={15}/> <b>{stats.pending}</b> tool issue request{stats.pending > 1 ? 's' : ''} waiting for your approval — click to approve or reject
+        </div>
+      )}
       {stats.overdue > 0 && tab !== 'overdue' && (
         <div onClick={() => setTab('overdue')} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', borderRadius: 10, background: '#FEF2F2', border: '1px solid #FECACA', color: '#B91C1C', fontSize: 13 }}>
           <AlertTriangle size={15}/> <b>{stats.overdue}</b> tool{stats.overdue > 1 ? 's are' : ' is'} overdue: {loans.filter(isOverdue).slice(0, 4).map(l => `${l.toolName} (${l.issuedToName})`).join(', ')}{stats.overdue > 4 ? '…' : ''} — click to view and send reminders
@@ -324,9 +340,9 @@ export default function ToolsLog() {
         {loading ? <div style={{ padding: 32, textAlign: 'center', color: '#64748B' }}>Loading…</div>
         : error ? <div style={{ padding: 32, textAlign: 'center', color: '#B91C1C' }}>{error}</div>
         : (
-          <table className="data-table" style={{ fontSize: 12, minWidth: 1320, width: '100%', tableLayout: 'fixed' }}>
+          <table className="data-table" style={{ fontSize: 12, minWidth: 1200, width: '100%', tableLayout: 'fixed' }}>
             <colgroup>
-              <col style={{ width: 28 }}/><col style={{ width: 110 }}/><col style={{ width: 190 }}/><col style={{ width: 175 }}/><col style={{ width: 150 }}/>
+              <col style={{ width: 28 }}/><col style={{ width: 110 }}/><col style={{ width: 170 }}/><col style={{ width: 160 }}/><col style={{ width: 140 }}/>
               <col style={{ width: 105 }}/><col style={{ width: 95 }}/><col/><col style={{ width: 245 }}/>
             </colgroup>
             <thead><tr>
@@ -335,7 +351,8 @@ export default function ToolsLog() {
             <tbody>
               {shownLoans.map(l => {
                 const isOpen = open === l.id; const over = isOverdue(l);
-                const canEdit = isManager || l.recordedById === user?.id;
+                const mine = !!user && (l.recordedBy || '').includes(`(${user.email})`);
+                const canEdit = isManager || mine;
                 return (
                   <Fragment key={l.id}>
                     <tr style={{ background: over ? '#FEF2F2' : isOpen ? '#F8FAFC' : undefined }}>
@@ -357,7 +374,9 @@ export default function ToolsLog() {
                       <td>{dueCell(l)}</td>
                       <td>{statusChip(l)}</td>
                       <td style={{ wordBreak: 'break-word' }}>
-                        {l.status === 'Issued' ? <span style={{ color: '#94A3B8' }}>Not returned yet</span> : <>
+                        {l.status === 'Pending' ? <span style={{ color: '#B45309' }}>Waiting for Manager / Deputy approval</span>
+                        : l.status === 'Rejected' ? <div><div style={{ color: '#64748B' }}>Rejected by {nameOnly(l.approvedBy || '')}</div>{l.decisionComment && <div style={{ fontSize: 11, color: '#94A3B8', fontStyle: 'italic' }}>“{l.decisionComment}”</div>}</div>
+                        : l.status === 'Issued' ? <span style={{ color: '#94A3B8' }}>Not returned yet{l.approvedBy && nameKey(nameOnly(l.approvedBy)) !== nameKey(nameOnly(l.recordedBy)) ? <div style={{ fontSize: 10 }}>approved by {nameOnly(l.approvedBy)}</div> : null}</span> : <>
                           <div><span style={{ fontWeight: 700, color: COND_COLOR[l.conditionIn] || '#334155' }}>{l.conditionIn}</span>{l.quantityReturned < l.quantity && <span style={{ color: '#DC2626', fontWeight: 700 }}> · {l.quantity - l.quantityReturned} missing</span>} <span style={{ color: '#94A3B8' }}>· {fmtD(l.returnDate)}</span></div>
                           <div style={{ fontSize: 11, color: '#475569' }}>Received: {l.receivedByName} · Inspected: {l.inspectedByName}</div>
                           {l.storageLocation && <div style={{ fontSize: 11, color: '#475569' }}>Kept at: <b>{l.storageLocation}</b></div>}
@@ -371,8 +390,13 @@ export default function ToolsLog() {
                             <button title="Extend the return date" onClick={() => setExt({ loan: l, date: addDays(l.expectedReturn > todayIso() ? l.expectedReturn : todayIso(), 1), comment: '' })} style={btn('#FFFBEB', '#FCD34D', '#B45309')}><CalendarPlus size={11}/> Extend</button>
                             <button title="Send a reminder" onClick={() => setRemind(l)} style={btn(over ? '#FEF2F2' : '#fff', over ? '#FCA5A5' : '#E2E8F0', over ? '#B91C1C' : '#475569')}><MessageCircle size={11}/> Remind</button>
                           </>}
-                          <button title="Print slip (for signatures)" onClick={() => printSlip(l)} style={iconBtn}><Printer size={12}/></button>
-                          {l.status === 'Issued' && canWrite && canEdit && <button title="Edit" onClick={() => { setIssueEditId(l.id); setIssue({ toolId: l.toolId, toolName: l.toolName, quantity: String(l.quantity), accessories: l.accessories, conditionOut: l.conditionOut, issuedByName: l.issuedByName, issuedByEmpId: l.issuedByEmpId, issuedToType: l.issuedToType, issuedToName: l.issuedToName, issuedToEmpId: l.issuedToEmpId, issuedToCompany: l.issuedToCompany, issuedToPhone: l.issuedToPhone, purpose: l.purpose, workLocation: l.workLocation, issueDate: l.issueDate, expectedReturn: l.expectedReturn }); }} style={iconBtn}><Edit2 size={12}/></button>}
+                          {l.status === 'Pending' && isManager && <>
+                            <button onClick={() => decideLoan(l, 'Approved')} style={btn('#F0FDF4', '#86EFAC', '#15803D')}>✓ Approve</button>
+                            <button onClick={() => setRej({ loan: l, comment: '' })} style={btn('#FEF2F2', '#FCA5A5', '#B91C1C')}>✕ Reject</button>
+                          </>}
+                          {l.status === 'Pending' && !isManager && mine && <button title="Cancel my request" onClick={() => removeLoan(l, true)} style={btn('#fff', '#E2E8F0', '#64748B')}>Cancel</button>}
+                          {l.status !== 'Pending' && l.status !== 'Rejected' && <button title="Print slip (for signatures)" onClick={() => printSlip(l)} style={iconBtn}><Printer size={12}/></button>}
+                          {(l.status === 'Issued' || l.status === 'Pending') && canWrite && canEdit && <button title="Edit" onClick={() => { setIssueEditId(l.id); setIssue({ toolId: l.toolId, toolName: l.toolName, quantity: String(l.quantity), accessories: l.accessories, conditionOut: l.conditionOut, issuedByName: l.issuedByName, issuedByEmpId: l.issuedByEmpId, issuedToType: l.issuedToType, issuedToName: l.issuedToName, issuedToEmpId: l.issuedToEmpId, issuedToCompany: l.issuedToCompany, issuedToPhone: l.issuedToPhone, purpose: l.purpose, workLocation: l.workLocation, issueDate: l.issueDate, expectedReturn: l.expectedReturn }); }} style={iconBtn}><Edit2 size={12}/></button>}
                           {isManager && <button title="Delete" onClick={() => removeLoan(l)} style={{ ...iconBtn, color: '#DC2626', borderColor: '#FECACA' }}><Trash2 size={12}/></button>}
                         </div>
                       </td>
@@ -447,7 +471,8 @@ export default function ToolsLog() {
               ))}
             </div></label>
         </div>
-        {footer(() => setIssue(null), saveIssue, issueEditId ? 'Save changes' : 'Issue tool')}
+        {!isManager && !issueEditId && <div style={{ marginTop: 12, fontSize: 12, padding: '8px 10px', borderRadius: 8, background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E' }}>This request goes to the Manager / Deputy Manager for approval. Hand over the tool after it is approved.</div>}
+        {footer(() => setIssue(null), saveIssue, issueEditId ? 'Save changes' : isManager ? 'Issue tool' : 'Send for approval')}
       </>)}
 
       {/* Return + inspection */}
@@ -482,6 +507,13 @@ export default function ToolsLog() {
           <label><span style={lbl}>Reason *</span><input style={inp} autoFocus value={ext.comment} onChange={e => setExt(x => x && { ...x, comment: e.target.value })} placeholder="e.g. Job extended to shutdown on Friday"/></label>
         </div>
         {footer(() => setExt(null), saveExtend, 'Extend')}
+      </>)}
+
+      {/* Reject issue request */}
+      {rej && modal(() => setRej(null), 460, <>
+        {modalHead(`Reject ${rej.loan.loanNo}`, () => setRej(null), `${rej.loan.toolName}${rej.loan.quantity > 1 ? ` × ${rej.loan.quantity}` : ''} · for ${rej.loan.issuedToName} · requested by ${nameOnly(rej.loan.recordedBy)}`)}
+        <label><span style={lbl}>Reason *</span><input style={inp} autoFocus value={rej.comment} onChange={e => setRej(r => r && { ...r, comment: e.target.value })} placeholder="e.g. Tool needed for shutdown job, use the spare set"/></label>
+        {footer(() => setRej(null), async () => { if (!rej.comment.trim()) return alert('Give a reason.'); if (await decideLoan(rej.loan, 'Rejected', rej.comment.trim())) setRej(null); }, 'Reject', '#DC2626')}
       </>)}
 
       {/* Reminder */}

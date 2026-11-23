@@ -29,7 +29,10 @@ const ToolLoanSchema = new Schema({
   workLocation:    { type: String, default: '' },
   issueDate:       { type: String, default: '' },             // YYYY-MM-DD
   expectedReturn:  { type: String, default: '' },             // YYYY-MM-DD
-  status:          { type: String, enum: ['Issued', 'Returned', 'Lost'], default: 'Issued' },
+  status:          { type: String, enum: ['Pending', 'Rejected', 'Issued', 'Returned', 'Lost'], default: 'Issued' },   // Pending = engineer's request waiting for Manager / Deputy
+  approvedBy:      { type: String, default: '' },
+  approvedAt:      { type: Date },
+  decisionComment: { type: String, default: '' },
   // return + inspection
   returnDate:      { type: String, default: '' },
   returnedByName:  { type: String, default: '' },
