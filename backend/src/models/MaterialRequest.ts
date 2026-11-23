@@ -11,6 +11,8 @@ const MRHistorySchema = new Schema({
 
 const MaterialRequestSchema = new Schema({
   mrNo:            { type: String, default: '' },          // MR-2026-001
+  employeeName:    { type: String, default: '' },           // employee who needs the material (from the employee list)
+  employeeEmpId:   { type: String, default: '' },
   itemDescription: { type: String, required: true, trim: true },
   specification:   { type: String, default: '' },          // part no / make / rating
   quantity:        { type: Number, required: true, min: 0 },
