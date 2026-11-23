@@ -57,7 +57,10 @@ const cellToStr = (v: any, field: string) => {
   if (v instanceof Date) return iso(v);
   if (typeof v === 'number' && (field === 'purchaseDate' || field === 'calibrationDue')) { const d = XLSX.SSF.parse_date_code(v); return d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : ''; }
   const s = String(v ?? '').trim();
-  if ((field === 'purchaseDate' || field === 'calibrationDue') && /^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}$/.test(s)) { const [d, m, y] = s.split(/[/.-]/); return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`; }
+  if (field === 'purchaseDate' || field === 'calibrationDue') {
+    if (/^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}$/.test(s)) { const [d, m, y] = s.split(/[/.-]/); return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`; }   // DD/MM/YYYY
+    if (/^\d{1,2}[ -][A-Za-z]{3,9}[ ,-]+\d{4}$/.test(s)) { const d = new Date(s.replace(/-/g, ' ')); if (!isNaN(d.getTime())) return iso(d); }      // 15-Mar-2024
+  }
   return s;
 };
 
@@ -85,7 +88,7 @@ export default function ToolsMaster() {
   const [note, setNote] = useState<{ tool: Tool; status: string; remarks: string } | null>(null);
   // import
   const fileRef = useRef<HTMLInputElement>(null);
-  const [imp, setImp] = useState<{ rows: any[]; file: string; result?: { created: number; skipped: string[] } } | null>(null);
+  const [imp, setImp] = useState<{ rows: any[]; file: string; result?: { created: number; updated: number; unchanged: number; skipped: string[] } } | null>(null);
 
   const load = async () => {
     setLoading(true); setError('');
@@ -152,34 +155,88 @@ export default function ToolsMaster() {
   };
 
   // ── Excel ──
+  // Sheet 1 has exactly the template columns, so a downloaded list can be edited and uploaded again.
+  const toolRow = (t: Tool, i: number) => ({ 'Sl. No': i + 1, ...Object.fromEntries(COLS.map(([h, k]) => [h, k === 'cost' || k === 'quantity' ? (Number((t as any)[k]) || '') : (t as any)[k] ?? ''])) });
+  const listSheet = (rows: any[]) => {
+    const header = ['Sl. No', ...COLS.map(c => c[0])];
+    const ws = rows.length ? XLSX.utils.json_to_sheet(rows, { header }) : XLSX.utils.aoa_to_sheet([header, ...Array.from({ length: 30 }, (_, i) => [i + 1])]);
+    ws['!cols'] = [{ wch: 6 }, { wch: 10 }, { wch: 34 }, { wch: 24 }, { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 8 }, { wch: 7 }, { wch: 14 }, { wch: 15 }, { wch: 11 }, { wch: 18 }, { wch: 14 }, { wch: 30 }];
+    return ws;
+  };
+  const instructionsSheet = () => {
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['E&I Tools Master — how to fill the “Tools list” sheet'],
+      [],
+      ['Column', 'Required?', 'What to enter', 'Example'],
+      ['Sl. No', 'No', 'Running number, only for your reference (ignored on upload)', '1'],
+      ['Tool code', 'No', 'Leave blank for a NEW tool — the system gives TL-001, TL-002 … To UPDATE a tool, keep its code exactly as downloaded.', 'TL-004'],
+      ['Description', 'Yes (new tools)', 'Name of the tool', 'Insulation resistance tester'],
+      ['Category', 'No', TOOL_CATEGORIES.join(' / '), 'Test & measuring instrument'],
+      ['Make', 'No', 'Manufacturer / brand', 'Megger'],
+      ['Model no.', 'No', 'Model number', 'MIT420'],
+      ['Serial no.', 'No', 'Serial number — must be unique', 'MIT-88812'],
+      ['Quantity', 'No', 'Number of units (default 1)', '1'],
+      ['Unit', 'No', TOOL_UNITS.join(' / '), 'Nos'],
+      ['Purchase date', 'No', 'DD/MM/YYYY (or an Excel date)', '15/03/2024'],
+      ['Calibration due', 'No (optional)', 'DD/MM/YYYY — only for instruments that need calibration', '31/12/2026'],
+      ['Cost (AED)', 'No (optional)', 'Cost of ONE unit in AED, numbers only', '4500'],
+      ['Kept at', 'No', 'Storage location: ' + TOOL_STORE_PLACES.join(' / ') + ' or your own', 'E&I Store'],
+      ['Condition', 'No', TOOL_CONDITIONS.join(' / ') + ' (default Good)', 'Good'],
+      ['Remarks', 'No', 'Anything else', 'with case and test leads'],
+      [],
+      ['Updating later'],
+      ['1. Tools Master → “Download list” gives the current list in this same format.'],
+      ['2. Change the cells you need (keep the Tool code column), add new rows at the bottom with the Tool code blank.'],
+      ['3. Upload it with “Upload Excel”. You see a preview: New / Update / No change, before anything is saved.'],
+      ['4. Empty cells do not erase anything — to change a value, type the new value.'],
+      ['Tools are never deleted by an upload; delete them on the page (Manager / Deputy).'],
+    ]);
+    ws['!cols'] = [{ wch: 18 }, { wch: 16 }, { wch: 90 }, { wch: 30 }];
+    return ws;
+  };
   const exportXlsx = () => {
     const wb = XLSX.utils.book_new();
-    const rows = tools.map((t, i) => ({
-      'Sl. No': i + 1, ...Object.fromEntries(COLS.map(([h, k]) => [h, k === 'cost' ? (Number(t.cost) || '') : (t as any)[k] ?? ''])),
-      'Total value (AED)': (Number(t.cost) || 0) * (Number(t.quantity) || 0) || '', 'Out now': t.issuedQty, 'With': (t.holders || []).join(', '),
+    XLSX.utils.book_append_sheet(wb, listSheet(tools.map((t, i) => toolRow(t, i))), 'Tools list');
+    const st = XLSX.utils.json_to_sheet(tools.map((t, i) => ({
+      'Sl. No': i + 1, 'Tool code': t.toolCode, 'Description': t.name, 'Total value (AED)': (Number(t.cost) || 0) * (Number(t.quantity) || 0) || '',
+      'Out now': t.issuedQty, 'With': (t.holders || []).join(', '), 'Last audit': t.lastAudit ? `${t.lastAudit.status} (${t.lastAudit.month})` : 'Never',
       [`Audit ${month}`]: auditOf.get(t.id)?.status || 'Not checked', 'Audit remarks': auditOf.get(t.id)?.remarks || '', 'Checked by': nameOnly(auditOf.get(t.id)?.checkedBy || ''),
-    }));
-    const ws = XLSX.utils.json_to_sheet(rows);
-    ws['!cols'] = [{ wch: 6 }, { wch: 10 }, { wch: 34 }, { wch: 20 }, { wch: 14 }, { wch: 16 }, { wch: 16 }, { wch: 6 }, { wch: 6 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 18 }, { wch: 12 }, { wch: 24 }];
-    XLSX.utils.book_append_sheet(wb, ws, 'Tools master');
+    })));
+    st['!cols'] = [{ wch: 6 }, { wch: 10 }, { wch: 34 }, { wch: 16 }, { wch: 8 }, { wch: 24 }, { wch: 22 }, { wch: 14 }, { wch: 30 }, { wch: 18 }];
+    XLSX.utils.book_append_sheet(wb, st, 'Status & audit (info)');
+    XLSX.utils.book_append_sheet(wb, instructionsSheet(), 'Instructions');
     XLSX.writeFile(wb, `Tools_Master_${todayIso()}.xlsx`);
   };
   const downloadTemplate = () => {
-    const ws = XLSX.utils.aoa_to_sheet([COLS.map(c => c[0]), ['', 'Insulation tester', 'Test & measuring instrument', 'Megger', 'MIT420', 'MIT-88812', 1, 'Nos', '2024-03-15', '2026-12-31', 4500, 'E&I Store', 'Good', 'with case and leads']]);
-    ws['!cols'] = COLS.map(c => ({ wch: Math.max(12, c[0].length + 4) }));
-    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Tools'); XLSX.writeFile(wb, 'Tools_Master_template.xlsx');
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, listSheet([]), 'Tools list');
+    XLSX.utils.book_append_sheet(wb, instructionsSheet(), 'Instructions');
+    XLSX.writeFile(wb, 'Tools_Master_template.xlsx');
   };
+  // New / Update / No change, as the server will decide it
+  const rowAction = (r: any): { t: string; c: string } => {
+    const k = (v: any) => String(v ?? '').trim().toLowerCase();
+    const bad = (['purchaseDate', 'calibrationDue'] as const).find(f => String(r[f] ?? '').trim() && !/^\d{4}-\d{2}-\d{2}$/.test(String(r[f]).trim()));
+    if (bad) return { t: `Skip — date “${r[bad]}” not understood`, c: '#DC2626' };
+    const m = (r.toolCode && tools.find(t => k(t.toolCode) === k(r.toolCode))) || (!r.toolCode && r.serialNo && tools.find(t => k(t.serialNo) === k(r.serialNo)));
+    if (!m) return r.name ? { t: 'New', c: '#16A34A' } : { t: 'Skip — no description', c: '#DC2626' };
+    const diff = COLS.some(([, f]) => f !== 'toolCode' && String(r[f] ?? '').trim() !== '' && String(r[f]).trim().toLowerCase() !== String((m as any)[f] ?? '').toLowerCase()
+      && !(f === 'cost' || f === 'quantity' ? Number(r[f]) === Number((m as any)[f]) : false));
+    return diff ? { t: `Update ${m.toolCode}`, c: '#2563EB' } : { t: 'No change', c: '#94A3B8' };
+  };
+
   const readFile = async (f: File) => {
     try {
       const wb = XLSX.read(await f.arrayBuffer(), { cellDates: true });
-      const raw: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+      const sheet = wb.SheetNames.find(n => /tools list/i.test(n)) || wb.SheetNames[0];
+      const raw: any[] = XLSX.utils.sheet_to_json(wb.Sheets[sheet], { defval: '' });
       const rows = raw.map(r => {
         const o: any = {};
         Object.entries(r).forEach(([h, v]) => { const col = COLS.find(c => c[2].includes(normH(h)) || normH(c[0]) === normH(h)); if (col && o[col[1]] === undefined) o[col[1]] = cellToStr(v, col[1]); });
         return o;
       }).filter(o => Object.values(o).some(v => String(v).trim()));
       if (!rows.length) return alert('No rows found. Use the template headings (Description, Serial no., Model no., …).');
-      if (!rows.some(r => r.name)) return alert('No “Description” column found. Use the template headings.');
+      if (!rows.some(r => r.name || r.toolCode)) return alert('No “Description” or “Tool code” column found. Use the template headings.');
       setImp({ rows, file: f.name });
     } catch { alert('Could not read the file. Save it as .xlsx and try again.'); }
   };
@@ -221,9 +278,10 @@ export default function ToolsMaster() {
           <div style={{ fontSize: 12, color: '#64748B' }}>All E&amp;I department tools · serial / model no., purchase, calibration, cost · monthly audit · issued through the <span onClick={() => navigate('/tools-log')} style={{ color: '#2563EB', cursor: 'pointer', fontWeight: 600 }}>Tools Log</span></div>
         </div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn-secondary" onClick={exportXlsx} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Download size={14}/> Excel</button>
+          {canWrite && <button className="btn-secondary" onClick={downloadTemplate} title="Empty Excel template with instructions" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><FileSpreadsheet size={14}/> Template</button>}
+          <button className="btn-secondary" onClick={exportXlsx} title="Current list in the template format — edit and upload again to update" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Download size={14}/> Download list</button>
           {canWrite && <>
-            <button className="btn-secondary" onClick={() => fileRef.current?.click()} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Upload size={14}/> Import Excel</button>
+            <button className="btn-secondary" onClick={() => fileRef.current?.click()} title="Add new tools and update existing ones from Excel" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Upload size={14}/> Upload Excel</button>
             <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ''; }}/>
             <button className="btn-primary" onClick={() => { setEditId(null); setForm({ ...BLANK }); }} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Plus size={14}/> Add tool</button>
           </>}
@@ -346,7 +404,7 @@ export default function ToolsMaster() {
                   </tr>
                 );
               })}
-              {shown.length === 0 && <tr><td colSpan={13} style={{ padding: 32, textAlign: 'center', color: '#94A3B8' }}>{tools.length ? 'No tools match the filters.' : 'No tools yet — use “Add tool” or “Import Excel”.'}</td></tr>}
+              {shown.length === 0 && <tr><td colSpan={13} style={{ padding: 32, textAlign: 'center', color: '#94A3B8' }}>{tools.length ? 'No tools match the filters.' : 'No tools yet — use “Add tool”, or fill the Excel “Template” and “Upload Excel”.'}</td></tr>}
             </tbody>
             {shown.length > 0 && !auditMode && (
               <tfoot><tr style={{ background: '#F8FAFC', fontWeight: 800 }}>
@@ -412,36 +470,38 @@ export default function ToolsMaster() {
         <div className="modal-overlay" onClick={() => !saving && setImp(null)}>
           <div className="glass-card" onClick={e => e.stopPropagation()} style={{ width: 'min(900px, 96vw)', padding: 22, maxHeight: '90vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}>
-              <div style={{ fontSize: 16, fontWeight: 800, color: '#1E293B', display: 'flex', alignItems: 'center', gap: 6 }}><FileSpreadsheet size={18} color="#16A34A"/> Import tools — {imp.file}</div>
+              <div style={{ fontSize: 16, fontWeight: 800, color: '#1E293B', display: 'flex', alignItems: 'center', gap: 6 }}><FileSpreadsheet size={18} color="#16A34A"/> Upload Excel — {imp.file}</div>
               <button onClick={() => setImp(null)} style={{ marginLeft: 'auto', border: 'none', background: 'none', cursor: 'pointer', color: '#64748B' }}><X size={18}/></button>
             </div>
             {imp.result ? (
               <div style={{ fontSize: 13, color: '#334155' }}>
-                <div style={{ padding: '10px 12px', borderRadius: 8, background: '#F0FDF4', border: '1px solid #86EFAC', color: '#15803D', fontWeight: 700 }}>{imp.result.created} tool(s) added to the master list.</div>
+                <div style={{ padding: '10px 12px', borderRadius: 8, background: '#F0FDF4', border: '1px solid #86EFAC', color: '#15803D', fontWeight: 700 }}>{imp.result.created} new tool(s) added · {imp.result.updated} updated · {imp.result.unchanged} unchanged.</div>
                 {imp.result.skipped.length > 0 && <div style={{ marginTop: 10 }}><b>{imp.result.skipped.length} skipped:</b><ul style={{ margin: '4px 0 0 18px', color: '#B45309' }}>{imp.result.skipped.slice(0, 30).map(s => <li key={s}>{s}</li>)}</ul></div>}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}><button className="btn-primary" onClick={() => setImp(null)} style={{ fontSize: 13 }}>Done</button></div>
               </div>
             ) : <>
-              <div style={{ fontSize: 12, color: '#64748B', marginBottom: 10 }}>{imp.rows.length} rows found. Tools with a code or serial no. that already exists are skipped. Blank codes get TL-numbers automatically. <span onClick={downloadTemplate} style={{ color: '#2563EB', cursor: 'pointer', fontWeight: 600 }}>Download template</span></div>
+              {(() => { const acts = imp.rows.map(rowAction); const n = (p: string) => acts.filter(a => a.t.startsWith(p)).length; return (
+                <div style={{ fontSize: 12, color: '#64748B', marginBottom: 10 }}>{imp.rows.length} rows found: <b style={{ color: '#16A34A' }}>{n('New')} new</b> · <b style={{ color: '#2563EB' }}>{n('Update')} update</b> · {n('No change')} no change{n('Skip') ? <> · <b style={{ color: '#DC2626' }}>{n('Skip')} skipped</b></> : ''}.
+                  Rows with an existing Tool code update that tool (empty cells keep the current value); rows without a code are added with a new TL-number.</div>); })()}
               <div style={{ border: '1px solid #E2E8F0', borderRadius: 8, overflow: 'auto', maxHeight: 360 }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
-                  <thead><tr style={{ background: '#F1F5F9' }}>{['#', ...COLS.map(c => c[0])].map(h => <th key={h} style={{ padding: '6px', textAlign: 'left', whiteSpace: 'nowrap', color: '#475569' }}>{h}</th>)}</tr></thead>
+                  <thead><tr style={{ background: '#F1F5F9' }}>{['#', 'Action', ...COLS.map(c => c[0])].map(h => <th key={h} style={{ padding: '6px', textAlign: 'left', whiteSpace: 'nowrap', color: '#475569' }}>{h}</th>)}</tr></thead>
                   <tbody>{imp.rows.slice(0, 100).map((r, i) => (
-                    <tr key={i} style={{ borderTop: '1px solid #F1F5F9', background: r.name ? undefined : '#FEF2F2' }}><td style={{ padding: 5, color: '#94A3B8' }}>{i + 1}</td>{COLS.map(c => <td key={c[1]} style={{ padding: 5, whiteSpace: 'nowrap' }}>{String(r[c[1]] ?? '')}</td>)}</tr>
+                    <tr key={i} style={{ borderTop: '1px solid #F1F5F9', background: rowAction(r).t.startsWith('Skip') ? '#FEF2F2' : undefined }}><td style={{ padding: 5, color: '#94A3B8' }}>{i + 1}</td><td style={{ padding: 5, whiteSpace: 'nowrap', fontWeight: 700, color: rowAction(r).c }}>{rowAction(r).t}</td>{COLS.map(c => <td key={c[1]} style={{ padding: 5, whiteSpace: 'nowrap' }}>{String(r[c[1]] ?? '')}</td>)}</tr>
                   ))}</tbody>
                 </table>
               </div>
               {imp.rows.length > 100 && <div style={{ fontSize: 11, color: '#94A3B8', marginTop: 4 }}>Showing the first 100 rows.</div>}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
                 <button className="btn-secondary" onClick={() => setImp(null)} disabled={saving} style={{ fontSize: 13 }}>Cancel</button>
-                <button className="btn-primary" onClick={runImport} disabled={saving} style={{ fontSize: 13 }}>{saving ? 'Importing…' : `Import ${imp.rows.length} tools`}</button>
+                <button className="btn-primary" onClick={runImport} disabled={saving} style={{ fontSize: 13 }}>{saving ? 'Saving…' : 'Save to Tools Master'}</button>
               </div>
             </>}
           </div>
         </div>
       )}
       {canWrite && !tools.length && !loading && (
-        <div style={{ fontSize: 12, color: '#64748B', textAlign: 'center' }}>Have the list in Excel already? <span onClick={downloadTemplate} style={{ color: '#2563EB', cursor: 'pointer', fontWeight: 600 }}>Download the template</span>, fill it and use “Import Excel”.</div>
+        <div style={{ fontSize: 12, color: '#64748B', textAlign: 'center' }}>First time? <span onClick={downloadTemplate} style={{ color: '#2563EB', cursor: 'pointer', fontWeight: 600 }}>Download the template</span>, fill one row per tool and use “Upload Excel”. Later, “Download list” → edit → “Upload Excel” updates the tools.</div>
       )}
     </div>
   );
