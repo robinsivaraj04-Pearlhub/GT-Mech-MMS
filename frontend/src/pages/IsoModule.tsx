@@ -5,21 +5,22 @@ import * as XLSX from 'xlsx';
 import { apiFetch } from '../utils/api';
 import { withToken } from '../utils/authFetch';
 import { useAuth } from '../context/AuthContext';
-import { ISO_STDS, ISO_CATALOGUE, CLAUSES, DOC_TYPES, type IsoStd, type IsoReq, type IsoKind } from '../config/isoCatalogue';
+import { ISO_STDS, ISO_CATALOGUE, CLAUSES, DOC_TYPES, EI_AREAS, ALL_AREAS, type IsoStd, type IsoReq, type IsoKind } from '../config/isoCatalogue';
 
-// ISO management system for ISO 9001 (QMS), ISO 14001 (EMS) and ISO 45001 (OH&S):
+// ISO management system — E&I department documents for ISO 9001 (QMS), ISO 14001 (EMS) and ISO 45001 (OH&S):
 // audit checklist per clause, controlled documents with revisions, certificate & audit dates, IMS dashboard.
 
 interface Rev { revision: string; fileId: string; fileName: string; mimeType: string; fileSize: number; issueDate: string; changeNote: string; by: string; at: string; }
 interface Doc {
-  id: string; docNo: string; title: string; docType: string; standards: IsoStd[]; requirementIds: string[]; revision: string; issueDate: string; reviewDate: string;
+  id: string; docNo: string; title: string; docType: string; standards: IsoStd[]; requirementIds: string[]; areas?: string[]; revision: string; issueDate: string; reviewDate: string;
   owner: string; department: string; status: 'Draft' | 'Under review' | 'Approved' | 'Obsolete'; remarks: string; fileId: string; fileName: string; mimeType: string; fileSize: number;
   history: Rev[]; createdBy: string; createdAt: string; updatedAt: string;
 }
 interface ReqSetting { reqId: string; custom: boolean; standard: IsoStd; clause: string; title: string; kind: IsoKind; hint: string; frequencyDays: number; notApplicable: boolean; justification: string; owner: string; }
 interface Cert { standard: IsoStd; version: string; certBody: string; certNo: string; issueDate: string; expiryDate: string; nextAuditDate: string; nextAuditType: string; scope: string; mr: string; }
-type Status = 'OK' | 'Due soon' | 'Record due' | 'Overdue' | 'In progress' | 'Missing' | 'N/A';
-interface Row extends IsoReq { custom?: boolean; owner: string; na: boolean; justification: string; docs: Doc[]; status: Status; note: string; }
+type Status = 'OK' | 'Due soon' | 'Record due' | 'Overdue' | 'Partial' | 'In progress' | 'Missing' | 'N/A';
+interface AreaSt { area: string; status: Status; note: string; }
+interface Row extends IsoReq { custom?: boolean; owner: string; na: boolean; justification: string; docs: Doc[]; status: Status; note: string; areaStatus?: AreaSt[]; }
 
 const STDS: IsoStd[] = ['9001', '14001', '45001'];
 const STD_ICON: Record<IsoStd, React.ReactNode> = { '9001': <ShieldCheck size={20}/>, '14001': <Leaf size={20}/>, '45001': <HardHat size={20}/> };
@@ -28,6 +29,7 @@ const ST: Record<Status, { c: string; bg: string; icon: React.ReactNode }> = {
   'Due soon':    { c: '#B45309', bg: '#FEF3C7', icon: <Clock size={12}/> },
   'Record due':  { c: '#C2410C', bg: '#FFEDD5', icon: <CalendarClock size={12}/> },
   Overdue:       { c: '#B91C1C', bg: '#FEE2E2', icon: <AlertTriangle size={12}/> },
+  Partial:       { c: '#C2410C', bg: '#FFEDD5', icon: <AlertTriangle size={12}/> },
   'In progress': { c: '#1D4ED8', bg: '#DBEAFE', icon: <Edit2 size={12}/> },
   Missing:       { c: '#B91C1C', bg: '#FEF2F2', icon: <X size={12}/> },
   'N/A':         { c: '#64748B', bg: '#F1F5F9', icon: <Ban size={12}/> },
@@ -63,8 +65,19 @@ function evaluate(r: IsoReq, docs: Doc[], na: boolean): { status: Status; note: 
   return { status: 'OK', note: '' };
 }
 const isReady = (s: Status) => s === 'OK' || s === 'Due soon';
+// Documents with no area, or 'All areas', count for every area
+const coversArea = (d: Doc, a: string) => !d.areas?.length || d.areas.includes(ALL_AREAS) || d.areas.includes(a);
+// Requirements needed for every E&I area: ready only when each area has its own (or an all-areas) document
+function evaluateAreas(r: IsoReq, docs: Doc[], na: boolean): { status: Status; note: string; areaStatus?: AreaSt[] } {
+  const all = evaluate(r, docs, na);
+  if (!r.perArea || na) return all;
+  const areaStatus = EI_AREAS.map(area => ({ area, ...evaluate(r, docs.filter(d => coversArea(d, area)), false) }));
+  const ready = areaStatus.filter(a => isReady(a.status));
+  if (ready.length === areaStatus.length || all.status === 'Missing') return { ...all, areaStatus };
+  return { status: 'Partial', note: `${ready.length}/${areaStatus.length} areas ready — missing: ${areaStatus.filter(a => !isReady(a.status)).map(a => a.area).join(', ')}`, areaStatus };
+}
 
-const BLANK_DOC = { docNo: '', title: '', docType: 'Procedure', standards: [] as IsoStd[], requirementIds: [] as string[], revision: '00', issueDate: '', reviewDate: '', owner: '', department: 'E&I', status: 'Approved', remarks: '' };
+const BLANK_DOC = { docNo: '', title: '', docType: 'Procedure', standards: [] as IsoStd[], requirementIds: [] as string[], areas: [ALL_AREAS] as string[], revision: '00', issueDate: '', reviewDate: '', owner: '', department: 'E&I', status: 'Approved', remarks: '' };
 
 export default function IsoModule() {
   const { std: stdParam } = useParams();
@@ -83,6 +96,7 @@ export default function IsoModule() {
   const [tab, setTab] = useState<'checklist' | 'documents'>('checklist');
   const [filter, setFilter] = useState<'all' | 'attention' | 'missing' | 'mandatory'>('all');
   const [q, setQ] = useState('');
+  const [area, setArea] = useState('');
   const [openReq, setOpenReq] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // modals
@@ -117,7 +131,7 @@ export default function IsoModule() {
       const s = set.get(r.id);
       const linked = docs.filter(d => d.requirementIds.includes(r.id));
       const na = !!s?.notApplicable;
-      return { ...r, custom: !!s?.custom, owner: s?.owner || '', na, justification: s?.justification || '', docs: linked, ...evaluate(r, linked, na) };
+      return { ...r, custom: !!s?.custom, owner: s?.owner || '', na, justification: s?.justification || '', docs: linked, ...evaluateAreas(r, linked, na) };
     });
   }, [docs, settings]);
   const certOf = (s: IsoStd): Cert => certs.find(c => c.standard === s) || { standard: s, version: '', certBody: '', certNo: '', issueDate: '', expiryDate: '', nextAuditDate: '', nextAuditType: 'Surveillance audit', scope: '', mr: '' };
@@ -130,7 +144,7 @@ export default function IsoModule() {
       pct: rs.length ? Math.round(rs.filter(r => isReady(r.status)).length / rs.length * 100) : 0,
       mandPct: mand.length ? Math.round(mand.filter(r => isReady(r.status)).length / mand.length * 100) : 0,
       mandMissing: mand.filter(r => r.status === 'Missing').length,
-      missing: count('Missing'), overdue: count('Overdue'), recordDue: count('Record due'), soon: count('Due soon'), progress: count('In progress'), na: rows.filter(r => r.std === s && r.na).length,
+      missing: count('Missing'), overdue: count('Overdue'), recordDue: count('Record due'), soon: count('Due soon'), progress: count('In progress') + count('Partial'), na: rows.filter(r => r.std === s && r.na).length,
       docs: docs.filter(d => d.standards.includes(s) && d.status !== 'Obsolete').length,
     };
   };
@@ -144,11 +158,13 @@ export default function IsoModule() {
     setDocFile(null); setReqSearch('');
     setDocForm({ ...BLANK_DOC, standards: std ? [std] : [], issueDate: todayIso(), owner: nameOnly(user?.name || ''), ...pre });
   };
-  const uploadFor = (r: Row) => openUpload({ title: r.title, docType: r.docType || 'Record', standards: [r.std], requirementIds: [r.id], reviewDate: r.freq ? addDays(todayIso(), r.freq) : '' });
+  const uploadFor = (r: Row, area?: string) => openUpload({ title: area ? `${r.title} — ${area}` : r.title, docType: r.docType || 'Record', standards: [r.std], requirementIds: [r.id], reviewDate: r.freq ? addDays(todayIso(), r.freq) : '',
+    areas: area ? [area] : r.perArea ? [] : [ALL_AREAS] });
   const saveDoc = async () => {
     if (!docForm) return;
     if (!docForm.title.trim()) return alert('Enter the document title.');
     if (!docForm.standards.length) return alert('Tick at least one ISO standard.');
+    if (!docForm.areas.length) return alert('Select the E&I area(s) this document covers (or “All areas”).');
     setSaving(true);
     try {
       if (docForm.id) {
@@ -218,7 +234,7 @@ export default function IsoModule() {
     const wb = XLSX.utils.book_new();
     for (const s of only ? [only] : STDS) {
       const data = rows.filter(r => r.std === s).map((r, i) => ({
-        'Sl.': i + 1, Clause: r.clause, 'Required document / record': r.title, Type: r.kind, Status: r.status, Note: r.na ? `N/A — ${r.justification}` : r.note,
+        'Sl.': i + 1, Clause: r.clause, 'Required document / record': r.title, Type: r.kind, Status: r.status, Note: r.na ? `N/A — ${r.justification}` : r.note, 'Per area': r.areaStatus ? r.areaStatus.map(a => `${a.area}: ${a.status}`).join('; ') : '',
         'Evidence (doc no. / rev.)': r.docs.filter(d => d.status !== 'Obsolete').map(d => `${d.docNo || d.title} rev ${d.revision}${d.status !== 'Approved' ? ` (${d.status})` : ''}`).join('; '),
         'Issue date': r.docs.map(d => d.issueDate).filter(Boolean).sort().pop() || '', 'Review / valid until': r.docs.map(d => d.reviewDate).filter(Boolean).sort().pop() || '',
         Frequency: freqText(r.freq), Owner: r.owner, 'What the auditor looks for': r.hint,
@@ -228,7 +244,7 @@ export default function IsoModule() {
       XLSX.utils.book_append_sheet(wb, ws, ISO_STDS[s].code);
     }
     const reg = XLSX.utils.json_to_sheet(docs.map(d => ({
-      'Doc no.': d.docNo, Title: d.title, Type: d.docType, Standards: d.standards.map(s => ISO_STDS[s].code).join(', '), Rev: d.revision, 'Issue date': d.issueDate,
+      'Doc no.': d.docNo, Title: d.title, Type: d.docType, 'E&I area': (d.areas?.length ? d.areas : [ALL_AREAS]).join(', '), Standards: d.standards.map(s => ISO_STDS[s].code).join(', '), Rev: d.revision, 'Issue date': d.issueDate,
       'Review / valid until': d.reviewDate, Owner: d.owner, Status: d.status, File: d.fileName, 'Previous revisions': d.history.length,
     })));
     XLSX.utils.book_append_sheet(wb, reg, 'Document register');
@@ -290,13 +306,15 @@ export default function IsoModule() {
     const overall = Math.round(all.reduce((s, x) => s + x.ready, 0) / Math.max(1, all.reduce((s, x) => s + x.total, 0)) * 100);
     const audits = STDS.map(s => ({ s, c: certOf(s) })).filter(x => x.c.nextAuditDate).sort((a, b) => a.c.nextAuditDate.localeCompare(b.c.nextAuditDate));
     const nextAudit = audits.find(a => a.c.nextAuditDate >= t);
+    const areaReqs = rows.filter(r => r.perArea);
+    const shortTitle = (r: Row) => r.short || r.title.replace(/\s*\(.*?\)/g, '').replace(/ — .*/, '').split(/ & | \/ |, /).slice(0, 2).join(' & ').slice(0, 34);
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div className="glass-card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
           <div style={{ width: 44, height: 44, borderRadius: 12, background: 'linear-gradient(135deg,#2563EB,#16A34A 55%,#EA580C)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Award size={22}/></div>
           <div>
-            <div style={{ fontSize: 17, fontWeight: 800, color: '#1E293B' }}>Integrated Management System</div>
-            <div style={{ fontSize: 12, color: '#64748B' }}>ISO 9001 Quality · ISO 14001 Environment · ISO 45001 Health &amp; Safety — audit readiness, documents and certificates</div>
+            <div style={{ fontSize: 17, fontWeight: 800, color: '#1E293B' }}>Integrated Management System — E&amp;I Department</div>
+            <div style={{ fontSize: 12, color: '#64748B' }}>ISO 9001 · ISO 14001 · ISO 45001 — E&amp;I documents &amp; records for {EI_AREAS.join(', ')}</div>
           </div>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
             <button className="btn-secondary" onClick={() => exportChecklist()} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Download size={14}/> Audit checklist (Excel)</button>
@@ -373,6 +391,22 @@ export default function IsoModule() {
           </table>
         </div>
 
+        {/* E&I area coverage */}
+        <div className="glass-card" style={{ padding: 16, overflowX: 'auto' }}>
+          <div style={{ fontSize: 13, fontWeight: 800, color: '#1E293B', marginBottom: 4 }}>E&amp;I area coverage</div>
+          <div style={{ fontSize: 11, color: '#94A3B8', marginBottom: 8 }}>Records needed for every area — green ready, amber due / in progress, red missing or overdue. Click a red cell to upload for that area.</div>
+          <table style={{ borderCollapse: 'separate', borderSpacing: 3, fontSize: 11, minWidth: 900 }}>
+            <thead><tr><th style={{ textAlign: 'left', color: '#64748B' }}>Area</th>{areaReqs.map(r => <th key={r.id} title={`${ISO_STDS[r.std].code} ${r.clause} — ${r.title}`} style={{ color: ISO_STDS[r.std].color, fontWeight: 700, maxWidth: 92, fontSize: 10, verticalAlign: 'bottom', lineHeight: 1.2 }}>{shortTitle(r)}<div style={{ color: '#94A3B8', fontWeight: 600 }}>{r.std} · {r.clause}</div></th>)}<th style={{ color: '#64748B' }}>Ready</th></tr></thead>
+            <tbody>{EI_AREAS.map(a => { const cells = areaReqs.map(r => ({ r, st: r.na ? undefined : r.areaStatus?.find(x => x.area === a) })); const ok = cells.filter(c => c.st && isReady(c.st.status)).length; const n = cells.filter(c => c.st).length; return (
+              <tr key={a}><td style={{ fontWeight: 800, color: '#334155', whiteSpace: 'nowrap', paddingRight: 8 }}>{a}</td>
+                {cells.map(({ r, st }) => <td key={r.id} onClick={() => st && !isReady(st.status) && canEdit && uploadFor(r, a)} title={st ? `${st.status}${st.note ? ` — ${st.note}` : ''}` : 'N/A'}
+                  style={{ textAlign: 'center', borderRadius: 5, padding: '6px 2px', cursor: st && !isReady(st.status) && canEdit ? 'pointer' : 'default', fontWeight: 800, fontSize: 12,
+                    background: !st ? '#F8FAFC' : isReady(st.status) ? '#DCFCE7' : ['Missing', 'Overdue'].includes(st.status) ? '#FEE2E2' : '#FEF3C7',
+                    color: !st ? '#CBD5E1' : isReady(st.status) ? '#15803D' : ['Missing', 'Overdue'].includes(st.status) ? '#DC2626' : '#B45309' }}>{!st ? '—' : isReady(st.status) ? '✓' : ['Missing', 'Overdue'].includes(st.status) ? '✕' : '!'}</td>)}
+                <td style={{ fontWeight: 800, textAlign: 'center', color: pctColor(n ? ok / n * 100 : 0) }}>{n ? Math.round(ok / n * 100) : 0}%</td></tr>); })}</tbody>
+          </table>
+        </div>
+
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.5fr) minmax(0,1fr)', gap: 12 }}>
           {/* Needs attention */}
           <div className="glass-card" style={{ padding: 16 }}>
@@ -422,12 +456,14 @@ export default function IsoModule() {
   const sc = scoreOf(std);
   const cert = certOf(std);
   const myRows = rows.filter(r => r.std === std);
+  // With an area selected, per-area items show that area's status and documents
+  const vs = (r: Row): { status: Status; note: string } => (area && r.areaStatus?.find(a => a.area === area)) || { status: r.status, note: r.note };
   const shownRows = myRows.filter(r => {
     const t = q.trim().toLowerCase();
-    return (filter === 'all' || (filter === 'missing' && r.status === 'Missing') || (filter === 'mandatory' && r.kind.startsWith('Mandatory')) || (filter === 'attention' && !isReady(r.status) && r.status !== 'N/A'))
+    return (filter === 'all' || (filter === 'missing' && vs(r).status === 'Missing') || (filter === 'mandatory' && r.kind.startsWith('Mandatory')) || (filter === 'attention' && !isReady(vs(r).status) && r.status !== 'N/A'))
       && (!t || `${r.clause} ${r.title} ${r.hint} ${r.docs.map(d => `${d.docNo} ${d.title}`).join(' ')}`.toLowerCase().includes(t));
   });
-  const myDocs = docs.filter(d => d.standards.includes(std)).filter(d => { const t = q.trim().toLowerCase(); return !t || `${d.docNo} ${d.title} ${d.docType} ${d.owner} ${d.fileName}`.toLowerCase().includes(t); })
+  const myDocs = docs.filter(d => d.standards.includes(std) && (!area || coversArea(d, area))).filter(d => { const t = q.trim().toLowerCase(); return !t || `${d.docNo} ${d.title} ${d.docType} ${d.owner} ${d.fileName}`.toLowerCase().includes(t); })
     .sort((a, b) => (a.status === 'Obsolete' ? 1 : 0) - (b.status === 'Obsolete' ? 1 : 0) || (a.docNo || a.title).localeCompare(b.docNo || b.title, undefined, { numeric: true }));
   const groups = [...Object.keys(CLAUSES), 'Legal'].map(g => ({ g, rows: shownRows.filter(r => clauseGroup(r.clause) === g) })).filter(x => x.rows.length);
   const na = countdown(cert.nextAuditDate);
@@ -472,6 +508,9 @@ export default function IsoModule() {
         {tab === 'checklist' && <select value={filter} onChange={e => setFilter(e.target.value as any)} style={{ ...inp, width: 'auto', height: 34, padding: '0 8px', fontSize: 12 }}>
           <option value="all">All requirements</option><option value="attention">Needs attention</option><option value="missing">Missing only</option><option value="mandatory">Mandatory only</option>
         </select>}
+        <select value={area} onChange={e => setArea(e.target.value)} style={{ ...inp, width: 'auto', height: 34, padding: '0 8px', fontSize: 12 }} title="E&I area">
+          <option value="">All E&amp;I areas</option>{EI_AREAS.map(a => <option key={a}>{a}</option>)}
+        </select>
         {tab === 'checklist' && canEdit && <button onClick={() => setNewReq({ standard: std, clause: '', title: '', kind: 'Plant specific', hint: '', frequencyDays: '0' })} style={pill('#fff', '#CBD5E1', '#334155')}><Plus size={12}/> Add requirement</button>}
         <div style={{ position: 'relative', marginLeft: 'auto', minWidth: 260 }}>
           <Search size={13} style={{ position: 'absolute', left: 10, top: 10, color: '#94A3B8' }}/>
@@ -487,13 +526,13 @@ export default function IsoModule() {
               {groups.map(({ g, rows: rs }) => (
                 <Fragment key={g}>
                   <tr><td colSpan={7} style={{ background: m.bg, color: m.color, fontWeight: 800, fontSize: 11, padding: '6px 12px', letterSpacing: 0.3 }}>{g === 'Legal' ? 'LEGAL & PLANT-SPECIFIC RECORDS' : `CLAUSE ${g} — ${CLAUSES[g].toUpperCase()}`} <span style={{ color: '#94A3B8', fontWeight: 600 }}>· {rs.filter(r => isReady(r.status)).length}/{rs.filter(r => !r.na).length} ready</span></td></tr>
-                  {rs.map(r => { const open = openReq === r.id; const live = r.docs.filter(d => d.status !== 'Obsolete'); return (
+                  {rs.map(r => { const open = openReq === r.id; const live = r.docs.filter(d => d.status !== 'Obsolete' && (!area || coversArea(d, area))); const v = vs(r); return (
                     <Fragment key={r.id}>
-                      <tr style={{ background: r.status === 'Missing' && r.kind.startsWith('Mandatory') ? '#FFFBFB' : undefined }}>
+                      <tr style={{ background: v.status === 'Missing' && r.kind.startsWith('Mandatory') ? '#FFFBFB' : undefined }}>
                         <td><button onClick={() => setOpenReq(open ? null : r.id)} style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#94A3B8', padding: 0 }}>{open ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}</button></td>
                         <td style={{ fontWeight: 700, color: '#475569', whiteSpace: 'nowrap' }}>{r.clause}</td>
                         <td><div style={{ fontWeight: 700, color: r.na ? '#94A3B8' : '#1E293B', textDecoration: r.na ? 'line-through' : 'none' }}>{r.title}</div>
-                          <div style={{ fontSize: 10, color: '#94A3B8' }}>{[r.freq ? `needed ${freqText(r.freq)}` : '', r.owner ? `owner: ${r.owner}` : '', r.custom ? 'added by plant' : ''].filter(Boolean).join(' · ')}</div></td>
+                          <div style={{ fontSize: 10, color: '#94A3B8' }}>{[r.perArea ? 'needed for each E&I area' : '', r.freq ? `needed ${freqText(r.freq)}` : '', r.owner ? `owner: ${r.owner}` : '', r.custom ? 'added by plant' : ''].filter(Boolean).join(' · ')}</div></td>
                         <td><span style={{ fontSize: 10, fontWeight: 800, color: KIND_C[r.kind] || '#475569' }}>{r.kind}</span></td>
                         <td>
                           {r.na ? <span style={{ fontSize: 11, color: '#64748B', fontStyle: 'italic' }}>N/A — {r.justification}</span>
@@ -501,11 +540,14 @@ export default function IsoModule() {
                             <button key={d.id} onClick={() => d.fileId ? openFile(d.fileId) : undefined} title={`${d.title} · rev ${d.revision} · ${d.status}${d.reviewDate ? ` · review ${fmtD(d.reviewDate)}` : ''}`} style={{ ...iconBtn, color: d.status === 'Approved' ? '#1D4ED8' : '#64748B', borderColor: d.status === 'Approved' ? '#BFDBFE' : '#E2E8F0', cursor: d.fileId ? 'pointer' : 'default' }}>
                               <FileText size={11}/>{d.docNo || d.title.slice(0, 22)} <span style={{ color: '#94A3B8' }}>r{d.revision}</span></button>))}</div>
                           : <span style={{ fontSize: 11, color: '#CBD5E1' }}>—</span>}
-                          {!r.na && r.note && r.status !== 'OK' && r.status !== 'Missing' && <div style={{ fontSize: 10, color: ST[r.status].c, marginTop: 2 }}>{r.note}</div>}
+                          {!r.na && v.note && v.status !== 'OK' && v.status !== 'Missing' && v.status !== 'Partial' && <div style={{ fontSize: 10, color: ST[v.status].c, marginTop: 2 }}>{v.note}</div>}
+                          {!r.na && !area && r.areaStatus && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, marginTop: 4 }}>{r.areaStatus.map(a => (
+                            <span key={a.area} onClick={() => canEdit && !isReady(a.status) && uploadFor(r, a.area)} title={`${a.area}: ${a.status}${a.note ? ` — ${a.note}` : ''}${canEdit && !isReady(a.status) ? ' (click to upload)' : ''}`}
+                              style={{ fontSize: 9, fontWeight: 700, padding: '1px 6px', borderRadius: 8, background: ST[a.status].bg, color: ST[a.status].c, cursor: canEdit && !isReady(a.status) ? 'pointer' : 'default' }}>{a.area}</span>))}</div>}
                         </td>
-                        <td>{chip(r.status)}</td>
+                        <td>{chip(v.status)}</td>
                         <td><div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                          {canEdit && !r.na && <button onClick={() => uploadFor(r)} style={pill(m.bg, `${m.color}55`, m.color)}><Upload size={11}/> Upload</button>}
+                          {canEdit && !r.na && <button onClick={() => uploadFor(r, area && r.perArea ? area : undefined)} style={pill(m.bg, `${m.color}55`, m.color)}><Upload size={11}/> Upload</button>}
                           {canEdit && !r.na && <button title="Link an existing document" onClick={() => setLinkFor(r)} style={iconBtn}><Link2 size={12}/></button>}
                           {canEdit && (r.na ? <button onClick={() => putReq(r.id, { notApplicable: false })} style={iconBtn}>Applicable</button>
                             : <button title="Mark not applicable (with justification)" onClick={() => setNaFor({ row: r, justification: r.justification })} style={iconBtn}>N/A</button>)}
@@ -528,13 +570,14 @@ export default function IsoModule() {
       ) : (
         <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
           <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 1150 }}>
-            <thead><tr><th>Doc no.</th><th>Title</th><th>Type</th><th>Standards</th><th style={{ textAlign: 'center' }}>Rev.</th><th>Issued</th><th>Review / valid until</th><th>Owner</th><th>Status</th><th>File</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Doc no.</th><th>Title</th><th>Type</th><th>E&amp;I area</th><th>Standards</th><th style={{ textAlign: 'center' }}>Rev.</th><th>Issued</th><th>Review / valid until</th><th>Owner</th><th>Status</th><th>File</th><th>Actions</th></tr></thead>
             <tbody>
               {myDocs.map(d => { const late = d.reviewDate && d.reviewDate < todayIso() && d.status !== 'Obsolete'; const soon = d.reviewDate && !late && days(todayIso(), d.reviewDate) <= 30; return (
                 <tr key={d.id} style={{ opacity: d.status === 'Obsolete' ? 0.55 : 1 }}>
                   <td style={{ fontFamily: 'monospace', fontWeight: 800, color: m.color, whiteSpace: 'nowrap' }}>{d.docNo || '—'}</td>
                   <td style={{ minWidth: 220 }}><div style={{ fontWeight: 700, color: '#1E293B' }}>{d.title}</div><div style={{ fontSize: 10, color: '#94A3B8' }}>{d.requirementIds.length} checklist item{d.requirementIds.length === 1 ? '' : 's'}{d.remarks ? ` · ${d.remarks}` : ''}</div></td>
                   <td>{d.docType}</td>
+                  <td style={{ fontSize: 11, color: '#475569', maxWidth: 160 }}>{(d.areas?.length ? d.areas : [ALL_AREAS]).join(', ')}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>{d.standards.map(s => <span key={s} style={{ fontSize: 10, fontWeight: 800, color: ISO_STDS[s].color, background: ISO_STDS[s].bg, borderRadius: 4, padding: '1px 5px', marginRight: 3 }}>{s}</span>)}</td>
                   <td style={{ textAlign: 'center', fontWeight: 700 }}>{d.revision}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>{fmtD(d.issueDate)}</td>
@@ -545,11 +588,11 @@ export default function IsoModule() {
                   <td><div style={{ display: 'flex', gap: 4 }}>
                     {canEdit && d.status !== 'Obsolete' && <button title="Upload new revision" onClick={() => setRevForm({ doc: d, revision: String((parseInt(d.revision) || 0) + 1).padStart(2, '0'), issueDate: todayIso(), reviewDate: '', changeNote: '', file: null })} style={iconBtn}><RefreshCw size={12}/></button>}
                     {d.history.length > 0 && <button title="Revision history" onClick={() => setHistDoc(d)} style={iconBtn}><History size={12}/>{d.history.length}</button>}
-                    {canEdit && <button title="Edit details" onClick={() => setDocForm({ id: d.id, docNo: d.docNo, title: d.title, docType: d.docType, standards: d.standards, requirementIds: d.requirementIds, revision: d.revision, issueDate: d.issueDate, reviewDate: d.reviewDate, owner: d.owner, department: d.department, status: d.status, remarks: d.remarks })} style={iconBtn}><Edit2 size={12}/></button>}
+                    {canEdit && <button title="Edit details" onClick={() => setDocForm({ id: d.id, docNo: d.docNo, title: d.title, docType: d.docType, standards: d.standards, requirementIds: d.requirementIds, areas: d.areas?.length ? d.areas : [ALL_AREAS], revision: d.revision, issueDate: d.issueDate, reviewDate: d.reviewDate, owner: d.owner, department: d.department, status: d.status, remarks: d.remarks })} style={iconBtn}><Edit2 size={12}/></button>}
                     {canEdit && <button title="Delete" onClick={() => deleteDoc(d)} style={{ ...iconBtn, color: '#DC2626', borderColor: '#FECACA' }}><Trash2 size={12}/></button>}
                   </div></td>
                 </tr>); })}
-              {myDocs.length === 0 && <tr><td colSpan={11} style={{ padding: 30, textAlign: 'center', color: '#94A3B8' }}>No documents yet — use “Upload” on a checklist item or “Upload document”.</td></tr>}
+              {myDocs.length === 0 && <tr><td colSpan={12} style={{ padding: 30, textAlign: 'center', color: '#94A3B8' }}>No documents yet — use “Upload” on a checklist item or “Upload document”.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -580,6 +623,10 @@ export default function IsoModule() {
           <div style={{ gridColumn: '1 / -1' }}><span style={lbl}>ISO standards *</span>
             <div style={{ display: 'flex', gap: 14 }}>{STDS.map(s => <label key={s} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 700, color: ISO_STDS[s].color }}>
               <input type="checkbox" checked={docForm.standards.includes(s)} onChange={e => setDocForm(x => x && { ...x, standards: e.target.checked ? [...x.standards, s] : x.standards.filter(y => y !== s), requirementIds: e.target.checked ? x.requirementIds : x.requirementIds.filter(id => rows.find(r => r.id === id)?.std !== s) })}/>{ISO_STDS[s].code} {ISO_STDS[s].short}</label>)}</div></div>
+          <div style={{ gridColumn: '1 / -1' }}><span style={lbl}>E&amp;I area(s) *</span>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{[ALL_AREAS, ...EI_AREAS].map(a => { const on = docForm.areas.includes(a); return (
+              <button key={a} type="button" onClick={() => setDocForm(x => x && { ...x, areas: a === ALL_AREAS ? (on ? [] : [ALL_AREAS]) : on ? x.areas.filter(y => y !== a) : [...x.areas.filter(y => y !== ALL_AREAS), a] })}
+                style={{ padding: '4px 10px', borderRadius: 14, fontSize: 12, fontWeight: 700, cursor: 'pointer', border: `1px solid ${on ? '#2563EB' : '#CBD5E1'}`, background: on ? '#EFF6FF' : '#fff', color: on ? '#1D4ED8' : '#64748B' }}>{a}</button>); })}</div></div>
           <div style={{ gridColumn: '1 / -1' }}><span style={lbl}>Evidence for checklist items ({docForm.requirementIds.length} selected)</span>
             <input style={{ ...inp, marginBottom: 6 }} value={reqSearch} onChange={e => setReqSearch(e.target.value)} placeholder="Search requirement…"/>
             <div style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid #E2E8F0', borderRadius: 8, padding: 6 }}>

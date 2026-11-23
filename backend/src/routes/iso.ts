@@ -24,6 +24,7 @@ function docBody(b: any) {
   const o: any = Object.fromEntries(DOC_FIELDS.filter(k => b?.[k] !== undefined).map(k => [k, String(b[k]).trim()]));
   if (b?.standards !== undefined) o.standards = list(b.standards).filter(s => STANDARDS.includes(s));
   if (b?.requirementIds !== undefined) o.requirementIds = [...new Set(list(b.requirementIds))];
+  if (b?.areas !== undefined) o.areas = [...new Set(list(b.areas).map(x => x.trim()).filter(Boolean))];
   for (const d of ['issueDate', 'reviewDate']) if (o[d] && !DATE.test(o[d])) throw new Error(`${d === 'issueDate' ? 'Issue' : 'Review / valid-until'} date is not valid`);
   return o;
 }

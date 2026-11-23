@@ -20,6 +20,7 @@ const IsoDocumentSchema = new Schema({
   docType:        { type: String, default: 'Procedure' },     // Policy, Manual, Procedure, Work instruction, Form, Record, Register, Plan, Report, Certificate, Permit
   standards:      { type: [String], default: [] },            // '9001' | '14001' | '45001'
   requirementIds: { type: [String], default: [] },            // checklist items this document is evidence for
+  areas:          { type: [String], default: [] },            // E&I areas covered (Batch Plant, Furnace, … or 'All areas')
   revision:       { type: String, default: '00' },
   issueDate:      { type: String, default: '' },              // YYYY-MM-DD (date of issue / date of the record)
   reviewDate:     { type: String, default: '' },              // next review / valid until (certificates, permits)
