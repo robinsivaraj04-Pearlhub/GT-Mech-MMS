@@ -68,7 +68,8 @@ export default function ToolsMaster() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
-  const canWrite = !!user && user.role !== 'guest';
+  const canWrite = !!user && user.role !== 'guest';      // may request a tool issue (Tools Log)
+  const canEdit = isManager;                              // Tools Master add / edit / upload / audit: Manager & Deputy only
 
   const [tools, setTools] = useState<Tool[]>([]);
   const [loading, setLoading] = useState(true);
@@ -279,9 +280,9 @@ export default function ToolsMaster() {
           <div style={{ fontSize: 12, color: '#64748B' }}>All E&amp;I department tools · serial / model no., purchase, calibration, cost · monthly audit · issued through the <span onClick={() => navigate('/tools-log')} style={{ color: '#2563EB', cursor: 'pointer', fontWeight: 600 }}>Tools Log</span></div>
         </div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {canWrite && <button className="btn-secondary" onClick={downloadTemplate} title="Empty Excel template with instructions" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><FileSpreadsheet size={14}/> Template</button>}
+          {canEdit && <button className="btn-secondary" onClick={downloadTemplate} title="Empty Excel template with instructions" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><FileSpreadsheet size={14}/> Template</button>}
           <button className="btn-secondary" onClick={exportXlsx} title="Current list in the template format — edit and upload again to update" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Download size={14}/> Download list</button>
-          {canWrite && <>
+          {canEdit && <>
             <button className="btn-secondary" onClick={() => fileRef.current?.click()} title="Add new tools and update existing ones from Excel" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Upload size={14}/> Upload Excel</button>
             <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ''; }}/>
             <button className="btn-primary" onClick={() => { setEditId(null); setCopyOf(null); setForm({ ...BLANK }); }} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Plus size={14}/> Add tool</button>
@@ -337,7 +338,7 @@ export default function ToolsMaster() {
           <div style={{ fontSize: 13, fontWeight: 800, color: '#1E293B' }}>Audit — {fmtMonth(month)}</div>
           <div style={{ flex: 1, minWidth: 160, height: 8, background: '#F1F5F9', borderRadius: 4, overflow: 'hidden' }}><div style={{ width: `${auditPct}%`, height: '100%', background: auditPct === 100 ? '#16A34A' : '#3B82F6' }}/></div>
           <div style={{ fontSize: 12, color: '#475569' }}><b>{stats.checked}</b> of {tools.length} checked{stats.issues ? <> · <b style={{ color: '#DC2626' }}>{stats.issues} damaged / missing</b></> : ''}</div>
-          {canWrite && <button onClick={verifyAllInStore} style={pill('#F0FDF4', '#86EFAC', '#15803D')}><ClipboardCheck size={12}/> Mark unchecked as verified</button>}
+          {canEdit && <button onClick={verifyAllInStore} style={pill('#F0FDF4', '#86EFAC', '#15803D')}><ClipboardCheck size={12}/> Mark unchecked as verified</button>}
           <button onClick={printAudit} style={pill('#fff', '#E2E8F0', '#475569')}><Printer size={12}/> Print audit sheet</button>
         </div>
       )}
@@ -378,8 +379,8 @@ export default function ToolsMaster() {
                         <div>
                           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                             {Object.entries(AUDIT_STATUS).map(([k, s]) => (
-                              <button key={k} disabled={!canWrite} onClick={() => setAudit(t, a?.status === k ? '' : k)} title={a?.status === k ? 'Click again to clear' : ''}
-                                style={{ padding: '3px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: canWrite ? 'pointer' : 'default', border: `1px solid ${a?.status === k ? s.c : '#E2E8F0'}`, background: a?.status === k ? s.bg : '#fff', color: a?.status === k ? s.c : '#94A3B8' }}>
+                              <button key={k} disabled={!canEdit} onClick={() => setAudit(t, a?.status === k ? '' : k)} title={a?.status === k ? 'Click again to clear' : ''}
+                                style={{ padding: '3px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: canEdit ? 'pointer' : 'default', border: `1px solid ${a?.status === k ? s.c : '#E2E8F0'}`, background: a?.status === k ? s.bg : '#fff', color: a?.status === k ? s.c : '#94A3B8' }}>
                                 {k === 'With user' && t.issuedQty ? `With ${(t.holders[0] || 'user').split(' ').slice(0, 2).join(' ')}` : s.label}
                               </button>
                             ))}
@@ -394,15 +395,15 @@ export default function ToolsMaster() {
                     {!auditMode && (
                       <td>
                         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                          {canWrite && t.condition === 'Good' && t.available > 0 && <button title="Issue in Tools Log" onClick={() => navigate(`/tools-log?issue=${t.id}`)} style={pill('#EFF6FF', '#BFDBFE', '#1D4ED8')}><Hammer size={11}/> Issue</button>}
-                          {canWrite && t.condition !== 'Good' && <button title="Mark as repaired / good" onClick={() => markRepaired(t)} style={pill('#F0FDF4', '#86EFAC', '#15803D')}><Wrench size={11}/> Repaired</button>}
+                          {canWrite && t.condition === 'Good' && t.available > 0 && <button title="Issue in Tools Log" onClick={() => navigate(`/tools-log?issue=${t.id}`)} style={pill('#EFF6FF', '#BFDBFE', '#1D4ED8')}><Hammer size={11}/> {isManager ? 'Issue' : 'Request'}</button>}
+                          {canEdit && t.condition !== 'Good' && <button title="Mark as repaired / good" onClick={() => markRepaired(t)} style={pill('#F0FDF4', '#86EFAC', '#15803D')}><Wrench size={11}/> Repaired</button>}
                           <button title="Issue history in Tools Log" onClick={() => navigate(`/tools-log?q=${encodeURIComponent(t.toolCode)}`)} style={iconBtn}><History size={12}/></button>
-                          {canWrite && <button title="Copy — add a similar tool (change model / serial no.)" onClick={() => {
+                          {canEdit && <button title="Copy — add a similar tool (change model / serial no.)" onClick={() => {
                             setEditId(null); setCopyOf(t);
                             setForm({ ...BLANK, ...Object.fromEntries(Object.keys(BLANK).map(k => [k, String((t as any)[k] ?? '')])), cost: t.cost ? String(t.cost) : '',
                               toolCode: '', serialNo: '', calibrationDue: '', condition: 'Good', remarks: '' });
                           }} style={iconBtn}><Copy size={12}/></button>}
-                          {canWrite && <button title="Edit" onClick={() => { setCopyOf(null); setEditId(t.id); setForm({ ...BLANK, ...Object.fromEntries(Object.keys(BLANK).map(k => [k, String((t as any)[k] ?? '')])), cost: t.cost ? String(t.cost) : '' }); }} style={iconBtn}><Edit2 size={12}/></button>}
+                          {canEdit && <button title="Edit" onClick={() => { setCopyOf(null); setEditId(t.id); setForm({ ...BLANK, ...Object.fromEntries(Object.keys(BLANK).map(k => [k, String((t as any)[k] ?? '')])), cost: t.cost ? String(t.cost) : '' }); }} style={iconBtn}><Edit2 size={12}/></button>}
                           {isManager && <button title="Delete" onClick={() => remove(t)} style={{ ...iconBtn, color: '#DC2626', borderColor: '#FECACA' }}><Trash2 size={12}/></button>}
                         </div>
                       </td>
@@ -507,7 +508,7 @@ export default function ToolsMaster() {
           </div>
         </div>
       )}
-      {canWrite && !tools.length && !loading && (
+      {canEdit && !tools.length && !loading && (
         <div style={{ fontSize: 12, color: '#64748B', textAlign: 'center' }}>First time? <span onClick={downloadTemplate} style={{ color: '#2563EB', cursor: 'pointer', fontWeight: 600 }}>Download the template</span>, fill one row per tool and use “Upload Excel”. Later, “Download list” → edit → “Upload Excel” updates the tools.</div>
       )}
     </div>

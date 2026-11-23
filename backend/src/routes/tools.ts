@@ -10,6 +10,8 @@ export const loanRouter = Router();
 
 const out = (d: any) => { const o = d?.toObject ? d.toObject() : d; return { ...o, id: String(o._id) }; };
 const isManager = (req: Request) => ['manager', 'deputy_manager'].includes((req as any).user?.role);
+// Tools Master (add / edit / upload / audit) is maintained by the Manager and Deputy Manager only
+const managerOnly = (req: Request, res: any, next: any) => isManager(req) ? next() : res.status(403).json({ message: 'Only the Manager or Deputy Manager can change the Tools Master' });
 async function who(req: Request): Promise<string> {
   const u = (req as any).user || {};
   if (u.name) return `${u.name} (${u.email})`;
@@ -55,7 +57,7 @@ toolRouter.get('/audits', async (req, res) => {
   res.json((await ToolAudit.find({ month }).lean()).map(out));
 });
 // Record (or change) one tool's check for a month; status '' clears it
-toolRouter.post('/audits', async (req, res) => {
+toolRouter.post('/audits', managerOnly, async (req, res) => {
   const month = String(req.body?.month || ''), toolId = String(req.body?.toolId || ''), status = String(req.body?.status || '');
   if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ message: 'Select the audit month' });
   if (month > new Date().toISOString().slice(0, 7)) return res.status(400).json({ message: 'Cannot audit a future month' });
@@ -78,7 +80,7 @@ toolRouter.post('/audits', async (req, res) => {
 // Bulk import / update from Excel (rows already mapped to tool fields).
 // A row whose Tool code (or, without a code, Serial no.) matches an existing tool updates it —
 // blank cells keep the current value; other rows are added as new tools.
-toolRouter.post('/import', async (req, res) => {
+toolRouter.post('/import', managerOnly, async (req, res) => {
   const rows: any[] = Array.isArray(req.body?.rows) ? req.body.rows : [];
   if (!rows.length) return res.status(400).json({ message: 'No rows to import' });
   if (rows.length > 2000) return res.status(400).json({ message: 'Import at most 2000 rows at a time' });
@@ -129,7 +131,7 @@ toolRouter.post('/import', async (req, res) => {
   res.json({ created: toCreate.length, updated: toUpdate.length, unchanged, skipped });
 });
 
-toolRouter.post('/', async (req, res) => {
+toolRouter.post('/', managerOnly, async (req, res) => {
   const body: any = pick(req.body, TOOL_FIELDS);
   if (!String(body.name || '').trim()) return res.status(400).json({ message: 'Tool name is required' });
   if (!String(body.toolCode || '').trim()) body.toolCode = (await nextCodes(1))[0];
@@ -139,10 +141,10 @@ toolRouter.post('/', async (req, res) => {
   res.status(201).json(out(await Tool.create(body)));
 });
 
-toolRouter.put('/:id', async (req, res) => {
+toolRouter.put('/:id', managerOnly, async (req, res) => {
   const body: any = pick(req.body, TOOL_FIELDS);
   if (body.quantity !== undefined) {
-    const o = await outQty(req.params.id);
+    const o = await outQty(String(req.params.id));
     if (Number(body.quantity) < o) return res.status(400).json({ message: `${o} of this tool are issued now — quantity can't be less than that` });
   }
   const doc = await Tool.findByIdAndUpdate(req.params.id, { $set: body }, { new: true, runValidators: true });
@@ -188,9 +190,12 @@ loanRouter.post('/', async (req, res) => {
   const year = new Date().getFullYear();
   const last: any = await ToolLoan.findOne({ loanNo: new RegExp(`^TI-${year}-`) }).sort({ createdAt: -1 }).lean();
   const n = last ? (parseInt(String(last.loanNo).split('-')[2]) || 0) + 1 : 1;
+  // Manager / Deputy issue directly; anyone else's entry waits for their approval
+  const direct = isManager(req);
   const doc = await ToolLoan.create({
-    ...body, loanNo: `TI-${year}-${String(n).padStart(3, '0')}`, status: 'Issued', recordedBy: by, recordedById: (req as any).user?.id || '',
-    history: [{ action: 'Issued', by, at: new Date(), comment: `to ${body.issuedToName}${body.purpose ? ` — ${body.purpose}` : ''}` }],
+    ...body, loanNo: `TI-${year}-${String(n).padStart(3, '0')}`, status: direct ? 'Issued' : 'Pending', recordedBy: by, recordedById: (req as any).user?.id || '',
+    ...(direct ? { approvedBy: by, approvedAt: new Date() } : {}),
+    history: [{ action: direct ? 'Issued' : 'Requested', by, at: new Date(), comment: `to ${body.issuedToName}${body.purpose ? ` — ${body.purpose}` : ''}` }],
   });
   res.status(201).json(out(doc));
 });
@@ -199,7 +204,7 @@ loanRouter.post('/', async (req, res) => {
 loanRouter.put('/:id', async (req, res) => {
   const loan: any = await ToolLoan.findById(req.params.id).lean();
   if (!loan) return res.status(404).json({ message: 'Record not found' });
-  if (loan.status !== 'Issued') return res.status(400).json({ message: 'Returned records can\'t be edited' });
+  if (!['Issued', 'Pending'].includes(loan.status)) return res.status(400).json({ message: `${loan.status} records can't be edited` });
   if (!isManager(req) && loan.recordedById !== (req as any).user?.id) return res.status(403).json({ message: 'Only the person who recorded it or a manager can edit' });
   const body: any = pick(req.body, ISSUE_FIELDS.filter(k => !['toolId', 'toolName', 'toolCode'].includes(k)));
   if (body.quantity !== undefined && loan.toolId) {
@@ -208,6 +213,30 @@ loanRouter.put('/:id', async (req, res) => {
     if (Number(body.quantity) > avail) return res.status(400).json({ message: `Only ${Math.max(0, avail)} available` });
   }
   const doc = await ToolLoan.findByIdAndUpdate(req.params.id, { $set: body, $push: { history: { action: 'Edited', by: await who(req), at: new Date(), comment: '' } } }, { new: true, runValidators: true });
+  res.json(out(doc));
+});
+
+// Approve / reject an issue request — Manager & Deputy Manager only; reject needs a comment
+loanRouter.post('/:id/decision', async (req, res) => {
+  if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can approve tool issues' });
+  const loan: any = await ToolLoan.findById(req.params.id).lean();
+  if (!loan) return res.status(404).json({ message: 'Record not found' });
+  if (loan.status !== 'Pending') return res.status(400).json({ message: `Already ${loan.status.toLowerCase()}` });
+  const decision = String(req.body?.decision || ''), comment = String(req.body?.comment || '').trim();
+  if (!['Approved', 'Rejected'].includes(decision)) return res.status(400).json({ message: 'Decision must be Approved or Rejected' });
+  if (decision === 'Rejected' && !comment) return res.status(400).json({ message: 'Give a reason for rejecting' });
+  if (decision === 'Approved' && loan.toolId) {
+    const tool: any = await Tool.findById(loan.toolId).lean();
+    if (!tool) return res.status(400).json({ message: 'Tool no longer in the Tools Master' });
+    if (tool.condition !== 'Good') return res.status(400).json({ message: `${tool.name} is ${tool.condition.toLowerCase()} — it can't be issued` });
+    const avail = (Number(tool.quantity) || 0) - await outQty(loan.toolId);
+    if (loan.quantity > avail) return res.status(400).json({ message: `Only ${Math.max(0, avail)} of ${tool.name} available now` });
+  }
+  const by = await who(req);
+  const doc = await ToolLoan.findByIdAndUpdate(req.params.id, {
+    $set: { status: decision === 'Approved' ? 'Issued' : 'Rejected', approvedBy: by, approvedAt: new Date(), decisionComment: comment },
+    $push: { history: { action: decision === 'Approved' ? 'Approved & issued' : 'Rejected', by, at: new Date(), comment } },
+  }, { new: true });
   res.json(out(doc));
 });
 
@@ -269,7 +298,10 @@ loanRouter.post('/:id/return', async (req, res) => {
 });
 
 loanRouter.delete('/:id', async (req, res) => {
-  if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can delete a record' });
+  if (!isManager(req)) {
+    const l: any = await ToolLoan.findById(req.params.id).lean();
+    if (!l || l.status !== 'Pending' || l.recordedById !== (req as any).user?.id) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can delete a record (you can cancel your own pending request)' });
+  }
   const doc = await ToolLoan.findByIdAndDelete(req.params.id);
   if (!doc) return res.status(404).json({ message: 'Record not found' });
   res.json({ message: 'Deleted' });

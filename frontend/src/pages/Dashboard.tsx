@@ -300,10 +300,11 @@ export default function Dashboard() {
             {(() => {
               const out = toolLoans.filter((l: any) => l.status === 'Issued');
               const late = out.filter((l: any) => l.expectedReturn && parseDay(l.expectedReturn)! < today0);
-              return out.length > 0 && (
+              const waiting = toolLoans.filter((l: any) => l.status === 'Pending').length;
+              return (out.length > 0 || waiting > 0) && (
                 <button onClick={() => go('/tools-log')} title={late.map((l: any) => `${l.toolName} — ${l.issuedToName}`).join('\n')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontSize: 12, fontWeight: 700,
                   border: `1px solid ${late.length ? '#FECACA' : '#E2E8F0'}`, background: late.length ? '#FEF2F2' : '#fff', color: late.length ? '#DC2626' : '#475569' }}>
-                  <Hammer size={14}/> {late.length ? `${late.length} Tool${late.length === 1 ? '' : 's'} Overdue` : `${out.length} Tool${out.length === 1 ? '' : 's'} Out`}
+                  <Hammer size={14}/> {late.length ? `${late.length} Tool${late.length === 1 ? '' : 's'} Overdue` : `${out.length} Tool${out.length === 1 ? '' : 's'} Out`}{waiting > 0 && ` · ${waiting} to approve`}
                 </button>
               );
             })()}
