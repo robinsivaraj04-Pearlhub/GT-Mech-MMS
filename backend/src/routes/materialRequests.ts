@@ -1,6 +1,7 @@
 import { Router, Request } from 'express';
 import MaterialRequest from '../models/MaterialRequest';
 import User from '../models/User';
+import PurchaseRFQ from '../models/PurchaseRFQ';
 
 const router = Router();
 const out = (d: any) => { const o = d.toObject ? d.toObject() : d; return { ...o, id: String(o._id) }; };
@@ -13,7 +14,7 @@ async function who(req: Request): Promise<string> {
   try { const x: any = await User.findById(u.id); return x ? `${x.name} (${x.email})` : 'Unknown'; } catch { return 'Unknown'; }
 }
 // Fields a requester may set; status / decision / history are server-controlled
-const EDITABLE = ['employeeName', 'employeeEmpId', 'itemDescription', 'specification', 'quantity', 'unit', 'area', 'requiredBy', 'priority', 'purpose', 'relatedJob'];
+const EDITABLE = ['employeeName', 'employeeEmpId', 'category', 'itemDescription', 'make', 'specification', 'quantity', 'unit', 'area', 'requiredBy', 'priority', 'purpose', 'relatedJob'];
 const pick = (b: any) => Object.fromEntries(EDITABLE.filter(k => b?.[k] !== undefined).map(k => [k, b[k]]));
 
 router.get('/', async (_req, res) => {
@@ -87,6 +88,49 @@ router.post('/:id/cancel', async (req, res) => {
       $set: { status: 'Cancelled' }, $push: { history: { action: 'Cancelled', by, at: new Date(), comment: String(req.body?.comment || '') } },
     }, { new: true });
     res.json(out(doc));
+  } catch (err: any) { res.status(400).json({ message: err.message }); }
+});
+
+// Generate one RFQ from approved requests — Manager & Deputy Manager only.
+// Body: { ids: [MR ids], rfq: { subject, purposeOfRFQ, scopeOfWork, requiredBy, contactPerson, ..., items: [RFQ lines] } }
+// Lines come from the review dialog (same item from several requests may already be combined into one line).
+const RFQ_HEADER = ['subject', 'date', 'from', 'contactPerson', 'contactEmail', 'contactPhone', 'purposeOfRFQ', 'scopeOfWork', 'vendors', 'estimatedBudget', 'requiredBy', 'submissionDeadline', 'remarks'];
+router.post('/generate-rfq', async (req, res) => {
+  try {
+    if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can generate an RFQ' });
+    const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
+    if (!ids.length) return res.status(400).json({ message: 'Select at least one approved request' });
+    const mrs: any[] = await MaterialRequest.find({ _id: { $in: ids } }).lean();
+    if (mrs.length !== new Set(ids).size) return res.status(404).json({ message: 'Some requests were not found — refresh and try again' });
+    const notApproved = mrs.filter(m => m.status !== 'Approved').map(m => m.mrNo);
+    if (notApproved.length) return res.status(400).json({ message: `Only approved requests can go to RFQ: ${notApproved.join(', ')}` });
+    const done = mrs.filter(m => m.rfqId).map(m => `${m.mrNo} (${m.rfqNo})`);
+    if (done.length) return res.status(400).json({ message: `RFQ already generated for ${done.join(', ')}` });
+
+    const r = req.body?.rfq || {};
+    const header = Object.fromEntries(RFQ_HEADER.filter(k => r[k] !== undefined).map(k => [k, r[k]]));
+    if (!String(header.subject || '').trim()) return res.status(400).json({ message: 'RFQ subject is required' });
+    const items = (Array.isArray(r.items) ? r.items : []).map((it: any, i: number) => ({
+      slNo: i + 1, category: String(it.category || ''), description: String(it.description || '').trim(), make: String(it.make || ''),
+      quantity: Number(it.quantity) || 0, unit: String(it.unit || 'Nos'), criticalRemarks: String(it.criticalRemarks || ''),
+    }));
+    if (!items.length || items.some((it: any) => !it.description || !(it.quantity > 0))) return res.status(400).json({ message: 'Every RFQ line needs a description and quantity' });
+
+    // Next RFQ number, same rule as the RFQ page: highest number + 1
+    const all: any[] = await PurchaseRFQ.find({}, { rfqNo: 1 }).lean();
+    const nums = all.map(x => parseInt(String(x.rfqNo || '').split('-')[2])).filter(n => !isNaN(n));
+    const rfqNo = `RFQ-${new Date().getFullYear()}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0')}`;
+    const mrNos = mrs.map(m => m.mrNo).sort();
+    const rfq: any = await PurchaseRFQ.create({
+      ...header, rfqNo, date: header.date || new Date().toISOString().slice(0, 10), items, status: 'draft', sourceMRs: mrNos,
+    });
+    const by = await who(req);
+    await MaterialRequest.updateMany({ _id: { $in: ids } }, {
+      $set: { rfqId: String(rfq._id), rfqNo, rfqAt: new Date() },
+      $push: { history: { action: 'RFQ generated', by, at: new Date(), comment: `${rfqNo}${mrNos.length > 1 ? ` (combined with ${mrNos.length - 1} other request${mrNos.length > 2 ? 's' : ''})` : ''}` } },
+    });
+    const updated = await MaterialRequest.find({ _id: { $in: ids } }).lean();
+    res.status(201).json({ rfq: out(rfq), requests: updated.map(out) });
   } catch (err: any) { res.status(400).json({ message: err.message }); }
 });
 

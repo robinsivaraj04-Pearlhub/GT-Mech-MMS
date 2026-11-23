@@ -4,6 +4,7 @@ import { Plus, Search, Download, Edit2, Trash2, Eye, X, Printer } from 'lucide-r
 import * as XLSX from 'xlsx';
 import { useEmployees } from '../context/EmployeeContext';
 import { apiFetch } from '../utils/api';
+import { RFQ_UNITS, RFQ_DEFAULT_FROM, RFQ_DEFAULT_EMAIL, RFQ_DEFAULT_PHONE, RFQ_DEFAULT_DEADLINE } from '../config/rfq';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface RFQItem {
@@ -36,15 +37,15 @@ interface RFQ {
   quotationRef: string;
   poRef: string;
   remarks: string;
+  sourceMRs?: string[];   // material requests this RFQ was generated from
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
-const UNITS = ['No', 'Nos', 'Set', 'Meter', 'Roll', 'Kg', 'Ltr', 'Box', 'Pair', 'Lot'];
-
-const DEFAULT_FROM        = 'Glass Technology FZ-LLC';
-const DEFAULT_EMAIL       = 'rabin.sivaraj@glasstechnology.ae';
-const DEFAULT_PHONE       = '(+37154582 9302)';
-const DEFAULT_DEADLINE    = 'All quotations must be submitted by one week from receipt of mail.';
+const UNITS = RFQ_UNITS;
+const DEFAULT_FROM        = RFQ_DEFAULT_FROM;
+const DEFAULT_EMAIL       = RFQ_DEFAULT_EMAIL;
+const DEFAULT_PHONE       = RFQ_DEFAULT_PHONE;
+const DEFAULT_DEADLINE    = RFQ_DEFAULT_DEADLINE;
 const DEFAULT_REQUIREMENTS = [
   'Complete technical specifications',
   'Price details (itemized).',
@@ -290,7 +291,7 @@ export default function PurchaseRFQ() {
   const tabSet = listTab === 'pending' ? PENDING_STATUSES : COMPLETED_STATUSES;
   const filtered = rfqs.filter(r => {
     const t = search.toLowerCase();
-    const ms = !t || r.rfqNo.toLowerCase().includes(t) || r.subject.toLowerCase().includes(t) || r.vendors.toLowerCase().includes(t);
+    const ms = !t || r.rfqNo.toLowerCase().includes(t) || r.subject.toLowerCase().includes(t) || r.vendors.toLowerCase().includes(t) || (r.sourceMRs||[]).join(' ').toLowerCase().includes(t);
     return ms && tabSet.has(r.status) && (statusFilter === 'all' || r.status === statusFilter);
   });
 
@@ -453,7 +454,9 @@ export default function PurchaseRFQ() {
                 <tr key={r.id}>
                   <td style={{ color:'#60a5fa', fontFamily:'monospace', fontWeight:700, fontSize:12 }}>{r.rfqNo}</td>
                   <td style={{ fontSize:12, color:'#64748b' }}>{r.date}</td>
-                  <td style={{ fontWeight:600, color:'#111827', maxWidth:200 }}>{r.subject}</td>
+                  <td style={{ fontWeight:600, color:'#111827', maxWidth:200 }}>{r.subject}
+                    {(r.sourceMRs||[]).length > 0 && <div style={{ fontSize:10, fontWeight:600, color:'#4F46E5', marginTop:2 }}>From {r.sourceMRs.join(', ')}</div>}
+                  </td>
                   <td style={{ fontSize:12, color:'#22c55e', fontWeight:600, whiteSpace:'nowrap' }}>
                     {r.estimatedBudget ? `AED ${r.estimatedBudget.toLocaleString()}` : '—'}
                   </td>

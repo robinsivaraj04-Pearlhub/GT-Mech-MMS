@@ -14,7 +14,9 @@ const MaterialRequestSchema = new Schema({
   employeeName:    { type: String, default: '' },           // employee who needs the material (from the employee list)
   employeeEmpId:   { type: String, default: '' },
   itemDescription: { type: String, required: true, trim: true },
-  specification:   { type: String, default: '' },          // part no / make / rating
+  category:        { type: String, default: '' },           // RFQ: Category
+  make:            { type: String, default: '' },           // RFQ: Make
+  specification:   { type: String, default: '' },           // RFQ: Critical Remarks / Details (part no, rating)
   quantity:        { type: Number, required: true, min: 0 },
   unit:            { type: String, default: 'Nos' },
   area:            { type: String, default: '' },
@@ -28,6 +30,9 @@ const MaterialRequestSchema = new Schema({
   decisionBy:      { type: String, default: '' },
   decisionAt:      { type: Date },
   decisionComment: { type: String, default: '' },
+  rfqId:           { type: String, default: '' },           // set when the Manager generates an RFQ from it
+  rfqNo:           { type: String, default: '' },
+  rfqAt:           { type: Date },
   history:         { type: [MRHistorySchema], default: [] },
 }, { timestamps: true });
 
