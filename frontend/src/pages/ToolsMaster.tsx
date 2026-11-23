@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Boxes, Plus, Search, Edit2, Trash2, X, Download, Upload, Printer, ClipboardCheck, Hammer, History, Wrench, FileSpreadsheet } from 'lucide-react';
+import { Boxes, Plus, Search, Edit2, Trash2, X, Download, Upload, Printer, ClipboardCheck, Hammer, History, Wrench, FileSpreadsheet, Copy, Info } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
@@ -79,6 +79,7 @@ export default function ToolsMaster() {
   const [cond, setCond] = useState('');
   const [form, setForm] = useState<typeof BLANK | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
+  const [copyOf, setCopyOf] = useState<Tool | null>(null);   // Add form pre-filled from another tool
   const [saving, setSaving] = useState(false);
   // audit
   const [auditMode, setAuditMode] = useState(false);
@@ -283,7 +284,7 @@ export default function ToolsMaster() {
           {canWrite && <>
             <button className="btn-secondary" onClick={() => fileRef.current?.click()} title="Add new tools and update existing ones from Excel" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Upload size={14}/> Upload Excel</button>
             <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ''; }}/>
-            <button className="btn-primary" onClick={() => { setEditId(null); setForm({ ...BLANK }); }} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Plus size={14}/> Add tool</button>
+            <button className="btn-primary" onClick={() => { setEditId(null); setCopyOf(null); setForm({ ...BLANK }); }} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Plus size={14}/> Add tool</button>
           </>}
         </div>
       </div>
@@ -358,7 +359,7 @@ export default function ToolsMaster() {
                   <tr key={t.id} style={{ background: auditMode && a ? (a.status === 'Missing' ? '#FEF2F2' : a.status === 'Damaged' ? '#FFFBEB' : '#F7FEF9') : undefined }}>
                     <td style={{ color: '#64748B', textAlign: 'center' }}>{i + 1}</td>
                     <td style={{ fontFamily: 'monospace', fontWeight: 800, color: '#0E7490', whiteSpace: 'nowrap' }}>{t.toolCode}</td>
-                    <td style={{ minWidth: 200 }}><div style={{ fontWeight: 700, color: '#1E293B' }}>{t.name}</div><div style={{ fontSize: 11, color: '#94A3B8' }}>{[t.category, t.remarks].filter(Boolean).join(' · ')}</div></td>
+                    <td style={{ minWidth: 200 }}><div style={{ fontWeight: 700, color: '#1E293B' }}>{t.name}</div><div style={{ fontSize: 11, color: '#94A3B8', display: 'flex', alignItems: 'center', gap: 4 }}>{t.category}{t.remarks && <span title={`Remarks: ${t.remarks}`} style={{ display: 'inline-flex', color: '#94A3B8', cursor: 'help' }}><Info size={11}/></span>}</div></td>
                     <td style={{ color: '#334155' }}>{t.make || 'Nil'}<div style={{ fontSize: 11, color: '#64748B' }}>{t.modelNo || ''}</div></td>
                     <td style={{ fontFamily: 'monospace', color: '#334155' }}>{t.serialNo || 'Nil'}</td>
                     <td style={{ textAlign: 'center', fontWeight: 700 }}>{t.quantity} <span style={{ fontWeight: 400, color: '#94A3B8' }}>{t.unit}</span></td>
@@ -396,7 +397,12 @@ export default function ToolsMaster() {
                           {canWrite && t.condition === 'Good' && t.available > 0 && <button title="Issue in Tools Log" onClick={() => navigate(`/tools-log?issue=${t.id}`)} style={pill('#EFF6FF', '#BFDBFE', '#1D4ED8')}><Hammer size={11}/> Issue</button>}
                           {canWrite && t.condition !== 'Good' && <button title="Mark as repaired / good" onClick={() => markRepaired(t)} style={pill('#F0FDF4', '#86EFAC', '#15803D')}><Wrench size={11}/> Repaired</button>}
                           <button title="Issue history in Tools Log" onClick={() => navigate(`/tools-log?q=${encodeURIComponent(t.toolCode)}`)} style={iconBtn}><History size={12}/></button>
-                          {canWrite && <button title="Edit" onClick={() => { setEditId(t.id); setForm({ ...BLANK, ...Object.fromEntries(Object.keys(BLANK).map(k => [k, String((t as any)[k] ?? '')])), cost: t.cost ? String(t.cost) : '' }); }} style={iconBtn}><Edit2 size={12}/></button>}
+                          {canWrite && <button title="Copy — add a similar tool (change model / serial no.)" onClick={() => {
+                            setEditId(null); setCopyOf(t);
+                            setForm({ ...BLANK, ...Object.fromEntries(Object.keys(BLANK).map(k => [k, String((t as any)[k] ?? '')])), cost: t.cost ? String(t.cost) : '',
+                              toolCode: '', serialNo: '', calibrationDue: '', condition: 'Good', remarks: '' });
+                          }} style={iconBtn}><Copy size={12}/></button>}
+                          {canWrite && <button title="Edit" onClick={() => { setCopyOf(null); setEditId(t.id); setForm({ ...BLANK, ...Object.fromEntries(Object.keys(BLANK).map(k => [k, String((t as any)[k] ?? '')])), cost: t.cost ? String(t.cost) : '' }); }} style={iconBtn}><Edit2 size={12}/></button>}
                           {isManager && <button title="Delete" onClick={() => remove(t)} style={{ ...iconBtn, color: '#DC2626', borderColor: '#FECACA' }}><Trash2 size={12}/></button>}
                         </div>
                       </td>
@@ -422,16 +428,17 @@ export default function ToolsMaster() {
         <div className="modal-overlay" onClick={() => !saving && setForm(null)}>
           <div className="glass-card" onClick={e => e.stopPropagation()} style={{ width: 'min(680px, 95vw)', padding: 22, maxHeight: '92vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}>
-              <div style={{ fontSize: 16, fontWeight: 800, color: '#1E293B' }}>{editId ? 'Edit tool' : 'Add tool to master list'}</div>
+              <div style={{ fontSize: 16, fontWeight: 800, color: '#1E293B' }}>{editId ? 'Edit tool' : copyOf ? `Copy of ${copyOf.toolCode} — ${copyOf.name}` : 'Add tool to master list'}</div>
               <button onClick={() => setForm(null)} style={{ marginLeft: 'auto', border: 'none', background: 'none', cursor: 'pointer', color: '#64748B' }}><X size={18}/></button>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-              <label style={{ gridColumn: '1 / 3' }}><span style={lbl}>Description *</span><input style={inp} autoFocus value={form.name} onChange={e => setF('name', e.target.value)} placeholder="e.g. Insulation resistance tester"/></label>
+              {copyOf && <div style={{ gridColumn: '1 / -1', fontSize: 12, padding: '7px 10px', borderRadius: 8, background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E' }}>All details copied from {copyOf.toolCode}. Change the <b>Model no.</b> / <b>Serial no.</b> (and anything else) — a new tool code is given on save.</div>}
+              <label style={{ gridColumn: '1 / 3' }}><span style={lbl}>Description *</span><input style={inp} autoFocus={!copyOf} value={form.name} onChange={e => setF('name', e.target.value)} placeholder="e.g. Insulation resistance tester"/></label>
               <label><span style={lbl}>Tool code</span><input style={inp} value={form.toolCode} onChange={e => setF('toolCode', e.target.value)} placeholder="blank = TL-001…"/></label>
               <label><span style={lbl}>Category</span><input style={inp} list="tm-cats" value={form.category} onChange={e => setF('category', e.target.value)}/><datalist id="tm-cats">{TOOL_CATEGORIES.map(c => <option key={c} value={c}/>)}</datalist></label>
               <label><span style={lbl}>Make</span><input style={inp} value={form.make} onChange={e => setF('make', e.target.value)} placeholder="e.g. Megger"/></label>
-              <label><span style={lbl}>Model no.</span><input style={inp} value={form.modelNo} onChange={e => setF('modelNo', e.target.value)} placeholder="e.g. MIT420"/></label>
-              <label><span style={lbl}>Serial no.</span><input style={inp} value={form.serialNo} onChange={e => setF('serialNo', e.target.value)}/></label>
+              <label><span style={lbl}>Model no.</span><input style={copyOf ? { ...inp, borderColor: '#F59E0B', background: '#FFFBEB' } : inp} autoFocus={!!copyOf} onFocus={e => copyOf && e.target.select()} value={form.modelNo} onChange={e => setF('modelNo', e.target.value)} placeholder="e.g. MIT420"/></label>
+              <label><span style={lbl}>Serial no.</span><input style={copyOf ? { ...inp, borderColor: '#F59E0B', background: '#FFFBEB' } : inp} value={form.serialNo} onChange={e => setF('serialNo', e.target.value)}/></label>
               <label><span style={lbl}>Quantity</span><input style={inp} type="number" min={0} value={form.quantity} onChange={e => setF('quantity', e.target.value)}/></label>
               <label><span style={lbl}>Unit</span><select style={inp} value={form.unit} onChange={e => setF('unit', e.target.value)}>{TOOL_UNITS.map(u => <option key={u}>{u}</option>)}</select></label>
               <label><span style={lbl}>Purchase date</span><input style={inp} type="date" max={todayIso()} value={form.purchaseDate} onChange={e => setF('purchaseDate', e.target.value)}/></label>
