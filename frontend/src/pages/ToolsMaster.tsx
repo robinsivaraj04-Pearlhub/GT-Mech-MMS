@@ -1,0 +1,448 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Boxes, Plus, Search, Edit2, Trash2, X, Download, Upload, Printer, ClipboardCheck, Hammer, History, Wrench, FileSpreadsheet } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import { apiFetch } from '../utils/api';
+import { useAuth } from '../context/AuthContext';
+import { TOOL_CATEGORIES, TOOL_STORE_PLACES, TOOL_CONDITIONS, TOOL_UNITS, type Tool } from '../config/tools';
+
+// Tools Master: every tool the department owns (serial no., model, purchase date, calibration, cost),
+// with a monthly audit. The Tools Log issues tools from this list.
+
+interface Audit { id: string; month: string; toolId: string; status: string; remarks: string; checkedBy: string; checkedAt: string; }
+
+const AUDIT_STATUS: Record<string, { c: string; bg: string; label: string }> = {
+  Verified:    { c: '#15803D', bg: '#DCFCE7', label: '✓ Verified' },
+  'With user': { c: '#1D4ED8', bg: '#DBEAFE', label: 'With user' },
+  Damaged:     { c: '#B45309', bg: '#FEF3C7', label: 'Damaged' },
+  Missing:     { c: '#B91C1C', bg: '#FEE2E2', label: 'Missing' },
+};
+const COND_COLOR: Record<string, string> = { Good: '#15803D', 'Under repair': '#B45309', 'Out of service': '#64748B' };
+
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const todayIso = () => iso(new Date());
+const thisMonth = () => todayIso().slice(0, 7);
+const fmtD = (s?: string) => { if (!s) return 'Nil'; const d = new Date(s.length === 10 ? s + 'T00:00:00' : s); return isNaN(d.getTime()) ? s : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }); };
+const fmtMonth = (m: string) => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }); };
+const aed = (n: number) => `AED ${Math.round(n).toLocaleString('en-US')}`;
+const nameOnly = (s: string) => (s || '').replace(/\s*\(.*\)$/, '');
+const esc = (s: any) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]);
+const calState = (t: Tool) => {
+  if (!t.calibrationDue) return null;
+  const days = Math.round((new Date(t.calibrationDue + 'T00:00:00').getTime() - new Date(todayIso() + 'T00:00:00').getTime()) / 86400000);
+  return days < 0 ? { c: '#DC2626', t: `overdue ${-days}d` } : days <= 30 ? { c: '#D97706', t: `due in ${days}d` } : null;
+};
+
+const BLANK = { toolCode: '', name: '', category: '', make: '', modelNo: '', serialNo: '', purchaseDate: '', cost: '', quantity: '1', unit: 'Nos', homeLocation: 'E&I Store', condition: 'Good', calibrationDue: '', remarks: '' };
+
+// Excel column headings (template) → tool field. Several spellings are accepted on import.
+const COLS: [string, keyof typeof BLANK, string[]][] = [
+  ['Tool code', 'toolCode', ['code', 'tool code', 'tag', 'tool no', 'asset no']],
+  ['Description', 'name', ['description', 'tool', 'tool name', 'name', 'item', 'item description']],
+  ['Category', 'category', ['category', 'type']],
+  ['Make', 'make', ['make', 'brand', 'manufacturer']],
+  ['Model no.', 'modelNo', ['model', 'model no', 'model number']],
+  ['Serial no.', 'serialNo', ['serial', 'serial no', 'serial number', 's/n', 'sn']],
+  ['Quantity', 'quantity', ['qty', 'quantity']],
+  ['Unit', 'unit', ['unit', 'uom']],
+  ['Purchase date', 'purchaseDate', ['purchase date', 'purchasing date', 'date of purchase', 'purchased']],
+  ['Calibration due', 'calibrationDue', ['calibration', 'calibration date', 'calibration due', 'cal due']],
+  ['Cost (AED)', 'cost', ['cost', 'cost (aed)', 'price', 'value', 'amount']],
+  ['Kept at', 'homeLocation', ['kept at', 'location', 'storage', 'storage location']],
+  ['Condition', 'condition', ['condition', 'status']],
+  ['Remarks', 'remarks', ['remarks', 'remark', 'notes', 'comments']],
+];
+const normH = (s: string) => s.toLowerCase().replace(/[^a-z/ ]/g, ' ').replace(/\s+/g, ' ').trim();
+const cellToStr = (v: any, field: string) => {
+  if (v instanceof Date) return iso(v);
+  if (typeof v === 'number' && (field === 'purchaseDate' || field === 'calibrationDue')) { const d = XLSX.SSF.parse_date_code(v); return d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : ''; }
+  const s = String(v ?? '').trim();
+  if ((field === 'purchaseDate' || field === 'calibrationDue') && /^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}$/.test(s)) { const [d, m, y] = s.split(/[/.-]/); return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`; }
+  return s;
+};
+
+export default function ToolsMaster() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
+  const canWrite = !!user && user.role !== 'guest';
+
+  const [tools, setTools] = useState<Tool[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [q, setQ] = useState('');
+  const [cat, setCat] = useState('');
+  const [place, setPlace] = useState('');
+  const [cond, setCond] = useState('');
+  const [form, setForm] = useState<typeof BLANK | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  // audit
+  const [auditMode, setAuditMode] = useState(false);
+  const [month, setMonth] = useState(thisMonth());
+  const [audits, setAudits] = useState<Audit[]>([]);
+  const [auditFilter, setAuditFilter] = useState<'' | 'unchecked' | 'issues'>('');
+  const [note, setNote] = useState<{ tool: Tool; status: string; remarks: string } | null>(null);
+  // import
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [imp, setImp] = useState<{ rows: any[]; file: string; result?: { created: number; skipped: string[] } } | null>(null);
+
+  const load = async () => {
+    setLoading(true); setError('');
+    try { setTools(await apiFetch('/api/tools')); } catch (e: any) { setError(e?.message || 'Could not load the tools master'); } finally { setLoading(false); }
+  };
+  const loadAudits = async (m = month) => { try { setAudits(await apiFetch(`/api/tools/audits?month=${m}`)); } catch { setAudits([]); } };
+  useEffect(() => { load(); }, []);
+  useEffect(() => { loadAudits(month); }, [month]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const auditOf = useMemo(() => new Map(audits.map(a => [a.toolId, a])), [audits]);
+  const places = useMemo(() => [...new Set([...TOOL_STORE_PLACES, ...tools.map(t => t.homeLocation).filter(Boolean)])], [tools]);
+  const cats = useMemo(() => [...new Set([...tools.map(t => t.category).filter(Boolean)])].sort(), [tools]);
+
+  const stats = useMemo(() => {
+    const units = tools.reduce((s, t) => s + (Number(t.quantity) || 0), 0);
+    const value = tools.reduce((s, t) => s + (Number(t.cost) || 0) * (Number(t.quantity) || 0), 0);
+    const out = tools.filter(t => t.issuedQty > 0).length;
+    const cal = tools.filter(t => calState(t)).length;
+    const checked = tools.filter(t => auditOf.has(t.id)).length;
+    const issues = audits.filter(a => a.status === 'Damaged' || a.status === 'Missing').length;
+    return { units, value, out, cal, checked, issues, repair: tools.filter(t => t.condition !== 'Good').length };
+  }, [tools, audits, auditOf]);
+
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return tools.filter(x => (!cat || x.category === cat) && (!place || x.homeLocation === place) && (!cond || x.condition === cond)
+      && (!t || `${x.toolCode} ${x.name} ${x.category} ${x.make} ${x.modelNo} ${x.serialNo} ${x.homeLocation} ${x.remarks} ${(x.holders || []).join(' ')}`.toLowerCase().includes(t))
+      && (!auditMode || !auditFilter || (auditFilter === 'unchecked' ? !auditOf.has(x.id) : ['Damaged', 'Missing'].includes(auditOf.get(x.id)?.status || ''))));
+  }, [tools, q, cat, place, cond, auditMode, auditFilter, auditOf]);
+
+  // ── add / edit ──
+  const save = async () => {
+    if (!form) return;
+    if (!form.name.trim()) return alert('Enter the tool description.');
+    setSaving(true);
+    try {
+      const body = JSON.stringify({ ...form, quantity: Number(form.quantity) || 0, cost: Number(form.cost) || 0 });
+      if (editId) await apiFetch(`/api/tools/${editId}`, { method: 'PUT', body }); else await apiFetch('/api/tools', { method: 'POST', body });
+      await load(); setForm(null); setEditId(null);
+    } catch (e: any) { alert(e?.message || 'Could not save'); } finally { setSaving(false); }
+  };
+  const remove = async (t: Tool) => {
+    if (!window.confirm(`Delete ${t.toolCode} ${t.name} from the master list?`)) return;
+    try { await apiFetch(`/api/tools/${t.id}`, { method: 'DELETE' }); setTools(ts => ts.filter(x => x.id !== t.id)); } catch (e: any) { alert(e?.message || 'Could not delete'); }
+  };
+  const markRepaired = async (t: Tool) => {
+    try { await apiFetch(`/api/tools/${t.id}`, { method: 'PUT', body: JSON.stringify({ condition: 'Good' }) }); await load(); } catch (e: any) { alert(e?.message); }
+  };
+
+  // ── audit ──
+  const setAudit = async (t: Tool, status: string, remarks = '') => {
+    if ((status === 'Damaged' || status === 'Missing') && !remarks) { setNote({ tool: t, status, remarks: auditOf.get(t.id)?.remarks || '' }); return; }
+    try {
+      const r = await apiFetch('/api/tools/audits', { method: 'POST', body: JSON.stringify({ month, toolId: t.id, status, remarks }) });
+      setAudits(as => [...as.filter(a => a.toolId !== t.id), ...(status ? [r] : [])]);
+      if (status === 'Damaged') load();
+    } catch (e: any) { alert(e?.message || 'Could not save the audit'); }
+  };
+  const verifyAllInStore = async () => {
+    const list = shown.filter(t => !auditOf.has(t.id));
+    if (!list.length) return;
+    if (!window.confirm(`Mark ${list.length} unchecked tool(s) as ${list.some(t => t.issuedQty) ? 'Verified / With user' : 'Verified'} for ${fmtMonth(month)}?`)) return;
+    for (const t of list) await setAudit(t, t.issuedQty > 0 && t.available === 0 ? 'With user' : 'Verified');
+  };
+
+  // ── Excel ──
+  const exportXlsx = () => {
+    const wb = XLSX.utils.book_new();
+    const rows = tools.map((t, i) => ({
+      'Sl. No': i + 1, ...Object.fromEntries(COLS.map(([h, k]) => [h, k === 'cost' ? (Number(t.cost) || '') : (t as any)[k] ?? ''])),
+      'Total value (AED)': (Number(t.cost) || 0) * (Number(t.quantity) || 0) || '', 'Out now': t.issuedQty, 'With': (t.holders || []).join(', '),
+      [`Audit ${month}`]: auditOf.get(t.id)?.status || 'Not checked', 'Audit remarks': auditOf.get(t.id)?.remarks || '', 'Checked by': nameOnly(auditOf.get(t.id)?.checkedBy || ''),
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [{ wch: 6 }, { wch: 10 }, { wch: 34 }, { wch: 20 }, { wch: 14 }, { wch: 16 }, { wch: 16 }, { wch: 6 }, { wch: 6 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 18 }, { wch: 12 }, { wch: 24 }];
+    XLSX.utils.book_append_sheet(wb, ws, 'Tools master');
+    XLSX.writeFile(wb, `Tools_Master_${todayIso()}.xlsx`);
+  };
+  const downloadTemplate = () => {
+    const ws = XLSX.utils.aoa_to_sheet([COLS.map(c => c[0]), ['', 'Insulation tester', 'Test & measuring instrument', 'Megger', 'MIT420', 'MIT-88812', 1, 'Nos', '2024-03-15', '2026-12-31', 4500, 'E&I Store', 'Good', 'with case and leads']]);
+    ws['!cols'] = COLS.map(c => ({ wch: Math.max(12, c[0].length + 4) }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Tools'); XLSX.writeFile(wb, 'Tools_Master_template.xlsx');
+  };
+  const readFile = async (f: File) => {
+    try {
+      const wb = XLSX.read(await f.arrayBuffer(), { cellDates: true });
+      const raw: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+      const rows = raw.map(r => {
+        const o: any = {};
+        Object.entries(r).forEach(([h, v]) => { const col = COLS.find(c => c[2].includes(normH(h)) || normH(c[0]) === normH(h)); if (col && o[col[1]] === undefined) o[col[1]] = cellToStr(v, col[1]); });
+        return o;
+      }).filter(o => Object.values(o).some(v => String(v).trim()));
+      if (!rows.length) return alert('No rows found. Use the template headings (Description, Serial no., Model no., …).');
+      if (!rows.some(r => r.name)) return alert('No “Description” column found. Use the template headings.');
+      setImp({ rows, file: f.name });
+    } catch { alert('Could not read the file. Save it as .xlsx and try again.'); }
+  };
+  const runImport = async () => {
+    if (!imp) return;
+    setSaving(true);
+    try { const r = await apiFetch('/api/tools/import', { method: 'POST', body: JSON.stringify({ rows: imp.rows }) }); setImp({ ...imp, result: r }); await load(); }
+    catch (e: any) { alert(e?.message || 'Import failed'); } finally { setSaving(false); }
+  };
+
+  // ── Printable audit sheet ──
+  const printAudit = () => {
+    const rows = shown.map((t, i) => { const a = auditOf.get(t.id); return `<tr><td>${i + 1}</td><td>${esc(t.toolCode)}</td><td>${esc(t.name)}</td><td>${esc([t.make, t.modelNo].filter(Boolean).join(' / '))}</td><td>${esc(t.serialNo)}</td><td style="text-align:center">${t.quantity}</td><td>${esc(t.homeLocation)}</td><td>${esc((t.holders || []).join(', '))}</td><td>${esc(a?.status || '')}</td><td>${esc(a?.remarks || '')}</td></tr>`; }).join('');
+    const done = shown.filter(t => auditOf.has(t.id)).length;
+    const html = `<html><head><title>Tool audit ${month}</title><style>body{font-family:Arial,sans-serif;font-size:10pt;margin:18px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 6px;text-align:left}th{background:#f1f5f9}h2{margin:6px 0 2px}.sig{display:flex;gap:30px;margin-top:40px}.sig div{flex:1;border-top:1px solid #333;padding-top:4px;text-align:center}@page{size:A4 landscape;margin:12mm}</style></head><body>
+      <img src="${window.location.origin}/logo.svg" style="height:36px" onerror="this.style.display='none'"/>
+      <h2>E&amp;I Tools — Monthly Audit, ${fmtMonth(month)}</h2><div style="color:#555;margin-bottom:10px">${shown.length} tools · ${done} checked · printed ${fmtD(todayIso())}</div>
+      <table><thead><tr><th>Sl.</th><th>Code</th><th>Description</th><th>Make / Model</th><th>Serial no.</th><th>Qty</th><th>Kept at</th><th>With</th><th style="width:80px">Audit</th><th style="width:150px">Remarks</th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="sig"><div>Audited by</div><div>Verified by</div><div>Manager</div></div><script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`;
+    const w = window.open('', '_blank'); if (!w) return; w.document.write(html); w.document.close();
+  };
+
+  // ── styles ──
+  const inp: React.CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '8px 10px', fontSize: 13, border: '1px solid #CBD5E1', borderRadius: 8, background: '#fff', color: '#1E293B' };
+  const lbl: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: '#475569', marginBottom: 4, display: 'block' };
+  const iconBtn: React.CSSProperties = { padding: '4px 7px', borderRadius: 6, border: '1px solid #E2E8F0', background: '#fff', color: '#64748B', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11 };
+  const pill = (bg: string, bd: string, c: string): React.CSSProperties => ({ padding: '4px 9px', borderRadius: 6, border: `1px solid ${bd}`, background: bg, color: c, fontWeight: 700, fontSize: 11, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 });
+  const setF = (k: keyof typeof BLANK, v: string) => setForm(f => f ? { ...f, [k]: v } : f);
+  const sel: React.CSSProperties = { ...inp, height: 34, padding: '0 8px', width: 'auto', fontSize: 12 };
+  const auditPct = tools.length ? Math.round((stats.checked / tools.length) * 100) : 0;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* Header */}
+      <div className="glass-card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div style={{ width: 42, height: 42, borderRadius: 12, background: '#ECFEFF', color: '#0E7490', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Boxes size={22}/></div>
+        <div>
+          <div style={{ fontSize: 17, fontWeight: 800, color: '#1E293B' }}>Tools Master</div>
+          <div style={{ fontSize: 12, color: '#64748B' }}>All E&amp;I department tools · serial / model no., purchase, calibration, cost · monthly audit · issued through the <span onClick={() => navigate('/tools-log')} style={{ color: '#2563EB', cursor: 'pointer', fontWeight: 600 }}>Tools Log</span></div>
+        </div>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button className="btn-secondary" onClick={exportXlsx} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Download size={14}/> Excel</button>
+          {canWrite && <>
+            <button className="btn-secondary" onClick={() => fileRef.current?.click()} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Upload size={14}/> Import Excel</button>
+            <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ''; }}/>
+            <button className="btn-primary" onClick={() => { setEditId(null); setForm({ ...BLANK }); }} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Plus size={14}/> Add tool</button>
+          </>}
+        </div>
+      </div>
+
+      {/* Stats */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+        {([
+          [tools.length, 'Tools', `${stats.units} units`, '#0E7490', () => { setCond(''); setAuditMode(false); }],
+          [stats.value ? aed(stats.value) : 'Nil', 'Total value', 'cost × quantity', '#4F46E5', null],
+          [stats.out, 'Issued now', 'see Tools Log', '#2563EB', () => navigate('/tools-log')],
+          [stats.cal, 'Calibration due', 'overdue / within 30 days', '#D97706', () => setQ('')],
+          [stats.repair, 'Under repair / out of service', 'not available', '#B45309', () => setCond('Under repair')],
+          [`${stats.checked}/${tools.length}`, `Audit ${fmtMonth(month).split(' ')[0]}`, stats.issues ? `${stats.issues} damaged / missing` : `${auditPct}% checked`, stats.issues ? '#DC2626' : '#16A34A', () => setAuditMode(true)],
+        ] as [any, string, string, string, null | (() => void)][]).map(([v, t, sub, c, fn], i) => (
+          <div key={i} className="glass-card" onClick={fn || undefined} style={{ padding: '12px 16px', borderTop: `3px solid ${c}`, cursor: fn ? 'pointer' : 'default' }}>
+            <div style={{ fontSize: typeof v === 'string' && v.length > 8 ? 20 : 26, fontWeight: 900, color: c, lineHeight: 1.2 }}>{v}</div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: '#334155' }}>{t}</div>
+            <div style={{ fontSize: 11, color: '#94A3B8' }}>{sub}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Filters + audit toggle */}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 3, background: '#F1F5F9', padding: 3, borderRadius: 9 }}>
+          {([[false, 'Master list'], [true, 'Monthly audit']] as [boolean, string][]).map(([m, l]) => (
+            <button key={l} onClick={() => setAuditMode(m)} style={{ padding: '6px 14px', borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5,
+              background: auditMode === m ? '#fff' : 'transparent', color: auditMode === m ? '#1E293B' : '#64748B', boxShadow: auditMode === m ? '0 1px 3px rgba(0,0,0,0.1)' : 'none' }}>
+              {m ? <ClipboardCheck size={13}/> : <Boxes size={13}/>}{l}
+            </button>
+          ))}
+        </div>
+        {auditMode && <>
+          <input type="month" value={month} max={thisMonth()} onChange={e => e.target.value && setMonth(e.target.value)} style={{ ...sel, width: 150 }}/>
+          <select value={auditFilter} onChange={e => setAuditFilter(e.target.value as any)} style={sel}>
+            <option value="">All tools</option><option value="unchecked">Not checked yet</option><option value="issues">Damaged / missing</option>
+          </select>
+        </>}
+        <select value={cat} onChange={e => setCat(e.target.value)} style={sel}><option value="">All categories</option>{cats.map(c => <option key={c}>{c}</option>)}</select>
+        <select value={place} onChange={e => setPlace(e.target.value)} style={sel}><option value="">All locations</option>{places.map(c => <option key={c}>{c}</option>)}</select>
+        <select value={cond} onChange={e => setCond(e.target.value)} style={sel}><option value="">Any condition</option>{TOOL_CONDITIONS.map(c => <option key={c}>{c}</option>)}</select>
+        <div style={{ position: 'relative', marginLeft: 'auto', minWidth: 250 }}>
+          <Search size={13} style={{ position: 'absolute', left: 10, top: 10, color: '#94A3B8' }}/>
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search description, serial / model no., code…" style={{ ...inp, height: 34, padding: '0 10px 0 28px' }}/>
+        </div>
+      </div>
+
+      {auditMode && (
+        <div className="glass-card" style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+          <div style={{ fontSize: 13, fontWeight: 800, color: '#1E293B' }}>Audit — {fmtMonth(month)}</div>
+          <div style={{ flex: 1, minWidth: 160, height: 8, background: '#F1F5F9', borderRadius: 4, overflow: 'hidden' }}><div style={{ width: `${auditPct}%`, height: '100%', background: auditPct === 100 ? '#16A34A' : '#3B82F6' }}/></div>
+          <div style={{ fontSize: 12, color: '#475569' }}><b>{stats.checked}</b> of {tools.length} checked{stats.issues ? <> · <b style={{ color: '#DC2626' }}>{stats.issues} damaged / missing</b></> : ''}</div>
+          {canWrite && <button onClick={verifyAllInStore} style={pill('#F0FDF4', '#86EFAC', '#15803D')}><ClipboardCheck size={12}/> Mark unchecked as verified</button>}
+          <button onClick={printAudit} style={pill('#fff', '#E2E8F0', '#475569')}><Printer size={12}/> Print audit sheet</button>
+        </div>
+      )}
+
+      {/* Table */}
+      <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
+        {loading ? <div style={{ padding: 32, textAlign: 'center', color: '#64748B' }}>Loading…</div>
+        : error ? <div style={{ padding: 32, textAlign: 'center', color: '#B91C1C' }}>{error}</div> : (
+          <table className="data-table" style={{ fontSize: 12, minWidth: auditMode ? 1150 : 1350, width: '100%' }}>
+            <thead><tr>
+              <th style={{ width: 40 }}>Sl. No</th><th>Code</th><th>Description</th><th>Make / Model no.</th><th>Serial no.</th><th style={{ textAlign: 'center' }}>Qty</th>
+              {!auditMode && <><th>Purchase date</th><th>Calibration</th><th style={{ textAlign: 'right' }}>Cost</th></>}<th>Kept at</th><th>Status</th>
+              <th>{auditMode ? `Audit ${fmtMonth(month)}` : 'Last audit'}</th>{!auditMode && <th>Actions</th>}
+            </tr></thead>
+            <tbody>
+              {shown.map((t, i) => {
+                const cs = calState(t); const a = auditOf.get(t.id); const as = a && AUDIT_STATUS[a.status];
+                return (
+                  <tr key={t.id} style={{ background: auditMode && a ? (a.status === 'Missing' ? '#FEF2F2' : a.status === 'Damaged' ? '#FFFBEB' : '#F7FEF9') : undefined }}>
+                    <td style={{ color: '#64748B', textAlign: 'center' }}>{i + 1}</td>
+                    <td style={{ fontFamily: 'monospace', fontWeight: 800, color: '#0E7490', whiteSpace: 'nowrap' }}>{t.toolCode}</td>
+                    <td style={{ minWidth: 200 }}><div style={{ fontWeight: 700, color: '#1E293B' }}>{t.name}</div><div style={{ fontSize: 11, color: '#94A3B8' }}>{[t.category, t.remarks].filter(Boolean).join(' · ')}</div></td>
+                    <td style={{ color: '#334155' }}>{t.make || 'Nil'}<div style={{ fontSize: 11, color: '#64748B' }}>{t.modelNo || ''}</div></td>
+                    <td style={{ fontFamily: 'monospace', color: '#334155' }}>{t.serialNo || 'Nil'}</td>
+                    <td style={{ textAlign: 'center', fontWeight: 700 }}>{t.quantity} <span style={{ fontWeight: 400, color: '#94A3B8' }}>{t.unit}</span></td>
+                    {!auditMode && <>
+                    <td style={{ color: '#475569', whiteSpace: 'nowrap' }}>{fmtD(t.purchaseDate)}</td>
+                    <td style={{ whiteSpace: 'nowrap', color: cs?.c || '#475569', fontWeight: cs ? 700 : 400 }}>{t.calibrationDue ? fmtD(t.calibrationDue) : <span style={{ color: '#CBD5E1' }}>—</span>}{cs && <div style={{ fontSize: 10 }}>{cs.t}</div>}</td>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: '#334155' }}>{t.cost ? aed(t.cost) : <span style={{ color: '#CBD5E1' }}>—</span>}{t.cost && t.quantity > 1 ? <div style={{ fontSize: 10, color: '#94A3B8' }}>total {aed(t.cost * t.quantity)}</div> : null}</td>
+                    </>}
+                    <td style={{ color: '#475569' }}>{t.homeLocation || 'Nil'}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      <div style={{ fontWeight: 700, color: COND_COLOR[t.condition] }}>{t.condition}</div>
+                      <div style={{ fontSize: 11, color: t.issuedQty ? '#1D4ED8' : '#94A3B8' }}>{t.issuedQty ? `With ${(t.holders || []).join(', ')}` : 'In store'}</div>
+                    </td>
+                    <td style={{ minWidth: auditMode ? 330 : 120 }}>
+                      {auditMode ? (
+                        <div>
+                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                            {Object.entries(AUDIT_STATUS).map(([k, s]) => (
+                              <button key={k} disabled={!canWrite} onClick={() => setAudit(t, a?.status === k ? '' : k)} title={a?.status === k ? 'Click again to clear' : ''}
+                                style={{ padding: '3px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: canWrite ? 'pointer' : 'default', border: `1px solid ${a?.status === k ? s.c : '#E2E8F0'}`, background: a?.status === k ? s.bg : '#fff', color: a?.status === k ? s.c : '#94A3B8' }}>
+                                {k === 'With user' && t.issuedQty ? `With ${(t.holders[0] || 'user').split(' ').slice(0, 2).join(' ')}` : s.label}
+                              </button>
+                            ))}
+                          </div>
+                          {a && <div style={{ fontSize: 10, color: '#94A3B8', marginTop: 3 }}>{a.remarks && <span style={{ color: '#475569', fontStyle: 'italic' }}>“{a.remarks}” · </span>}{nameOnly(a.checkedBy)} · {fmtD(a.checkedAt)}</div>}
+                        </div>
+                      ) : t.lastAudit ? (
+                        <div><span style={{ fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 10, background: AUDIT_STATUS[t.lastAudit.status]?.bg, color: AUDIT_STATUS[t.lastAudit.status]?.c }}>{t.lastAudit.status}</span>
+                          <div style={{ fontSize: 10, color: t.lastAudit.month < thisMonth() ? '#D97706' : '#94A3B8', marginTop: 2 }}>{fmtMonth(t.lastAudit.month)}</div></div>
+                      ) : <span style={{ fontSize: 11, color: '#D97706' }}>Never audited</span>}
+                    </td>
+                    {!auditMode && (
+                      <td>
+                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                          {canWrite && t.condition === 'Good' && t.available > 0 && <button title="Issue in Tools Log" onClick={() => navigate(`/tools-log?issue=${t.id}`)} style={pill('#EFF6FF', '#BFDBFE', '#1D4ED8')}><Hammer size={11}/> Issue</button>}
+                          {canWrite && t.condition !== 'Good' && <button title="Mark as repaired / good" onClick={() => markRepaired(t)} style={pill('#F0FDF4', '#86EFAC', '#15803D')}><Wrench size={11}/> Repaired</button>}
+                          <button title="Issue history in Tools Log" onClick={() => navigate(`/tools-log?q=${encodeURIComponent(t.toolCode)}`)} style={iconBtn}><History size={12}/></button>
+                          {canWrite && <button title="Edit" onClick={() => { setEditId(t.id); setForm({ ...BLANK, ...Object.fromEntries(Object.keys(BLANK).map(k => [k, String((t as any)[k] ?? '')])), cost: t.cost ? String(t.cost) : '' }); }} style={iconBtn}><Edit2 size={12}/></button>}
+                          {isManager && <button title="Delete" onClick={() => remove(t)} style={{ ...iconBtn, color: '#DC2626', borderColor: '#FECACA' }}><Trash2 size={12}/></button>}
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+              {shown.length === 0 && <tr><td colSpan={13} style={{ padding: 32, textAlign: 'center', color: '#94A3B8' }}>{tools.length ? 'No tools match the filters.' : 'No tools yet — use “Add tool” or “Import Excel”.'}</td></tr>}
+            </tbody>
+            {shown.length > 0 && !auditMode && (
+              <tfoot><tr style={{ background: '#F8FAFC', fontWeight: 800 }}>
+                <td colSpan={5} style={{ padding: '8px 10px', color: '#475569' }}>{shown.length} tools</td>
+                <td style={{ textAlign: 'center' }}>{shown.reduce((s, t) => s + (Number(t.quantity) || 0), 0)}</td><td colSpan={2}></td>
+                <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: '#4F46E5' }}>{aed(shown.reduce((s, t) => s + (Number(t.cost) || 0) * (Number(t.quantity) || 0), 0))}</td><td colSpan={4}></td>
+              </tr></tfoot>
+            )}
+          </table>
+        )}
+      </div>
+
+      {/* Add / edit */}
+      {form && (
+        <div className="modal-overlay" onClick={() => !saving && setForm(null)}>
+          <div className="glass-card" onClick={e => e.stopPropagation()} style={{ width: 'min(680px, 95vw)', padding: 22, maxHeight: '92vh', overflowY: 'auto' }}>
+            <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}>
+              <div style={{ fontSize: 16, fontWeight: 800, color: '#1E293B' }}>{editId ? 'Edit tool' : 'Add tool to master list'}</div>
+              <button onClick={() => setForm(null)} style={{ marginLeft: 'auto', border: 'none', background: 'none', cursor: 'pointer', color: '#64748B' }}><X size={18}/></button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+              <label style={{ gridColumn: '1 / 3' }}><span style={lbl}>Description *</span><input style={inp} autoFocus value={form.name} onChange={e => setF('name', e.target.value)} placeholder="e.g. Insulation resistance tester"/></label>
+              <label><span style={lbl}>Tool code</span><input style={inp} value={form.toolCode} onChange={e => setF('toolCode', e.target.value)} placeholder="blank = TL-001…"/></label>
+              <label><span style={lbl}>Category</span><input style={inp} list="tm-cats" value={form.category} onChange={e => setF('category', e.target.value)}/><datalist id="tm-cats">{TOOL_CATEGORIES.map(c => <option key={c} value={c}/>)}</datalist></label>
+              <label><span style={lbl}>Make</span><input style={inp} value={form.make} onChange={e => setF('make', e.target.value)} placeholder="e.g. Megger"/></label>
+              <label><span style={lbl}>Model no.</span><input style={inp} value={form.modelNo} onChange={e => setF('modelNo', e.target.value)} placeholder="e.g. MIT420"/></label>
+              <label><span style={lbl}>Serial no.</span><input style={inp} value={form.serialNo} onChange={e => setF('serialNo', e.target.value)}/></label>
+              <label><span style={lbl}>Quantity</span><input style={inp} type="number" min={0} value={form.quantity} onChange={e => setF('quantity', e.target.value)}/></label>
+              <label><span style={lbl}>Unit</span><select style={inp} value={form.unit} onChange={e => setF('unit', e.target.value)}>{TOOL_UNITS.map(u => <option key={u}>{u}</option>)}</select></label>
+              <label><span style={lbl}>Purchase date</span><input style={inp} type="date" max={todayIso()} value={form.purchaseDate} onChange={e => setF('purchaseDate', e.target.value)}/></label>
+              <label><span style={lbl}>Calibration due (optional)</span><input style={inp} type="date" value={form.calibrationDue} onChange={e => setF('calibrationDue', e.target.value)}/></label>
+              <label><span style={lbl}>Cost per unit, AED (optional)</span><input style={inp} type="number" min={0} value={form.cost} onChange={e => setF('cost', e.target.value)}/></label>
+              <label><span style={lbl}>Kept at</span><input style={inp} list="tm-places" value={form.homeLocation} onChange={e => setF('homeLocation', e.target.value)}/><datalist id="tm-places">{places.map(p => <option key={p} value={p}/>)}</datalist></label>
+              <label><span style={lbl}>Condition</span><select style={inp} value={form.condition} onChange={e => setF('condition', e.target.value)}>{TOOL_CONDITIONS.map(c => <option key={c}>{c}</option>)}</select></label>
+              <label style={{ gridColumn: '2 / -1' }}><span style={lbl}>Remarks</span><input style={inp} value={form.remarks} onChange={e => setF('remarks', e.target.value)} placeholder="e.g. with case and test leads"/></label>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+              <button className="btn-secondary" onClick={() => setForm(null)} disabled={saving} style={{ fontSize: 13 }}>Cancel</button>
+              <button className="btn-primary" onClick={save} disabled={saving} style={{ fontSize: 13 }}>{saving ? 'Saving…' : editId ? 'Save changes' : 'Add tool'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Audit remark for damaged / missing */}
+      {note && (
+        <div className="modal-overlay" onClick={() => setNote(null)}>
+          <div className="glass-card" onClick={e => e.stopPropagation()} style={{ width: 'min(460px, 94vw)', padding: 22 }}>
+            <div style={{ fontSize: 16, fontWeight: 800, color: AUDIT_STATUS[note.status].c, marginBottom: 4 }}>{note.status} — {note.tool.toolCode}</div>
+            <div style={{ fontSize: 13, color: '#334155', marginBottom: 10 }}>{note.tool.name}{note.tool.serialNo ? ` · S/N ${note.tool.serialNo}` : ''}</div>
+            <label><span style={lbl}>Remark *</span><input style={inp} autoFocus value={note.remarks} onChange={e => setNote(n => n && { ...n, remarks: e.target.value })} placeholder={note.status === 'Missing' ? 'e.g. Not found in cabinet 2, asked the team' : 'e.g. Display cracked, sent for repair'}/></label>
+            {note.status === 'Damaged' && note.tool.condition === 'Good' && <div style={{ fontSize: 11, color: '#B45309', marginTop: 6 }}>The tool will be marked “Under repair” and cannot be issued until it is repaired.</div>}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+              <button className="btn-secondary" onClick={() => setNote(null)} style={{ fontSize: 13 }}>Cancel</button>
+              <button className="btn-primary" onClick={() => { if (!note.remarks.trim()) return alert('Enter a remark.'); setAudit(note.tool, note.status, note.remarks.trim()); setNote(null); }} style={{ fontSize: 13 }}>Save</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Import preview */}
+      {imp && (
+        <div className="modal-overlay" onClick={() => !saving && setImp(null)}>
+          <div className="glass-card" onClick={e => e.stopPropagation()} style={{ width: 'min(900px, 96vw)', padding: 22, maxHeight: '90vh', overflowY: 'auto' }}>
+            <div style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}>
+              <div style={{ fontSize: 16, fontWeight: 800, color: '#1E293B', display: 'flex', alignItems: 'center', gap: 6 }}><FileSpreadsheet size={18} color="#16A34A"/> Import tools — {imp.file}</div>
+              <button onClick={() => setImp(null)} style={{ marginLeft: 'auto', border: 'none', background: 'none', cursor: 'pointer', color: '#64748B' }}><X size={18}/></button>
+            </div>
+            {imp.result ? (
+              <div style={{ fontSize: 13, color: '#334155' }}>
+                <div style={{ padding: '10px 12px', borderRadius: 8, background: '#F0FDF4', border: '1px solid #86EFAC', color: '#15803D', fontWeight: 700 }}>{imp.result.created} tool(s) added to the master list.</div>
+                {imp.result.skipped.length > 0 && <div style={{ marginTop: 10 }}><b>{imp.result.skipped.length} skipped:</b><ul style={{ margin: '4px 0 0 18px', color: '#B45309' }}>{imp.result.skipped.slice(0, 30).map(s => <li key={s}>{s}</li>)}</ul></div>}
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}><button className="btn-primary" onClick={() => setImp(null)} style={{ fontSize: 13 }}>Done</button></div>
+              </div>
+            ) : <>
+              <div style={{ fontSize: 12, color: '#64748B', marginBottom: 10 }}>{imp.rows.length} rows found. Tools with a code or serial no. that already exists are skipped. Blank codes get TL-numbers automatically. <span onClick={downloadTemplate} style={{ color: '#2563EB', cursor: 'pointer', fontWeight: 600 }}>Download template</span></div>
+              <div style={{ border: '1px solid #E2E8F0', borderRadius: 8, overflow: 'auto', maxHeight: 360 }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
+                  <thead><tr style={{ background: '#F1F5F9' }}>{['#', ...COLS.map(c => c[0])].map(h => <th key={h} style={{ padding: '6px', textAlign: 'left', whiteSpace: 'nowrap', color: '#475569' }}>{h}</th>)}</tr></thead>
+                  <tbody>{imp.rows.slice(0, 100).map((r, i) => (
+                    <tr key={i} style={{ borderTop: '1px solid #F1F5F9', background: r.name ? undefined : '#FEF2F2' }}><td style={{ padding: 5, color: '#94A3B8' }}>{i + 1}</td>{COLS.map(c => <td key={c[1]} style={{ padding: 5, whiteSpace: 'nowrap' }}>{String(r[c[1]] ?? '')}</td>)}</tr>
+                  ))}</tbody>
+                </table>
+              </div>
+              {imp.rows.length > 100 && <div style={{ fontSize: 11, color: '#94A3B8', marginTop: 4 }}>Showing the first 100 rows.</div>}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+                <button className="btn-secondary" onClick={() => setImp(null)} disabled={saving} style={{ fontSize: 13 }}>Cancel</button>
+                <button className="btn-primary" onClick={runImport} disabled={saving} style={{ fontSize: 13 }}>{saving ? 'Importing…' : `Import ${imp.rows.length} tools`}</button>
+              </div>
+            </>}
+          </div>
+        </div>
+      )}
+      {canWrite && !tools.length && !loading && (
+        <div style={{ fontSize: 12, color: '#64748B', textAlign: 'center' }}>Have the list in Excel already? <span onClick={downloadTemplate} style={{ color: '#2563EB', cursor: 'pointer', fontWeight: 600 }}>Download the template</span>, fill it and use “Import Excel”.</div>
+      )}
+    </div>
+  );
+}

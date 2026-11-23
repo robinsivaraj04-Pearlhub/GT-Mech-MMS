@@ -49,6 +49,7 @@ import AMC from './pages/AMC';
 import JobTracker from './pages/JobTracker';
 import MaterialRequests from './pages/MaterialRequests';
 import ToolsLog from './pages/ToolsLog';
+import ToolsMaster from './pages/ToolsMaster';
 import QualityModule from './pages/QualityModule';
 
 function KeepAlive() {
@@ -93,6 +94,7 @@ export default function App() {
             <Route path="/job-tracker" element={<JobTracker />} />
             <Route path="/material-requests" element={<MaterialRequests />} />
             <Route path="/tools-log" element={<ToolsLog />} />
+            <Route path="/tools-master" element={<ToolsMaster />} />
             {/* Spare Parts */}
             <Route path="/spare-parts" element={<SpareParts />} />
             {/* Energy */}

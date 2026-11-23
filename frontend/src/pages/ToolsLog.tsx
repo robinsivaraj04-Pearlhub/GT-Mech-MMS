@@ -1,18 +1,15 @@
 import { useEffect, useMemo, useState, Fragment } from 'react';
-import { Hammer, Plus, Search, ChevronDown, ChevronRight, Edit2, Trash2, X, Undo2, CalendarPlus, MessageCircle, Printer, Download, AlertTriangle, PackageCheck, Wrench, Copy } from 'lucide-react';
+import { Hammer, Boxes, Search, ChevronDown, ChevronRight, Edit2, Trash2, X, Undo2, CalendarPlus, MessageCircle, Printer, Download, AlertTriangle, PackageCheck, Copy } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { TOOL_STORE_PLACES as STORE_PLACES, type Tool } from '../config/tools';
 
 // Tools digital log: who has which tool, when it is due back, and the return inspection
-// (received by, inspected by, condition, where it is kept now). Tool register keeps stock.
+// (received by, inspected by, condition, where it is kept now). Tools come from the Tools Master.
 
-interface Tool {
-  id: string; toolCode: string; name: string; category: string; make: string; serialNo: string; quantity: number; unit: string;
-  homeLocation: string; condition: 'Good' | 'Under repair' | 'Out of service'; calibrationDue: string; remarks: string;
-  issuedQty: number; available: number; holders: string[];
-}
 interface LoanHistory { action: string; by: string; at: string; comment: string; }
 interface Loan {
   id: string; loanNo: string; toolId: string; toolCode: string; toolName: string; quantity: number; accessories: string; conditionOut: string;
@@ -23,8 +20,6 @@ interface Loan {
 }
 
 const AREAS = ['Batch Plant', 'Furnace', 'Rolling Machine', 'Lehr', 'Cutting Line', 'Cullet Return', 'Solar Line', 'Green House', 'Utility', 'Diesel Engine', 'UPS', 'Electrical Panel', 'Raw Material', 'General', 'Power Plant', 'IT', 'Project', 'Outside plant'];
-const TOOL_CATEGORIES = ['Power tool', 'Hand tool', 'Test & measuring instrument', 'Calibrator', 'Crimping / cable tool', 'Safety equipment', 'Ladder / access', 'Lifting', 'Laptop / programming', 'Other'];
-const STORE_PLACES = ['E&I Store', 'E&I Workshop', 'Tool cabinet', 'Control room', 'Instrument room'];
 const TAKER_TYPES = ['Employee', 'Other department', 'Contractor', 'Other'];
 const COND_IN = ['Good', 'Needs repair', 'Damaged', 'Missing parts', 'Lost'];
 const COND_COLOR: Record<string, string> = { Good: '#15803D', 'Needs repair': '#B45309', Damaged: '#DC2626', 'Missing parts': '#C2410C', Lost: '#7F1D1D', 'Under repair': '#B45309', 'Out of service': '#64748B' };
@@ -41,12 +36,11 @@ const BLANKV = /^(nil|n\/a|none|--|—|-|na)$/i;
 const esc = (s: any) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]);
 const isOverdue = (l: Loan) => l.status === 'Issued' && !!l.expectedReturn && l.expectedReturn < todayIso();
 
-const BLANK_TOOL = { toolCode: '', name: '', category: '', make: '', serialNo: '', quantity: '1', unit: 'Nos', homeLocation: 'E&I Store', condition: 'Good', calibrationDue: '', remarks: '' };
 const BLANK_ISSUE = { toolId: '', toolName: '', quantity: '1', accessories: '', conditionOut: 'Good', issuedByName: '', issuedByEmpId: '', issuedToType: 'Employee',
   issuedToName: '', issuedToEmpId: '', issuedToCompany: '', issuedToPhone: '', purpose: '', workLocation: '', issueDate: '', expectedReturn: '' };
 const BLANK_RETURN = { returnDate: '', returnedByName: '', receivedByName: '', inspectedByName: '', quantityReturned: '1', conditionIn: 'Good', inspectionRemarks: '', storageLocation: '' };
 
-type Tab = 'out' | 'overdue' | 'returned' | 'all' | 'register';
+type Tab = 'out' | 'overdue' | 'returned' | 'all';
 
 export default function ToolsLog() {
   const { user } = useAuth();
@@ -66,14 +60,14 @@ export default function ToolsLog() {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [toolForm, setToolForm] = useState<typeof BLANK_TOOL | null>(null);
-  const [toolEditId, setToolEditId] = useState<string | null>(null);
   const [issue, setIssue] = useState<typeof BLANK_ISSUE | null>(null);
   const [issueEditId, setIssueEditId] = useState<string | null>(null);
   const [ret, setRet] = useState<{ loan: Loan; f: typeof BLANK_RETURN } | null>(null);
   const [ext, setExt] = useState<{ loan: Loan; date: string; comment: string } | null>(null);
   const [remind, setRemind] = useState<Loan | null>(null);
 
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const load = async () => {
     setLoading(true); setError('');
     try { const [t, l] = await Promise.all([apiFetch('/api/tools'), apiFetch('/api/tool-loans')]); setTools(t); setLoans(l); }
@@ -81,6 +75,15 @@ export default function ToolsLog() {
     finally { setLoading(false); }
   };
   useEffect(() => { load(); }, []);
+  // Links from the Tools Master: ?issue=<toolId> opens Issue for that tool, ?q=<code> shows its history
+  useEffect(() => {
+    if (loading) return;
+    const iss = params.get('issue'), qq = params.get('q');
+    if (!iss && !qq) return;
+    if (qq) { setQ(qq); setTab('all'); }
+    if (iss && canWrite) openIssue(tools.some(t => t.id === iss) ? iss : '');
+    setParams({}, { replace: true });
+  }, [loading]);   // eslint-disable-line react-hooks/exhaustive-deps
   const reloadTools = async () => { try { setTools(await apiFetch('/api/tools')); } catch { /* keep */ } };
 
   const month = todayIso().slice(0, 7);
@@ -100,31 +103,8 @@ export default function ToolsLog() {
         : a.status !== b.status ? (a.status === 'Issued' ? -1 : 1)
         : a.status === 'Issued' ? (a.expectedReturn || '').localeCompare(b.expectedReturn || '') : (b.issueDate || '').localeCompare(a.issueDate || ''));
   }, [loans, tab, q]);
-  const shownTools = useMemo(() => {
-    const t = q.trim().toLowerCase();
-    return tools.filter(x => !t || `${x.toolCode} ${x.name} ${x.category} ${x.make} ${x.serialNo} ${x.homeLocation} ${(x.holders || []).join(' ')}`.toLowerCase().includes(t));
-  }, [tools, q]);
   const places = useMemo(() => [...new Set([...STORE_PLACES, ...tools.map(t => t.homeLocation).filter(Boolean)])], [tools]);
   const replaceLoan = (l: Loan) => setLoans(ls => ls.map(x => x.id === l.id ? l : x));
-
-  // ── Register ──
-  const saveTool = async () => {
-    if (!toolForm) return;
-    if (!toolForm.name.trim()) return alert('Enter the tool name.');
-    setSaving(true);
-    try {
-      const body = JSON.stringify({ ...toolForm, quantity: Number(toolForm.quantity) || 0 });
-      if (toolEditId) await apiFetch(`/api/tools/${toolEditId}`, { method: 'PUT', body });
-      else await apiFetch('/api/tools', { method: 'POST', body });
-      await reloadTools(); setToolForm(null); setToolEditId(null);
-    } catch (e: any) { alert(e?.message || 'Could not save the tool'); }
-    finally { setSaving(false); }
-  };
-  const removeTool = async (t: Tool) => {
-    if (!window.confirm(`Delete ${t.toolCode} ${t.name} from the register?`)) return;
-    try { await apiFetch(`/api/tools/${t.id}`, { method: 'DELETE' }); setTools(ts => ts.filter(x => x.id !== t.id)); }
-    catch (e: any) { alert(e?.message || 'Could not delete'); }
-  };
 
   // ── Issue ──
   const openIssue = (toolId = '') => {
@@ -282,7 +262,7 @@ export default function ToolsLog() {
     return <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 12, fontSize: 11, fontWeight: 700, background: s.bg, color: s.c, whiteSpace: 'nowrap' }}>{s.t}</span>;
   };
 
-  const tabs: [Tab, string, number][] = [['out', 'Out now', stats.out], ['overdue', 'Overdue', stats.overdue], ['returned', 'Returned', loans.filter(l => l.status !== 'Issued').length], ['all', 'All records', loans.length], ['register', 'Tool register', tools.length]];
+  const tabs: [Tab, string, number][] = [['out', 'Out now', stats.out], ['overdue', 'Overdue', stats.overdue], ['returned', 'Returned', loans.filter(l => l.status !== 'Issued').length], ['all', 'All records', loans.length]];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -295,7 +275,7 @@ export default function ToolsLog() {
         </div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn-secondary" onClick={exportXlsx} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Download size={14}/> Excel</button>
-          {canWrite && <button className="btn-secondary" onClick={() => { setToolEditId(null); setToolForm({ ...BLANK_TOOL }); }} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Plus size={14}/> Add tool</button>}
+          <button className="btn-secondary" onClick={() => navigate('/tools-master')} title="All department tools: add, edit, audit" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Boxes size={14}/> Tools Master</button>
           {canWrite && <button className="btn-primary" onClick={() => openIssue()} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Hammer size={14}/> Issue tool</button>}
         </div>
       </div>
@@ -303,13 +283,13 @@ export default function ToolsLog() {
       {/* Stats */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
         {([
-          ['register', stats.tools, 'Tools in register', `${stats.units} units`, '#4F46E5'],
+          ['master', stats.tools, 'Tools in master list', `${stats.units} units`, '#4F46E5'],
           ['out', stats.out, 'Out now', 'with someone', '#2563EB'],
           ['overdue', stats.overdue, 'Overdue', 'not returned on time', '#DC2626'],
           ['returned', stats.returnedMonth, 'Returned this month', 'inspected & stored', '#16A34A'],
-          ['register', stats.problem, 'Lost / under repair', 'needs attention', '#B45309'],
-        ] as [Tab, number, string, string, string][]).map(([k, n, t, sub, c], i) => (
-          <div key={i} className="glass-card" onClick={() => setTab(k)} style={{ padding: '12px 16px', borderTop: `3px solid ${c}`, cursor: 'pointer' }}>
+          ['master', stats.problem, 'Lost / under repair', 'needs attention', '#B45309'],
+        ] as [Tab | 'master', number, string, string, string][]).map(([k, n, t, sub, c], i) => (
+          <div key={i} className="glass-card" onClick={() => k === 'master' ? navigate('/tools-master') : setTab(k)} style={{ padding: '12px 16px', borderTop: `3px solid ${c}`, cursor: 'pointer' }}>
             <div style={{ fontSize: 26, fontWeight: 900, color: c, lineHeight: 1.1 }}>{n}</div>
             <div style={{ fontSize: 12, fontWeight: 700, color: '#334155' }}>{t}</div>
             <div style={{ fontSize: 11, color: '#94A3B8' }}>{sub}</div>
@@ -335,7 +315,7 @@ export default function ToolsLog() {
         </div>
         <div style={{ position: 'relative', marginLeft: 'auto', minWidth: 260 }}>
           <Search size={13} style={{ position: 'absolute', left: 10, top: 10, color: '#94A3B8' }}/>
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder={tab === 'register' ? 'Search tool, code, make, location…' : 'Search tool, person, ref, location…'} style={{ ...inp, height: 34, padding: '0 10px 0 28px' }}/>
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search tool, person, ref, location…" style={{ ...inp, height: 34, padding: '0 10px 0 28px' }}/>
         </div>
       </div>
 
@@ -343,41 +323,7 @@ export default function ToolsLog() {
       <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
         {loading ? <div style={{ padding: 32, textAlign: 'center', color: '#64748B' }}>Loading…</div>
         : error ? <div style={{ padding: 32, textAlign: 'center', color: '#B91C1C' }}>{error}</div>
-        : tab === 'register' ? (
-          <table className="data-table" style={{ fontSize: 12, minWidth: 1100, width: '100%' }}>
-            <thead><tr>
-              <th>Code</th><th>Tool</th><th>Category</th><th style={{ textAlign: 'center' }}>Qty</th><th style={{ textAlign: 'center' }}>Available</th><th>Now with</th><th>Kept at</th><th>Condition</th><th>Calibration due</th><th>Actions</th>
-            </tr></thead>
-            <tbody>
-              {shownTools.map(t => {
-                const calLate = t.calibrationDue && t.calibrationDue < todayIso();
-                return (
-                  <tr key={t.id}>
-                    <td style={{ fontFamily: 'monospace', fontWeight: 800, color: '#EA580C', whiteSpace: 'nowrap' }}>{t.toolCode}</td>
-                    <td><div style={{ fontWeight: 700, color: '#1E293B' }}>{t.name}</div><div style={{ fontSize: 11, color: '#64748B' }}>{[t.make, t.serialNo && `S/N ${t.serialNo}`].filter(Boolean).join(' · ')}</div>{t.remarks && <div style={{ fontSize: 11, color: '#94A3B8', fontStyle: 'italic' }}>{t.remarks}</div>}</td>
-                    <td style={{ color: '#475569' }}>{t.category || 'Nil'}</td>
-                    <td style={{ textAlign: 'center', fontWeight: 700 }}>{t.quantity} <span style={{ fontWeight: 400, color: '#64748B' }}>{t.unit}</span></td>
-                    <td style={{ textAlign: 'center', fontWeight: 800, color: t.available > 0 && t.condition === 'Good' ? '#15803D' : '#DC2626' }}>{t.condition === 'Good' ? t.available : 0}</td>
-                    <td style={{ color: '#334155' }}>{(t.holders || []).length ? t.holders.join(', ') : <span style={{ color: '#94A3B8' }}>In store</span>}</td>
-                    <td style={{ color: '#475569' }}>{t.homeLocation || 'Nil'}</td>
-                    <td><span style={{ fontWeight: 700, color: COND_COLOR[t.condition] || '#334155' }}>{t.condition}</span></td>
-                    <td style={{ color: calLate ? '#DC2626' : '#475569', fontWeight: calLate ? 700 : 400 }}>{t.calibrationDue ? fmtD(t.calibrationDue) : 'Nil'}{calLate && <div style={{ fontSize: 10 }}>calibration overdue</div>}</td>
-                    <td>
-                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                        {canWrite && t.condition === 'Good' && t.available > 0 && <button onClick={() => openIssue(t.id)} style={btn('#EFF6FF', '#BFDBFE', '#1D4ED8')}><Hammer size={11}/> Issue</button>}
-                        {canWrite && t.condition !== 'Good' && <button title="Mark as repaired / good" onClick={async () => { try { await apiFetch(`/api/tools/${t.id}`, { method: 'PUT', body: JSON.stringify({ condition: 'Good' }) }); await reloadTools(); } catch (e: any) { alert(e?.message); } }} style={btn('#F0FDF4', '#86EFAC', '#15803D')}><Wrench size={11}/> Repaired</button>}
-                        <button title="Issue history" onClick={() => { setQ(t.toolCode); setTab('all'); }} style={iconBtn}>History</button>
-                        {canWrite && <button title="Edit" onClick={() => { setToolEditId(t.id); setToolForm({ toolCode: t.toolCode, name: t.name, category: t.category, make: t.make, serialNo: t.serialNo, quantity: String(t.quantity), unit: t.unit, homeLocation: t.homeLocation, condition: t.condition, calibrationDue: t.calibrationDue, remarks: t.remarks }); }} style={iconBtn}><Edit2 size={12}/></button>}
-                        {isManager && <button title="Delete" onClick={() => removeTool(t)} style={{ ...iconBtn, color: '#DC2626', borderColor: '#FECACA' }}><Trash2 size={12}/></button>}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-              {shownTools.length === 0 && <tr><td colSpan={10} style={{ padding: 32, textAlign: 'center', color: '#94A3B8' }}>No tools in the register yet — use “Add tool”.</td></tr>}
-            </tbody>
-          </table>
-        ) : (
+        : (
           <table className="data-table" style={{ fontSize: 12, minWidth: 1320, width: '100%', tableLayout: 'fixed' }}>
             <colgroup>
               <col style={{ width: 28 }}/><col style={{ width: 110 }}/><col style={{ width: 190 }}/><col style={{ width: 175 }}/><col style={{ width: 150 }}/>
@@ -397,7 +343,7 @@ export default function ToolsLog() {
                       <td><div style={{ fontWeight: 800, color: '#EA580C', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>{l.loanNo}</div><div style={{ fontSize: 11, color: '#94A3B8' }}>{fmtD(l.issueDate)}</div></td>
                       <td style={{ wordBreak: 'break-word' }}>
                         <div style={{ fontWeight: 700, color: '#1E293B' }}>{l.toolName}{l.quantity > 1 && <span style={{ color: '#64748B' }}> × {l.quantity}</span>}</div>
-                        <div style={{ fontSize: 11, color: '#64748B' }}>{[l.toolCode || 'not in register', l.accessories && `with ${l.accessories}`].filter(Boolean).join(' · ')}</div>
+                        <div style={{ fontSize: 11, color: '#64748B' }}>{[l.toolCode || 'not in Tools Master', l.accessories && `with ${l.accessories}`].filter(Boolean).join(' · ')}</div>
                       </td>
                       <td style={{ wordBreak: 'break-word' }}>
                         <div style={{ fontWeight: 700, color: '#1E293B' }}>{l.issuedToName}</div>
@@ -450,29 +396,6 @@ export default function ToolsLog() {
         )}
       </div>
 
-      {/* Add / edit tool */}
-      {toolForm && modal(() => setToolForm(null), 620, <>
-        {modalHead(toolEditId ? 'Edit tool' : 'Add tool to register', () => setToolForm(null))}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Tool name *</span><input style={inp} autoFocus value={toolForm.name} onChange={e => setToolForm(f => f && { ...f, name: e.target.value })} placeholder="e.g. Fluke 87V Multimeter"/></label>
-          <label><span style={lbl}>Tool code / tag</span><input style={inp} value={toolForm.toolCode} onChange={e => setToolForm(f => f && { ...f, toolCode: e.target.value })} placeholder="blank = automatic (TL-001)"/></label>
-          <label><span style={lbl}>Category</span><input style={inp} list="tool-cats" value={toolForm.category} onChange={e => setToolForm(f => f && { ...f, category: e.target.value })} placeholder="e.g. Test & measuring instrument"/>
-            <datalist id="tool-cats">{TOOL_CATEGORIES.map(c => <option key={c} value={c}/>)}</datalist></label>
-          <label><span style={lbl}>Make / model</span><input style={inp} value={toolForm.make} onChange={e => setToolForm(f => f && { ...f, make: e.target.value })} placeholder="e.g. Fluke"/></label>
-          <label><span style={lbl}>Serial no.</span><input style={inp} value={toolForm.serialNo} onChange={e => setToolForm(f => f && { ...f, serialNo: e.target.value })}/></label>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            <label><span style={lbl}>Quantity</span><input style={inp} type="number" min={0} value={toolForm.quantity} onChange={e => setToolForm(f => f && { ...f, quantity: e.target.value })}/></label>
-            <label><span style={lbl}>Unit</span><select style={inp} value={toolForm.unit} onChange={e => setToolForm(f => f && { ...f, unit: e.target.value })}>{['Nos', 'Set', 'Pair', 'Kit'].map(u => <option key={u}>{u}</option>)}</select></label>
-          </div>
-          <label><span style={lbl}>Kept at</span><input style={inp} list="tool-places" value={toolForm.homeLocation} onChange={e => setToolForm(f => f && { ...f, homeLocation: e.target.value })}/></label>
-          <label><span style={lbl}>Condition</span><select style={inp} value={toolForm.condition} onChange={e => setToolForm(f => f && { ...f, condition: e.target.value })}>{['Good', 'Under repair', 'Out of service'].map(c => <option key={c}>{c}</option>)}</select></label>
-          <label><span style={lbl}>Calibration due (instruments)</span><input style={inp} type="date" value={toolForm.calibrationDue} onChange={e => setToolForm(f => f && { ...f, calibrationDue: e.target.value })}/></label>
-          <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Remarks</span><input style={inp} value={toolForm.remarks} onChange={e => setToolForm(f => f && { ...f, remarks: e.target.value })} placeholder="e.g. with test leads and case"/></label>
-        </div>
-        <datalist id="tool-places">{places.map(p => <option key={p} value={p}/>)}</datalist>
-        {footer(() => setToolForm(null), saveTool, toolEditId ? 'Save changes' : 'Add tool')}
-      </>)}
-
       {/* Issue tool */}
       {issue && modal(() => setIssue(null), 680, <>
         {modalHead(issueEditId ? 'Edit issue record' : 'Issue tool', () => setIssue(null), 'Record every tool handed over — the person, the purpose and when it must come back.')}
@@ -483,12 +406,12 @@ export default function ToolsLog() {
           ) : <>
             <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Tool *</span>
               <select style={inp} value={issue.toolId} onChange={e => setIssue(f => f && { ...f, toolId: e.target.value, toolName: '', quantity: '1' })}>
-                <option value="">— Tool not in the register (type below) —</option>
+                <option value="">— Tool not in the Tools Master (type below) —</option>
                 {tools.map(t => <option key={t.id} value={t.id} disabled={t.condition !== 'Good' || t.available <= 0}>
                   {t.toolCode} · {t.name}{t.make ? ` (${t.make})` : ''} — {t.condition !== 'Good' ? t.condition : t.available > 0 ? `${t.available} available` : `out with ${(t.holders || []).join(', ')}`}
                 </option>)}
               </select></label>
-            {!issue.toolId && <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Tool name *</span><input style={inp} value={issue.toolName} onChange={e => setI('toolName', e.target.value)} placeholder="e.g. Hilti drill machine (tip: add it to the register to track stock)"/></label>}
+            {!issue.toolId && <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Tool name *</span><input style={inp} value={issue.toolName} onChange={e => setI('toolName', e.target.value)} placeholder="e.g. Hilti drill machine (tip: add it to the Tools Master)"/></label>}
           </>}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             <label><span style={lbl}>Quantity{selTool ? ` (max ${selTool.available})` : ''}</span><input style={inp} type="number" min={1} max={selTool?.available} value={issue.quantity} onChange={e => setI('quantity', e.target.value)}/></label>
@@ -545,7 +468,7 @@ export default function ToolsLog() {
         </div>
         {(['Needs repair', 'Damaged'].includes(ret.f.conditionIn) || ret.f.conditionIn === 'Lost' || Number(ret.f.quantityReturned) < ret.loan.quantity) && ret.loan.toolId && (
           <div style={{ marginTop: 10, fontSize: 12, padding: '8px 10px', borderRadius: 8, background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E' }}>
-            Tool register will be updated: {[['Needs repair', 'Damaged'].includes(ret.f.conditionIn) && 'tool marked “Under repair”', (ret.f.conditionIn === 'Lost' ? ret.loan.quantity : ret.loan.quantity - Number(ret.f.quantityReturned)) > 0 && `${ret.f.conditionIn === 'Lost' ? ret.loan.quantity : ret.loan.quantity - Number(ret.f.quantityReturned)} removed from stock (not returned)`].filter(Boolean).join(', ')}.
+            Tools Master will be updated: {[['Needs repair', 'Damaged'].includes(ret.f.conditionIn) && 'tool marked “Under repair”', (ret.f.conditionIn === 'Lost' ? ret.loan.quantity : ret.loan.quantity - Number(ret.f.quantityReturned)) > 0 && `${ret.f.conditionIn === 'Lost' ? ret.loan.quantity : ret.loan.quantity - Number(ret.f.quantityReturned)} removed from stock (not returned)`].filter(Boolean).join(', ')}.
           </div>
         )}
         {footer(() => setRet(null), saveReturn, ret.f.conditionIn === 'Lost' ? 'Record as lost' : 'Record return', ret.f.conditionIn === 'Lost' ? '#DC2626' : '#16A34A')}
