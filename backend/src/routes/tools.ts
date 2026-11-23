@@ -77,6 +77,41 @@ toolRouter.post('/audits', managerOnly, async (req, res) => {
   res.json(out(doc));
 });
 
+// Same tool? Description must match; make, model, unit, cost, purchase date and remarks must match when the row has them.
+const k0 = (v: any) => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+function sameTool(b: any, t: any): boolean {
+  if (!b.name || k0(b.name) !== k0(t.name)) return false;
+  return ['make', 'modelNo', 'unit', 'purchaseDate', 'remarks'].every(f => b[f] === undefined || k0(b[f]) === k0(t[f]))
+    && (b.cost === undefined || Number(b.cost) === Number(t.cost || 0));
+}
+
+// ─── Duplicates (e.g. the same Excel uploaded more than once) ───
+// Group tools with the same description, make, model, unit, cost and remarks. In each group the tool with
+// the most data (loans, audits, serial no., calibration; then lowest code) is kept; the others can be removed
+// only if they have no serial no., no calibration, no issue history and no audit.
+async function duplicateGroups() {
+  const tools: any[] = await Tool.find().lean();
+  const loans: any[] = await ToolLoan.find().lean();
+  const audits: any[] = await ToolAudit.find().lean();
+  const used = new Set([...loans.map(l => l.toolId), ...audits.map(a => a.toolId)]);
+  const score = (t: any) => (used.has(String(t._id)) ? 8 : 0) + (k0(t.serialNo) ? 4 : 0) + (t.calibrationDue ? 2 : 0) + (t.purchaseDate ? 1 : 0);
+  const groups = new Map<string, any[]>();
+  tools.forEach(t => { const g = ['name', 'make', 'modelNo', 'unit', 'remarks'].map(f => k0(t[f])).join('|') + '|' + Number(t.cost || 0); groups.set(g, [...(groups.get(g) || []), t]); });
+  return [...groups.values()].filter(g => g.length > 1).map(g => {
+    g.sort((a, b) => score(b) - score(a) || String(a.toolCode).localeCompare(String(b.toolCode), undefined, { numeric: true }));
+    const [keep, ...rest] = g;
+    const brief = (t: any) => ({ id: String(t._id), toolCode: t.toolCode, name: t.name, make: t.make, modelNo: t.modelNo, serialNo: t.serialNo, quantity: t.quantity });
+    return { keep: brief(keep), remove: rest.filter(t => score(t) <= 1).map(brief), kept: rest.filter(t => score(t) > 1).map(brief) };
+  }).filter(g => g.remove.length).sort((a, b) => String(a.keep.toolCode).localeCompare(String(b.keep.toolCode), undefined, { numeric: true }));
+}
+toolRouter.get('/duplicates', async (_req, res) => { res.json(await duplicateGroups()); });
+toolRouter.post('/remove-duplicates', managerOnly, async (req, res) => {
+  const want = new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(String));
+  const allowed = (await duplicateGroups()).flatMap(g => g.remove).filter(t => want.has(t.id));
+  for (const t of allowed) await Tool.findByIdAndDelete(t.id);
+  res.json({ removed: allowed.length, codes: allowed.map(t => t.toolCode) });
+});
+
 // Bulk import / update from Excel (rows already mapped to tool fields).
 // A row whose Tool code (or, without a code, Serial no.) matches an existing tool updates it —
 // blank cells keep the current value; other rows are added as new tools.
@@ -90,6 +125,8 @@ toolRouter.post('/import', managerOnly, async (req, res) => {
   const byCode = new Map(existing.filter(t => key(t.toolCode)).map(t => [key(t.toolCode), t]));
   const bySerial = new Map(existing.filter(t => key(t.serialNo)).map(t => [key(t.serialNo), t]));
   const seen = new Set<string>(); const newSerials = new Set<string>();
+  const forceNew = req.body?.forceNew === true;
+  existing.sort((a, b) => String(a.toolCode).localeCompare(String(b.toolCode), undefined, { numeric: true }));
   const skipped: string[] = []; const toCreate: any[] = []; const toUpdate: [string, any][] = [];
   let unchanged = 0;
   rows.forEach((r, i) => {
@@ -104,7 +141,10 @@ toolRouter.post('/import', managerOnly, async (req, res) => {
       if (!c) { skipped.push(`${row}: condition “${b.condition}” must be Good / Under repair / Out of service`); return; }
       b.condition = c;
     }
-    const match = (b.toolCode && byCode.get(key(b.toolCode))) || (!b.toolCode && b.serialNo && bySerial.get(key(b.serialNo))) || null;
+    let match = (b.toolCode && byCode.get(key(b.toolCode))) || (!b.toolCode && b.serialNo && bySerial.get(key(b.serialNo))) || null;
+    // No code: the same row uploaded again (same description, make, model, … as an existing tool) updates
+    // that tool instead of adding it twice. Each existing tool is matched once, lowest code first.
+    if (!match && !b.toolCode && !forceNew) match = existing.find(t => !seen.has(String(t._id)) && (!b.serialNo || !key(t.serialNo)) && sameTool(b, t)) || null;
     if (match) {
       const id = String(match._id);
       if (seen.has(id)) { skipped.push(`${row}: ${match.toolCode} appears twice in the file`); return; }

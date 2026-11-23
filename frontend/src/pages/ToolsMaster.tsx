@@ -90,11 +90,24 @@ export default function ToolsMaster() {
   const [note, setNote] = useState<{ tool: Tool; status: string; remarks: string } | null>(null);
   // import
   const fileRef = useRef<HTMLInputElement>(null);
-  const [imp, setImp] = useState<{ rows: any[]; file: string; result?: { created: number; updated: number; unchanged: number; skipped: string[] } } | null>(null);
+  const [imp, setImp] = useState<{ rows: any[]; file: string; forceNew?: boolean; result?: { created: number; updated: number; unchanged: number; skipped: string[] } } | null>(null);
 
+  // Duplicates (same row uploaded more than once) — Manager / Deputy can review and remove them
+  type DupT = { id: string; toolCode: string; name: string; make: string; modelNo: string; serialNo: string; quantity: number };
+  const [dupes, setDupes] = useState<{ keep: DupT; remove: DupT[]; kept: DupT[] }[]>([]);
+  const [dupOpen, setDupOpen] = useState<Set<string> | null>(null);   // ids ticked for removal
+  const loadDupes = async () => { if (!isManager) return; try { setDupes(await apiFetch('/api/tools/duplicates')); } catch { setDupes([]); } };
+  const dupCount = dupes.reduce((n, g) => n + g.remove.length, 0);
+  const removeDupes = async () => {
+    if (!dupOpen?.size) return;
+    if (!window.confirm(`Remove ${dupOpen.size} duplicate tool(s) from the Tools Master? This cannot be undone.`)) return;
+    setSaving(true);
+    try { const r = await apiFetch('/api/tools/remove-duplicates', { method: 'POST', body: JSON.stringify({ ids: [...dupOpen] }) }); alert(`${r.removed} duplicate(s) removed.`); setDupOpen(null); await load(); }
+    catch (e: any) { alert(e?.message || 'Could not remove duplicates'); } finally { setSaving(false); }
+  };
   const load = async () => {
     setLoading(true); setError('');
-    try { setTools(await apiFetch('/api/tools')); } catch (e: any) { setError(e?.message || 'Could not load the tools master'); } finally { setLoading(false); }
+    try { setTools(await apiFetch('/api/tools')); loadDupes(); } catch (e: any) { setError(e?.message || 'Could not load the tools master'); } finally { setLoading(false); }
   };
   const loadAudits = async (m = month) => { try { setAudits(await apiFetch(`/api/tools/audits?month=${m}`)); } catch { setAudits([]); } };
   useEffect(() => { load(); }, []);
@@ -216,15 +229,27 @@ export default function ToolsMaster() {
     XLSX.writeFile(wb, 'Tools_Master_template.xlsx');
   };
   // New / Update / No change, as the server will decide it
-  const rowAction = (r: any): { t: string; c: string } => {
-    const k = (v: any) => String(v ?? '').trim().toLowerCase();
-    const bad = (['purchaseDate', 'calibrationDue'] as const).find(f => String(r[f] ?? '').trim() && !/^\d{4}-\d{2}-\d{2}$/.test(String(r[f]).trim()));
-    if (bad) return { t: `Skip — date “${r[bad]}” not understood`, c: '#DC2626' };
-    const m = (r.toolCode && tools.find(t => k(t.toolCode) === k(r.toolCode))) || (!r.toolCode && r.serialNo && tools.find(t => k(t.serialNo) === k(r.serialNo)));
-    if (!m) return r.name ? { t: 'New', c: '#16A34A' } : { t: 'Skip — no description', c: '#DC2626' };
-    const diff = COLS.some(([, f]) => f !== 'toolCode' && String(r[f] ?? '').trim() !== '' && String(r[f]).trim().toLowerCase() !== String((m as any)[f] ?? '').toLowerCase()
-      && !(f === 'cost' || f === 'quantity' ? Number(r[f]) === Number((m as any)[f]) : false));
-    return diff ? { t: `Update ${m.toolCode}`, c: '#2563EB' } : { t: 'No change', c: '#94A3B8' };
+  // New / Update / No change for every row, exactly as the server decides it (rows without a code are
+  // matched to an existing tool with the same description, make, model, … — each tool once, lowest code first)
+  const rowActions = (rows: any[], forceNew: boolean): { t: string; c: string }[] => {
+    const k = (v: any) => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const has = (v: any) => String(v ?? '').trim() !== '';
+    const same = (r: any, t: Tool) => has(r.name) && k(r.name) === k(t.name)
+      && (['make', 'modelNo', 'unit', 'purchaseDate', 'remarks'] as const).every(f => !has(r[f]) || k(r[f]) === k((t as any)[f]))
+      && (!has(r.cost) || Number(String(r.cost).replace(/[^\d.]/g, '')) === Number(t.cost || 0));
+    const sorted = [...tools].sort((a, b) => a.toolCode.localeCompare(b.toolCode, undefined, { numeric: true }));
+    const seen = new Set<string>();
+    return rows.map(r => {
+      const bad = (['purchaseDate', 'calibrationDue'] as const).find(f => has(r[f]) && !/^\d{4}-\d{2}-\d{2}$/.test(String(r[f]).trim()));
+      if (bad) return { t: `Skip — date “${r[bad]}” not understood`, c: '#DC2626' };
+      let m = (has(r.toolCode) && sorted.find(t => k(t.toolCode) === k(r.toolCode))) || (!has(r.toolCode) && has(r.serialNo) && sorted.find(t => k(t.serialNo) === k(r.serialNo))) || undefined;
+      if (!m && !has(r.toolCode) && !forceNew) m = sorted.find(t => !seen.has(t.id) && (!has(r.serialNo) || !has(t.serialNo)) && same(r, t));
+      if (!m) return has(r.name) ? { t: 'New', c: '#16A34A' } : { t: 'Skip — no description', c: '#DC2626' };
+      if (seen.has(m.id)) return { t: `Skip — ${m.toolCode} twice in file`, c: '#DC2626' };
+      seen.add(m.id);
+      const diff = COLS.some(([, f]) => f !== 'toolCode' && has(r[f]) && k(r[f]) !== k((m as any)[f]) && !((f === 'cost' || f === 'quantity') && Number(r[f]) === Number((m as any)[f])));
+      return diff ? { t: `Update ${m.toolCode}`, c: '#2563EB' } : { t: `Already in list (${m.toolCode})`, c: '#94A3B8' };
+    });
   };
 
   const readFile = async (f: File) => {
@@ -245,7 +270,7 @@ export default function ToolsMaster() {
   const runImport = async () => {
     if (!imp) return;
     setSaving(true);
-    try { const r = await apiFetch('/api/tools/import', { method: 'POST', body: JSON.stringify({ rows: imp.rows }) }); setImp({ ...imp, result: r }); await load(); }
+    try { const r = await apiFetch('/api/tools/import', { method: 'POST', body: JSON.stringify({ rows: imp.rows, forceNew: !!imp.forceNew }) }); setImp({ ...imp, result: r }); await load(); }
     catch (e: any) { alert(e?.message || 'Import failed'); } finally { setSaving(false); }
   };
 
@@ -268,6 +293,7 @@ export default function ToolsMaster() {
   const pill = (bg: string, bd: string, c: string): React.CSSProperties => ({ padding: '4px 9px', borderRadius: 6, border: `1px solid ${bd}`, background: bg, color: c, fontWeight: 700, fontSize: 11, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 });
   const setF = (k: keyof typeof BLANK, v: string) => setForm(f => f ? { ...f, [k]: v } : f);
   const sel: React.CSSProperties = { ...inp, height: 34, padding: '0 8px', width: 'auto', fontSize: 12 };
+  const impActs = imp && !imp.result ? rowActions(imp.rows, !!imp.forceNew) : [];
   const auditPct = tools.length ? Math.round((stats.checked / tools.length) * 100) : 0;
 
   return (
@@ -307,6 +333,13 @@ export default function ToolsMaster() {
           </div>
         ))}
       </div>
+
+      {isManager && dupCount > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px', borderRadius: 10, background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E', fontSize: 13 }}>
+          <Copy size={15}/> <span><b>{dupCount}</b> duplicate tool{dupCount > 1 ? 's' : ''} found — the same rows were uploaded more than once.</span>
+          <button onClick={() => setDupOpen(new Set(dupes.flatMap(g => g.remove.map(t => t.id))))} style={{ ...pill('#fff', '#FCD34D', '#92400E'), marginLeft: 'auto' }}>Review &amp; remove</button>
+        </div>
+      )}
 
       {/* Filters + audit toggle */}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -457,6 +490,39 @@ export default function ToolsMaster() {
         </div>
       )}
 
+      {/* Remove duplicates */}
+      {dupOpen && (
+        <div className="modal-overlay" onClick={() => !saving && setDupOpen(null)}>
+          <div className="glass-card" onClick={e => e.stopPropagation()} style={{ width: 'min(820px, 96vw)', padding: 22, maxHeight: '90vh', overflowY: 'auto' }}>
+            <div style={{ display: 'flex', alignItems: 'center', marginBottom: 4 }}>
+              <div style={{ fontSize: 16, fontWeight: 800, color: '#1E293B' }}>Duplicate tools</div>
+              <button onClick={() => setDupOpen(null)} style={{ marginLeft: 'auto', border: 'none', background: 'none', cursor: 'pointer', color: '#64748B' }}><X size={18}/></button>
+            </div>
+            <div style={{ fontSize: 12, color: '#64748B', marginBottom: 12 }}>Tools with the same description, make, model, cost and remarks. The first one (with your edits, serial no., calibration or history) is kept. Ticked copies are removed — only copies with no serial no., calibration, issue history or audit can be removed.</div>
+            <div style={{ border: '1px solid #E2E8F0', borderRadius: 8, overflow: 'hidden' }}>
+              {dupes.map(g => (
+                <div key={g.keep.id} style={{ padding: '8px 12px', borderTop: '1px solid #F1F5F9', fontSize: 12 }}>
+                  <div style={{ fontWeight: 700, color: '#1E293B' }}>{g.keep.name} <span style={{ fontWeight: 400, color: '#64748B' }}>{[g.keep.make, g.keep.modelNo].filter(Boolean).join(' · ')}</span></div>
+                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 4, alignItems: 'center' }}>
+                    <span style={{ color: '#15803D', fontWeight: 700 }}>Keep {g.keep.toolCode}</span>
+                    {g.kept.map(t => <span key={t.id} style={{ color: '#64748B' }} title="Has serial no. / calibration / history — kept">Keep {t.toolCode} (has data)</span>)}
+                    {g.remove.map(t => (
+                      <label key={t.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: dupOpen.has(t.id) ? '#B91C1C' : '#64748B', fontWeight: 600 }}>
+                        <input type="checkbox" checked={dupOpen.has(t.id)} onChange={() => setDupOpen(s => { const n = new Set(s); n.has(t.id) ? n.delete(t.id) : n.add(t.id); return n; })}/> Remove {t.toolCode}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+              <button className="btn-secondary" onClick={() => setDupOpen(null)} disabled={saving} style={{ fontSize: 13 }}>Cancel</button>
+              <button onClick={removeDupes} disabled={saving || !dupOpen.size} style={{ fontSize: 13, padding: '8px 16px', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 700, color: '#fff', background: '#DC2626', opacity: dupOpen.size ? 1 : 0.5 }}>{saving ? 'Removing…' : `Remove ${dupOpen.size} duplicate${dupOpen.size === 1 ? '' : 's'}`}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Audit remark for damaged / missing */}
       {note && (
         <div className="modal-overlay" onClick={() => setNote(null)}>
@@ -488,14 +554,17 @@ export default function ToolsMaster() {
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}><button className="btn-primary" onClick={() => setImp(null)} style={{ fontSize: 13 }}>Done</button></div>
               </div>
             ) : <>
-              {(() => { const acts = imp.rows.map(rowAction); const n = (p: string) => acts.filter(a => a.t.startsWith(p)).length; return (
-                <div style={{ fontSize: 12, color: '#64748B', marginBottom: 10 }}>{imp.rows.length} rows found: <b style={{ color: '#16A34A' }}>{n('New')} new</b> · <b style={{ color: '#2563EB' }}>{n('Update')} update</b> · {n('No change')} no change{n('Skip') ? <> · <b style={{ color: '#DC2626' }}>{n('Skip')} skipped</b></> : ''}.
-                  Rows with an existing Tool code update that tool (empty cells keep the current value); rows without a code are added with a new TL-number.</div>); })()}
+              {(() => { const n = (p: string) => impActs.filter(a => a.t.startsWith(p)).length; return (
+                <div style={{ fontSize: 12, color: '#64748B', marginBottom: 10 }}>{imp.rows.length} rows found: <b style={{ color: '#16A34A' }}>{n('New')} new</b> · <b style={{ color: '#2563EB' }}>{n('Update')} update</b> · {n('Already')} already in the list{n('Skip') ? <> · <b style={{ color: '#DC2626' }}>{n('Skip')} skipped</b></> : ''}.
+                  Rows with a Tool code update that tool. Rows without a code that are already in the list (same description, make, model, cost, remarks) are <b>not added again</b>; empty cells never erase anything.
+                  {(imp.forceNew || n('Already') + n('Update') > 0) && <label style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 6, color: '#92400E' }}>
+                    <input type="checkbox" checked={!!imp.forceNew} onChange={e => setImp(x => x && { ...x, forceNew: e.target.checked })}/> These are a new purchase of the same tools — add rows without a Tool code as new tools anyway
+                  </label>}</div>); })()}
               <div style={{ border: '1px solid #E2E8F0', borderRadius: 8, overflow: 'auto', maxHeight: 360 }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
                   <thead><tr style={{ background: '#F1F5F9' }}>{['#', 'Action', ...COLS.map(c => c[0])].map(h => <th key={h} style={{ padding: '6px', textAlign: 'left', whiteSpace: 'nowrap', color: '#475569' }}>{h}</th>)}</tr></thead>
                   <tbody>{imp.rows.slice(0, 100).map((r, i) => (
-                    <tr key={i} style={{ borderTop: '1px solid #F1F5F9', background: rowAction(r).t.startsWith('Skip') ? '#FEF2F2' : undefined }}><td style={{ padding: 5, color: '#94A3B8' }}>{i + 1}</td><td style={{ padding: 5, whiteSpace: 'nowrap', fontWeight: 700, color: rowAction(r).c }}>{rowAction(r).t}</td>{COLS.map(c => <td key={c[1]} style={{ padding: 5, whiteSpace: 'nowrap' }}>{String(r[c[1]] ?? '')}</td>)}</tr>
+                    <tr key={i} style={{ borderTop: '1px solid #F1F5F9', background: impActs[i]?.t.startsWith('Skip') ? '#FEF2F2' : undefined }}><td style={{ padding: 5, color: '#94A3B8' }}>{i + 1}</td><td style={{ padding: 5, whiteSpace: 'nowrap', fontWeight: 700, color: impActs[i]?.c }}>{impActs[i]?.t}</td>{COLS.map(c => <td key={c[1]} style={{ padding: 5, whiteSpace: 'nowrap' }}>{String(r[c[1]] ?? '')}</td>)}</tr>
                   ))}</tbody>
                 </table>
               </div>
