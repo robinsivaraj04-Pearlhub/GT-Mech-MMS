@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState, Fragment } from 'react';
 import { PackagePlus, Plus, CheckCircle2, XCircle, Clock, Search, ChevronDown, ChevronRight, Edit2, Ban, Trash2, X } from 'lucide-react';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import { useEmployees } from '../context/EmployeeContext';
 
 // Material Request: team members request material that is not in the store;
 // Manager / Deputy Manager approves or rejects with a comment.
 
 interface MRHistory { action: string; by: string; at: string; comment: string; }
 interface MR {
-  id: string; mrNo: string; itemDescription: string; specification: string; quantity: number; unit: string;
+  id: string; mrNo: string; employeeName?: string; employeeEmpId?: string; itemDescription: string; specification: string; quantity: number; unit: string;
   area: string; requiredBy: string; priority: string; purpose: string; relatedJob: string;
   status: 'Pending' | 'Approved' | 'Rejected' | 'Cancelled';
   requestedBy: string; requestedById: string; decisionBy: string; decisionAt?: string; decisionComment: string;
@@ -29,12 +30,19 @@ const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 const fmtD = (s?: string) => { if (!s) return 'Nil'; const d = new Date(s); return isNaN(d.getTime()) ? s : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }); };
 const fmtDT = (s?: string) => s ? new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 const nameOnly = (s: string) => (s || '').replace(/\s*\(.*\)$/, '');
-const BLANK = { itemDescription: '', specification: '', quantity: '1', unit: 'Nos', area: '', requiredBy: '', priority: 'Medium', purpose: '', relatedJob: '' };
+const nameKey = (s: string) => (s || '').toLowerCase().replace(/^\s*(mr|mrs|ms|miss|dr)\b\.?/, '').replace(/[^a-z]/g, '');
+const BLANK = { employeeName: '', employeeEmpId: '', itemDescription: '', specification: '', quantity: '1', unit: 'Nos', area: '', requiredBy: '', priority: 'Medium', purpose: '', relatedJob: '' };
 
 export default function MaterialRequests() {
   const { user } = useAuth();
   const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
   const canRaise = !!user && user.role !== 'guest';
+  // Employee who needs the material — chosen from the employee list
+  const { employees } = useEmployees();
+  const activeEmps = useMemo(() => employees.filter(e => e.status !== 'resigned' && e.status !== 'not_joined')
+    .sort((a, b) => a.name.localeCompare(b.name)), [employees]);
+  const empById = (empId: string) => employees.find(e => e.empId === empId);
+  const meAsEmployee = () => activeEmps.find(e => nameKey(e.name) === nameKey(user?.name || ''));
 
   const [list, setList] = useState<MR[]>([]);
   const [loading, setLoading] = useState(true);
@@ -66,13 +74,14 @@ export default function MaterialRequests() {
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     return list.filter(r => (tab === 'All' || r.status === tab) && (!mine || isMine(r))
-      && (!t || `${r.mrNo} ${r.itemDescription} ${r.specification} ${r.area} ${r.requestedBy} ${r.purpose}`.toLowerCase().includes(t)));
+      && (!t || `${r.mrNo} ${r.employeeName || ''} ${r.employeeEmpId || ''} ${r.itemDescription} ${r.specification} ${r.area} ${r.requestedBy} ${r.purpose}`.toLowerCase().includes(t)));
   }, [list, tab, mine, q]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const replace = (mr: MR) => setList(l => l.map(x => x.id === mr.id ? mr : x));
 
   const saveForm = async () => {
     if (!form) return;
+    if (!form.employeeName.trim()) return alert('Select the employee who needs the material.');
     if (!form.itemDescription.trim()) return alert('Enter the item description.');
     if (!(Number(form.quantity) > 0)) return alert('Enter the quantity.');
     if (!form.purpose.trim()) return alert('Enter the reason / purpose.');
@@ -122,7 +131,7 @@ export default function MaterialRequests() {
           <div style={{ fontSize: 12, color: '#64748B' }}>Request material that is not available in the store · {isManager ? 'approve or reject with comments' : 'Manager / Deputy Manager approves'}</div>
         </div>
         {canRaise && (
-          <button className="btn-primary" onClick={() => { setEditId(null); setForm({ ...BLANK }); }} style={{ marginLeft: 'auto', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button className="btn-primary" onClick={() => { const me = meAsEmployee(); setEditId(null); setForm({ ...BLANK, employeeName: me?.name || '', employeeEmpId: me?.empId || '' }); }} style={{ marginLeft: 'auto', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
             <Plus size={15}/> New Material Request
           </button>
         )}
@@ -154,7 +163,7 @@ export default function MaterialRequests() {
         </label>
         <div style={{ position: 'relative', marginLeft: 'auto', minWidth: 240 }}>
           <Search size={13} style={{ position: 'absolute', left: 10, top: 10, color: '#94A3B8' }}/>
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search MR no., item, area, person…" style={{ ...inp, paddingLeft: 28, height: 34, padding: '0 10px 0 28px' }}/>
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search MR no., employee, item, area…" style={{ ...inp, paddingLeft: 28, height: 34, padding: '0 10px 0 28px' }}/>
         </div>
       </div>
 
@@ -166,11 +175,11 @@ export default function MaterialRequests() {
           <table className="data-table" style={{ fontSize: 12, minWidth: 1100, tableLayout: 'fixed', width: '100%' }}>
             <colgroup>
               <col style={{ width: 28 }}/><col style={{ width: 125 }}/><col/><col style={{ width: 80 }}/><col style={{ width: 110 }}/>
-              <col style={{ width: 95 }}/><col style={{ width: 75 }}/><col style={{ width: 150 }}/><col style={{ width: 110 }}/><col style={{ width: 200 }}/>
+              <col style={{ width: 95 }}/><col style={{ width: 75 }}/><col style={{ width: 180 }}/><col style={{ width: 110 }}/><col style={{ width: 200 }}/>
             </colgroup>
             <thead><tr>
               <th></th><th>MR No. / Date</th><th>Item &amp; Specification</th><th style={{ textAlign: 'center' }}>Qty</th><th>Area</th>
-              <th>Required by</th><th>Priority</th><th>Requested by</th><th>Status</th><th>Action / Comment</th>
+              <th>Required by</th><th>Priority</th><th>Employee</th><th>Status</th><th>Action / Comment</th>
             </tr></thead>
             <tbody>
               {shown.map(r => {
@@ -190,7 +199,13 @@ export default function MaterialRequests() {
                       <td style={{ color: '#475569' }}>{r.area || 'Nil'}</td>
                       <td style={{ color: overdue ? '#DC2626' : '#475569', fontWeight: overdue ? 700 : 400 }}>{fmtD(r.requiredBy)}</td>
                       <td><span style={{ fontWeight: 700, color: PRIO_COLOR[r.priority] || '#64748B' }}>{r.priority}</span></td>
-                      <td style={{ color: '#334155', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.requestedBy}>{nameOnly(r.requestedBy)}</td>
+                      <td style={{ overflow: 'hidden' }} title={`Raised by ${r.requestedBy}`}>
+                        {r.employeeName ? <>
+                          <div style={{ fontWeight: 700, color: '#1E293B', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.employeeName}</div>
+                          <div style={{ fontSize: 11, color: '#64748B', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{[r.employeeEmpId, empById(r.employeeEmpId || '')?.designation].filter(Boolean).join(' · ')}</div>
+                          {nameKey(r.employeeName) !== nameKey(nameOnly(r.requestedBy)) && <div style={{ fontSize: 10, color: '#94A3B8' }}>raised by {nameOnly(r.requestedBy)}</div>}
+                        </> : <div style={{ color: '#334155' }}>{nameOnly(r.requestedBy)}</div>}
+                      </td>
                       <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px', borderRadius: 12, fontSize: 11, fontWeight: 700, background: st.bg, color: st.tc }}>{st.icon}{r.status}</span></td>
                       <td>
                         {r.status === 'Pending' ? (
@@ -200,7 +215,7 @@ export default function MaterialRequests() {
                               <button onClick={() => setDecide({ mr: r, decision: 'Rejected', comment: '' })} style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid #FCA5A5', background: '#FEF2F2', color: '#B91C1C', fontWeight: 700, fontSize: 11, cursor: 'pointer' }}>✕ Reject</button>
                             </>}
                             {(isManager || isMine(r)) && <>
-                              <button title="Edit" onClick={() => { setEditId(r.id); setForm({ itemDescription: r.itemDescription, specification: r.specification, quantity: String(r.quantity), unit: r.unit, area: r.area, requiredBy: r.requiredBy, priority: r.priority, purpose: r.purpose, relatedJob: r.relatedJob }); }} style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #E2E8F0', background: '#fff', color: '#64748B', cursor: 'pointer' }}><Edit2 size={12}/></button>
+                              <button title="Edit" onClick={() => { setEditId(r.id); setForm({ employeeName: r.employeeName || '', employeeEmpId: r.employeeEmpId || '', itemDescription: r.itemDescription, specification: r.specification, quantity: String(r.quantity), unit: r.unit, area: r.area, requiredBy: r.requiredBy, priority: r.priority, purpose: r.purpose, relatedJob: r.relatedJob }); }} style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #E2E8F0', background: '#fff', color: '#64748B', cursor: 'pointer' }}><Edit2 size={12}/></button>
                               {isMine(r) && <button title="Cancel request" onClick={() => cancel(r)} style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #E2E8F0', background: '#fff', color: '#64748B', cursor: 'pointer' }}><Ban size={12}/></button>}
                             </>}
                             {!isManager && !isMine(r) && <span style={{ color: '#94A3B8' }}>Waiting for approval</span>}
@@ -244,6 +259,13 @@ export default function MaterialRequests() {
               <button onClick={() => setForm(null)} style={{ marginLeft: 'auto', border: 'none', background: 'none', cursor: 'pointer', color: '#64748B' }}><X size={18}/></button>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Employee (who needs the material) *</span>
+                <select style={inp} value={form.employeeEmpId || (form.employeeName ? `name:${form.employeeName}` : '')}
+                  onChange={e => { const emp = empById(e.target.value); setForm(f => f ? { ...f, employeeEmpId: emp?.empId || '', employeeName: emp?.name || '' } : f); }}>
+                  <option value="">Select employee</option>
+                  {form.employeeName && !form.employeeEmpId && <option value={`name:${form.employeeName}`}>{form.employeeName}</option>}
+                  {activeEmps.map(e => <option key={e.id} value={e.empId}>{e.name} — {e.designation || 'Employee'} ({e.empId})</option>)}
+                </select></label>
               <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Item description *</span>
                 <input style={inp} autoFocus value={form.itemDescription} onChange={e => setF('itemDescription', e.target.value)} placeholder="e.g. Contactor 3-pole 40A"/></label>
               <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Specification / part no. / make</span>
@@ -278,7 +300,7 @@ export default function MaterialRequests() {
               {decide.decision === 'Approved' ? '✓ Approve' : '✕ Reject'} {decide.mr.mrNo}
             </div>
             <div style={{ fontSize: 13, color: '#334155', marginBottom: 12 }}>
-              <b>{decide.mr.itemDescription}</b> — {decide.mr.quantity} {decide.mr.unit} · requested by {nameOnly(decide.mr.requestedBy)}
+              <b>{decide.mr.itemDescription}</b> — {decide.mr.quantity} {decide.mr.unit} · for {decide.mr.employeeName || nameOnly(decide.mr.requestedBy)}
               {decide.mr.purpose && <div style={{ fontSize: 12, color: '#64748B', marginTop: 4 }}>Reason: {decide.mr.purpose}</div>}
             </div>
             <label><span style={lbl}>Comment {decide.decision === 'Rejected' ? '* (required)' : '(optional)'}</span>

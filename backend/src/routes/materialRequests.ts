@@ -13,7 +13,7 @@ async function who(req: Request): Promise<string> {
   try { const x: any = await User.findById(u.id); return x ? `${x.name} (${x.email})` : 'Unknown'; } catch { return 'Unknown'; }
 }
 // Fields a requester may set; status / decision / history are server-controlled
-const EDITABLE = ['itemDescription', 'specification', 'quantity', 'unit', 'area', 'requiredBy', 'priority', 'purpose', 'relatedJob'];
+const EDITABLE = ['employeeName', 'employeeEmpId', 'itemDescription', 'specification', 'quantity', 'unit', 'area', 'requiredBy', 'priority', 'purpose', 'relatedJob'];
 const pick = (b: any) => Object.fromEntries(EDITABLE.filter(k => b?.[k] !== undefined).map(k => [k, b[k]]));
 
 router.get('/', async (_req, res) => {
@@ -25,6 +25,7 @@ router.get('/', async (_req, res) => {
 router.post('/', async (req, res) => {
   try {
     const body = pick(req.body);
+    if (!String(body.employeeName || '').trim()) return res.status(400).json({ message: 'Select the employee who needs the material' });
     if (!String(body.itemDescription || '').trim()) return res.status(400).json({ message: 'Item description is required' });
     if (!(Number(body.quantity) > 0)) return res.status(400).json({ message: 'Quantity must be more than 0' });
     const by = await who(req);
