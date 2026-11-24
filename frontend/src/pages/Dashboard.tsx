@@ -12,7 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../utils/api';
 import { DEPT_NAME, COMPANY_NAME, COMPANY_LOC } from '../config/dept';
 import { canSeePage } from '../config/access';
-import { STATUS_FLOW, STATUS_XLS, normaliseStatus, isRejected } from '../config/purchaseStatus';
+import { STATUS_FLOW, STATUS_XLS, normaliseStatus, isRejected, countsAsPurchase } from '../config/purchaseStatus';
 import { WORK_CODES, LEAVE_CODES, CODE_MAP } from '../config/attendanceCodes';
 
 // Dashboard built only from the modules' real data (Job Tracker, Purchase Status,
@@ -210,7 +210,8 @@ export default function Dashboard() {
     (outDash.monthlyCostTrend || []).forEach((e: any) => { if (e?._id?.year === yr && months[e._id.month - 1]) months[e._id.month - 1].outsource += e.totalCost || 0; });
     rentalEntries.forEach((e: any) => { const d = e.workDate ? new Date(e.workDate) : null; if (d && d.getFullYear() === yr) months[d.getMonth()].rental += e.totalCost || 0; });
     accEntries.forEach((e: any) => { const d = e.entryDate ? new Date(e.entryDate) : null; if (d && d.getFullYear() === yr) months[d.getMonth()].rental += e.totalCost || 0; });
-    purchases.forEach((r: any) => (r.paymentHistory || []).forEach((tx: any) => { const d = tx.date ? new Date(tx.date) : null; if (d && d.getFullYear() === yr) months[d.getMonth()].purchase += tx.amount || 0; }));
+    // rental / outsourced items bought through a PR are already in the Rental / Outsource cost — not counted twice
+    purchases.filter(countsAsPurchase).forEach((r: any) => (r.paymentHistory || []).forEach((tx: any) => { const d = tx.date ? new Date(tx.date) : null; if (d && d.getFullYear() === yr) months[d.getMonth()].purchase += tx.amount || 0; }));
     const thisM = months[m];
     // evenly spaced "nice" y-axis ticks with headroom for the total labels
     const maxTotal = Math.max(0, ...months.slice(0, m + 1).map(x => x.outsource + x.rental + x.purchase));
