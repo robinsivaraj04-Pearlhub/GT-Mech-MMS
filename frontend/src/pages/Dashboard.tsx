@@ -446,10 +446,12 @@ export default function Dashboard() {
                 ))}
               </div>
               {A.shifts.length > 0 && <div style={{ fontSize: 11, color: '#475569', marginBottom: 8 }}>On duty: {A.shifts.map(s => `${CODE_MAP[s.c]?.label || s.c} ${s.n}`).join(' · ')}</div>}
-              {[{ t: 'On leave', list: A.leave, c: '#B45309' }, { t: 'Not marked yet', list: A.notMarked, c: '#DC2626' }].filter(g => g.list.length).map(g => (
-                <div key={g.t} style={{ marginBottom: 6 }}>
-                  <div style={{ fontSize: 10, fontWeight: 800, color: g.c, textTransform: 'uppercase' }}>{g.t}</div>
-                  <div style={{ fontSize: 12, color: '#334155' }}>{g.list.map(p => p.name + (p.code ? ` (${p.code})` : '')).join(', ')}</div>
+              {[{ t: 'On leave', list: A.leave, c: '#B45309' }, { t: 'Present', list: A.present, c: '#15803D' }, { t: 'Not marked yet', list: A.notMarked, c: '#DC2626' }].filter(g => g.list.length).map(g => (
+                <div key={g.t} style={{ marginBottom: 8 }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: g.c, textTransform: 'uppercase' }}>{g.t} <span style={{ color: '#94A3B8', fontWeight: 700 }}>({g.list.length})</span></div>
+                  <div style={{ fontSize: 13.5, color: '#1E293B', lineHeight: 1.55, fontWeight: g.t === 'Present' ? 600 : 500 }}>
+                    {g.list.map((p, k) => <span key={p.name + k}>{k > 0 && ', '}{p.name}{p.code && <span style={{ color: g.c, fontWeight: 700 }}> ({p.code})</span>}</span>)}
+                  </div>
                 </div>
               ))}
             </>
