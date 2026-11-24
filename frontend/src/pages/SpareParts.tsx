@@ -3,8 +3,12 @@ import { useState, useEffect, useRef } from 'react';
 import {
   Package, DollarSign, Search, Download, Upload,
   Plus, Edit2, Trash2, RefreshCw, ChevronUp, ChevronDown, ChevronLeft,
-  ChevronRight, X, Check, FileText, BarChart2,
+  ChevronRight, X, Check, FileText, BarChart2, ClipboardList, TrendingUp, Printer,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { useEmployees } from '../context/EmployeeContext';
+import { SPARE_USE_AREAS, SPARE_PURPOSES, printIssueSlip } from '../config/spares';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Cell,
@@ -57,6 +61,13 @@ function fmtAED(n: number) {
 
 /* ─── MAIN PAGE ─────────────────────────────────────────────────────────── */
 export default function SpareParts() {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const canWrite  = !!user && user.role !== 'guest';                                   // Manager, Deputy, Engineer: add / edit / issue
+  const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';       // delete
+  const [issueItem, setIssueItem] = useState<any>(null);
+  const [issued,    setIssued]    = useState<any>(null);   // last slip, for the "print" banner
+  const [showOut,   setShowOut]   = useState(false);       // include out-of-stock spares
   const [spares,       setSpares]       = useState<any[]>([]);
   const [loading,      setLoading]      = useState(true);
   const [activeStore,  setActiveStore]  = useState('All Stores');
@@ -91,7 +102,7 @@ export default function SpareParts() {
   }
 
   /* derived — zero-stock items are hidden everywhere */
-  const inStockSpares = spares.filter((s:any) => (s.currentStock || 0) > 0);
+  const inStockSpares = showOut ? spares : spares.filter((s:any) => (s.currentStock || 0) > 0);
   /* effectiveStore-based tab filtering:
      "Main Store" tab → Main Store items that are NOT OEM
      "Main Store - OEM Spare" tab → Main Store items whose PO contains "OEM"
@@ -255,7 +266,16 @@ export default function SpareParts() {
 
   async function handleDelete(id: string) {
     if (!confirm('Delete this spare part?')) return;
-    await fetch(`${API}/api/spare-parts/${id}`, { method: 'DELETE' });
+    const r = await fetch(`${API}/api/spare-parts/${id}`, { method: 'DELETE' });
+    if (!r.ok) { const d = await r.json().catch(()=>({})); alert(d.message || 'Delete failed'); return; }
+    await fetchSpares();
+  }
+
+  async function handleIssue(data: any) {
+    const r = await fetch(`${API}/api/spare-issues`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(data) });
+    const d = await r.json().catch(()=>({}));
+    if (!r.ok) { alert(d.message || 'Issue failed'); return; }
+    setIssueItem(null); setIssued(d);
     await fetchSpares();
   }
 
@@ -287,17 +307,28 @@ export default function SpareParts() {
           <button onClick={handleExport} style={{ display:'flex', alignItems:'center', gap:5, padding:'8px 13px', background:'#F0FDF4', border:'1px solid #BBF7D0', borderRadius:8, color:'#166534', fontSize:12, cursor:'pointer', fontWeight:500 }}>
             <Download size={13}/> Export Excel
           </button>
-          <button onClick={()=>{setShowImport(true);setImportRows([]);setImportDone(null);}} style={{ display:'flex', alignItems:'center', gap:5, padding:'8px 13px', background:'#EFF6FF', border:'1px solid #BFDBFE', borderRadius:8, color:'#1E40AF', fontSize:12, cursor:'pointer', fontWeight:500 }}>
-            <Upload size={13}/> Import Excel
+          <button onClick={()=>navigate('/spare-consumption')} style={{ display:'flex', alignItems:'center', gap:5, padding:'8px 13px', background:'#FFF7ED', border:'1px solid #FED7AA', borderRadius:8, color:'#C2410C', fontSize:12, cursor:'pointer', fontWeight:600 }}>
+            <TrendingUp size={13}/> Spare Consumption
           </button>
+          {canWrite && <button onClick={()=>{setShowImport(true);setImportRows([]);setImportDone(null);}} style={{ display:'flex', alignItems:'center', gap:5, padding:'8px 13px', background:'#EFF6FF', border:'1px solid #BFDBFE', borderRadius:8, color:'#1E40AF', fontSize:12, cursor:'pointer', fontWeight:500 }}>
+            <Upload size={13}/> Import Excel
+          </button>}
           <button onClick={fetchSpares} style={{ display:'flex', alignItems:'center', gap:5, padding:'8px 12px', background:'#F8FAFC', border:'1px solid #E2E8F0', borderRadius:8, color:'#64748b', fontSize:12, cursor:'pointer' }}>
             <RefreshCw size={13}/>
           </button>
-          <button onClick={()=>{setEditItem(null);setShowAdd(true);}} style={{ display:'flex', alignItems:'center', gap:5, padding:'8px 14px', background:'linear-gradient(135deg,#3B82F6,#6366F1)', borderRadius:8, color:'white', fontSize:12, border:'none', cursor:'pointer', fontWeight:500 }}>
+          {canWrite && <button onClick={()=>{setEditItem(null);setShowAdd(true);}} style={{ display:'flex', alignItems:'center', gap:5, padding:'8px 14px', background:'linear-gradient(135deg,#3B82F6,#6366F1)', borderRadius:8, color:'white', fontSize:12, border:'none', cursor:'pointer', fontWeight:500 }}>
             <Plus size={13}/> Add Item
-          </button>
+          </button>}
         </div>
       </div>
+
+      {issued && (
+        <div style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 14px', borderRadius:10, background:'#F0FDF4', border:'1px solid #86EFAC', color:'#15803D', fontSize:13 }}>
+          <Check size={16}/> <span><b>{issued.slipNo}</b> — {issued.quantity} {issued.unit} of {issued.itemName} issued to {issued.issuedToName}. Stock now {issued.stockAfter}. Recorded in Spare Consumption.</span>
+          <button onClick={()=>printIssueSlip(issued)} style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:5, padding:'5px 12px', background:'white', border:'1px solid #86EFAC', borderRadius:7, color:'#15803D', fontSize:12, cursor:'pointer', fontWeight:600 }}><Printer size={13}/> Print slip</button>
+          <button onClick={()=>setIssued(null)} style={{ background:'none', border:'none', cursor:'pointer', color:'#15803D' }}><X size={15}/></button>
+        </div>
+      )}
 
       {/* Overall KPI Cards */}
       <div style={{ display:'grid', gridTemplateColumns:'repeat(2,1fr)', gap:12 }}>
@@ -435,12 +466,13 @@ export default function SpareParts() {
           <select value={poFilter} onChange={e=>{setPoFilter(e.target.value);setPage(1);}} style={{ padding:'8px 10px', border:'1px solid #E2E8F0', borderRadius:8, fontSize:12, background:'white', color:'#374151', outline:'none', maxWidth:160 }}>
             {poNumbers.map(p=><option key={String(p)} value={String(p)}>{p==='all'?'All PO Numbers':String(p)}</option>)}
           </select>
+          <label style={{ fontSize:12, color:'#475569', display:'flex', alignItems:'center', gap:4, whiteSpace:'nowrap' }}><input type="checkbox" checked={showOut} onChange={e=>{setShowOut(e.target.checked);setPage(1);}}/> Show out-of-stock</label>
           <span style={{ fontSize:12, color:'#64748b' }}>{filtered.length} item{filtered.length!==1?'s':''}</span>
         </div>
 
         {/* Table */}
         <div style={{ background:'white', borderRadius:12, border:'1px solid #E5E7EB', overflow:'auto' }}>
-          <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12, minWidth:800, tableLayout:'fixed' }}>
+          <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12, minWidth:1080, tableLayout:'fixed' }}>
             <colgroup>
               <col style={{ width:88 }} /* Spare Code */ />
               <col style={{ width:'28%' }} /* Item Name */ />
@@ -452,7 +484,7 @@ export default function SpareParts() {
               <col style={{ width:72 }} /* Unit Price */ />
               <col style={{ width:82 }} /* Total Value */ />
               <col style={{ width:118 }} /* PO Number */ />
-              <col style={{ width:70 }} /* Actions */ />
+              <col style={{ width:150 }} /* Actions */ />
             </colgroup>
             <thead>
               <tr style={{ background:'#F9FAFB', borderBottom:'1px solid #E5E7EB' }}>
@@ -496,15 +528,17 @@ export default function SpareParts() {
                   </td>
                   <td style={{ padding:'9px 12px', color:'#64748b', textAlign:'center' }}>{s.unit}</td>
                   <td style={{ padding:'9px 12px', textAlign:'center' }}>
-                    <span style={{ fontWeight:700, fontSize:14, color:'#22C55E' }}>{s.currentStock||0}</span>
+                    <span style={{ fontWeight:700, fontSize:14, color:(s.currentStock||0) > 0 ? '#22C55E' : '#DC2626' }}>{s.currentStock||0}</span>
+                    {(s.issuedQty||0) > 0 && <div style={{ fontSize:9, color:'#94A3B8' }}>{s.issuedQty} issued</div>}
                   </td>
                   <td style={{ padding:'9px 12px', textAlign:'center', color:'#374151' }}>AED {fmt(s.unitPrice)}</td>
                   <td style={{ padding:'9px 12px', textAlign:'right', color:'#22C55E', fontWeight:600 }}>AED {fmt(s.totalValue)}</td>
                   <td style={{ padding:'9px 12px', color:'#6366F1', fontFamily:'monospace', fontSize:11, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{s.poNumber || '—'}</td>
                   <td style={{ padding:'9px 12px' }}>
                     <div style={{ display:'flex', gap:4 }}>
-                      <button onClick={()=>{setEditItem(s);setShowAdd(true);}} style={{ padding:'4px 8px', background:'#EFF6FF', border:'1px solid #BFDBFE', borderRadius:6, color:'#3B82F6', cursor:'pointer', display:'flex', alignItems:'center' }}><Edit2 size={11}/></button>
-                      <button onClick={()=>handleDelete(s._id)} style={{ padding:'4px 8px', background:'#FFF5F5', border:'1px solid #FECACA', borderRadius:6, color:'#EF4444', cursor:'pointer', display:'flex', alignItems:'center' }}><Trash2 size={11}/></button>
+                      {canWrite && (s.currentStock||0) > 0 && <button title="Issue (full or partial)" onClick={()=>setIssueItem(s)} style={{ padding:'4px 8px', background:'#FFF7ED', border:'1px solid #FED7AA', borderRadius:6, color:'#C2410C', cursor:'pointer', display:'flex', alignItems:'center', gap:3, fontSize:11, fontWeight:700 }}><ClipboardList size={11}/> Issue</button>}
+                      {canWrite && <button title="Edit" onClick={()=>{setEditItem(s);setShowAdd(true);}} style={{ padding:'4px 8px', background:'#EFF6FF', border:'1px solid #BFDBFE', borderRadius:6, color:'#3B82F6', cursor:'pointer', display:'flex', alignItems:'center' }}><Edit2 size={11}/></button>}
+                      {isManager && <button title="Delete" onClick={()=>handleDelete(s._id)} style={{ padding:'4px 8px', background:'#FFF5F5', border:'1px solid #FECACA', borderRadius:6, color:'#EF4444', cursor:'pointer', display:'flex', alignItems:'center' }}><Trash2 size={11}/></button>}
                     </div>
                   </td>
                 </tr>
@@ -644,6 +678,7 @@ export default function SpareParts() {
 
       {/* Add/Edit Modal */}
       {showAdd && <AddEditModal item={editItem} onSave={handleSave} onClose={()=>{setShowAdd(false);setEditItem(null);}}/>}
+      {issueItem && <IssueModal item={issueItem} user={user} onIssue={handleIssue} onClose={()=>setIssueItem(null)}/>}
 
       {/* Import Modal */}
       {showImport && (
@@ -655,6 +690,65 @@ export default function SpareParts() {
           importRef={importRef}
         />
       )}
+    </div>
+  );
+}
+
+/* ─── ISSUE SLIP MODAL (full or partial quantity) ───────────────────────── */
+function IssueModal({ item, user, onIssue, onClose }: any) {
+  const { employees } = useEmployees();
+  const active = employees.filter((e:any) => e.status !== 'resigned' && e.status !== 'not_joined').sort((a:any,b:any)=>a.name.localeCompare(b.name));
+  const key = (x: string) => (x||'').toLowerCase().replace(/^\s*(mr|mrs|ms|miss|dr)\b\.?/,'').replace(/[^a-z]/g,'');
+  const me = active.find((e:any) => key(e.name) === key(user?.name||''));
+  const t = new Date(); const today = `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
+  const stock = item.currentStock || 0;
+  const [f, setF] = useState<any>({ quantity: stock === 1 ? '1' : '', issuedToEmpId: me?.empId || '', issuedToName: me?.name || '', area: SPARE_USE_AREAS.includes(item.area) ? item.area : '', equipment: '', purpose: '', jobRef: '', issueDate: today, remarks: '' });
+  const [busy, setBusy] = useState(false);
+  const qty = Number(f.quantity) || 0;
+  const set = (k: string, v: any) => setF((x:any) => ({ ...x, [k]: v }));
+  async function submit() {
+    if (!(qty > 0)) return alert('Enter the quantity to issue.');
+    if (qty > stock) return alert(`Only ${stock} ${item.unit} in stock.`);
+    if (!f.issuedToName) return alert('Select who takes the spare.');
+    if (!f.equipment.trim() && !f.purpose) return alert('Enter the equipment or the purpose.');
+    setBusy(true); await onIssue({ ...f, spareId: item._id, quantity: qty }); setBusy(false);
+  }
+  const fs = { width:'100%', padding:'8px 10px', border:'1px solid #E2E8F0', borderRadius:8, fontSize:12, outline:'none', background:'white', color:'#374151', boxSizing:'border-box' as const };
+  const ls = { fontSize:12, color:'#374151', display:'block', marginBottom:5, fontWeight:600 as const };
+  return (
+    <div onClick={()=>!busy&&onClose()} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.45)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000, padding:20 }}>
+      <div onClick={e=>e.stopPropagation()} style={{ background:'white', borderRadius:16, width:'100%', maxWidth:640, boxShadow:'0 20px 60px rgba(0,0,0,0.15)', maxHeight:'92vh', overflowY:'auto' }}>
+        <div style={{ padding:'16px 22px', borderBottom:'1px solid #E5E7EB', display:'flex', alignItems:'center' }}>
+          <div><div style={{ fontSize:15, fontWeight:800, color:'#111827' }}>Issue Slip</div>
+            <div style={{ fontSize:12, color:'#64748B' }}><b style={{ color:'#3B82F6', fontFamily:'monospace' }}>{item.spareCode}</b> · {item.itemName} · {item.storeName}</div></div>
+          <button onClick={onClose} style={{ marginLeft:'auto', background:'none', border:'none', cursor:'pointer', color:'#64748b' }}><X size={18}/></button>
+        </div>
+        <div style={{ padding:'18px 22px', display:'grid', gridTemplateColumns:'1fr 1fr', gap:14 }}>
+          <div style={{ gridColumn:'1/-1', display:'flex', gap:12, alignItems:'flex-end', background:'#F8FAFC', border:'1px solid #E2E8F0', borderRadius:10, padding:'10px 12px' }}>
+            <div><div style={{ fontSize:11, color:'#64748B' }}>In stock</div><div style={{ fontSize:22, fontWeight:800, color:'#16A34A' }}>{stock} <span style={{ fontSize:12, color:'#64748B' }}>{item.unit}</span></div></div>
+            <div style={{ flex:1 }}><label style={ls}>Quantity to issue *</label>
+              <div style={{ display:'flex', gap:6 }}><input type="number" min={1} max={stock} autoFocus value={f.quantity} onChange={e=>set('quantity',e.target.value)} style={{ ...fs, fontSize:15, fontWeight:700 }}/>
+                <button type="button" onClick={()=>set('quantity',String(stock))} style={{ padding:'0 12px', borderRadius:8, border:'1px solid #FED7AA', background:'#FFF7ED', color:'#C2410C', fontWeight:700, fontSize:12, cursor:'pointer', whiteSpace:'nowrap' }}>Full ({stock})</button></div></div>
+            <div><div style={{ fontSize:11, color:'#64748B' }}>Balance after</div><div style={{ fontSize:22, fontWeight:800, color: qty > stock ? '#DC2626' : '#334155' }}>{stock - qty}</div></div>
+          </div>
+          {qty > 0 && item.unitPrice > 0 && <div style={{ gridColumn:'1/-1', fontSize:12, color:'#64748B', marginTop:-6 }}>Value: <b>AED {(qty*item.unitPrice).toLocaleString('en-US',{maximumFractionDigits:2})}</b> ({qty < stock ? 'partial issue' : 'full stock'})</div>}
+          <div><label style={ls}>Issued to (employee) *</label>
+            <select value={f.issuedToEmpId || (f.issuedToName ? 'name:'+f.issuedToName : '')} onChange={e=>{ const emp = active.find((x:any)=>x.empId===e.target.value); setF((x:any)=>({ ...x, issuedToEmpId: emp?.empId||'', issuedToName: emp?.name||'' })); }} style={fs}>
+              <option value="">Select employee</option>
+              {active.map((e:any)=><option key={e.id} value={e.empId}>{e.name} — {e.designation||'Employee'} ({e.empId})</option>)}
+            </select></div>
+          <div><label style={ls}>Issue date</label><input type="date" max={today} value={f.issueDate} onChange={e=>set('issueDate',e.target.value)} style={fs}/></div>
+          <div><label style={ls}>Area</label><select value={f.area} onChange={e=>set('area',e.target.value)} style={fs}><option value="">Select area</option>{SPARE_USE_AREAS.map(a=><option key={a}>{a}</option>)}</select></div>
+          <div><label style={ls}>Equipment / machine</label><input value={f.equipment} onChange={e=>set('equipment',e.target.value)} placeholder="e.g. Lehr fan 3 motor, MCC-2 feeder 5" style={fs}/></div>
+          <div><label style={ls}>Purpose</label><select value={f.purpose} onChange={e=>set('purpose',e.target.value)} style={fs}><option value="">Select purpose</option>{SPARE_PURPOSES.map(a=><option key={a}>{a}</option>)}</select></div>
+          <div><label style={ls}>Job / WO ref. (optional)</label><input value={f.jobRef} onChange={e=>set('jobRef',e.target.value)} placeholder="e.g. JOB-2026-145" style={fs}/></div>
+          <div style={{ gridColumn:'1/-1' }}><label style={ls}>Remarks</label><input value={f.remarks} onChange={e=>set('remarks',e.target.value)} placeholder="e.g. old contactor burnt, replaced" style={fs}/></div>
+        </div>
+        <div style={{ padding:'14px 22px', borderTop:'1px solid #E5E7EB', display:'flex', justifyContent:'flex-end', gap:8 }}>
+          <button onClick={onClose} disabled={busy} style={{ padding:'8px 16px', border:'1px solid #E2E8F0', borderRadius:8, background:'white', fontSize:12, cursor:'pointer' }}>Cancel</button>
+          <button onClick={submit} disabled={busy} style={{ padding:'8px 18px', border:'none', borderRadius:8, background:'linear-gradient(135deg,#F97316,#EA580C)', color:'white', fontSize:12, fontWeight:700, cursor:'pointer' }}>{busy ? 'Issuing…' : `Issue ${qty || ''} ${item.unit}`}</button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -677,7 +771,9 @@ function AddEditModal({ item, onSave, onClose }: any) {
     e.preventDefault();
     if (!form.spareCode?.trim()) return alert('Spare Code is required');
     if (!form.itemName?.trim())  return alert('Item Name is required');
-    onSave({ ...form, openingStock: form.currentStock, receivedQty: 0, issuedQty: 0 });
+    // keep the issued / received history when editing: opening = current + issued − received
+    const iss = Number(form.issuedQty) || 0, rec = Number(form.receivedQty) || 0;
+    onSave({ ...form, openingStock: (Number(form.currentStock) || 0) + iss - rec, receivedQty: rec, issuedQty: iss });
   }
 
   const fieldStyle = { width:'100%', padding:'8px 10px', border:'1px solid #E2E8F0', borderRadius:8, fontSize:12, outline:'none', background:'white', color:'#374151', boxSizing:'border-box' as const };

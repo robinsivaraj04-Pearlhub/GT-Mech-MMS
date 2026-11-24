@@ -12,12 +12,12 @@ const MODULES: Record<string, string> = {
   'accessories': 'Rental Accessories', 'accessory-invoices': 'Accessory Invoice Scan',
   'employees': 'Employees', 'attendance': 'Attendance', 'overtime': 'Overtime', 'org-positions': 'Org Chart',
   'assets': 'Asset Management', 'machines': 'Master Data', 'calibration': 'Calibration', 'amc': 'AMC',
-  'spare-parts': 'Spare Parts', 'breakdowns': 'Breakdowns', 'projects': 'Projects', 'quality': 'Quality / ISO',
+  'spare-parts': 'Spare Parts', 'spare-issues': 'Spare Consumption', 'breakdowns': 'Breakdowns', 'projects': 'Projects', 'quality': 'Quality / ISO',
   'report-email': 'Monthly Report E-mail', 'auth': 'Login & Users',
 };
 export const moduleOf = (path: string) => { const seg = path.split('/').filter(Boolean)[0] || ''; return MODULES[seg] || seg; };
 
-const LABEL_FIELDS = ['description', 'itemDescription', 'toolName', 'title', 'subject', 'name', 'empName', 'rfqNo', 'poNo', 'prNumber', 'role', 'code', 'personName', 'equipmentName', 'contractNo', 'jobId'];
+const LABEL_FIELDS = ['description', 'itemDescription', 'toolName', 'itemName', 'title', 'subject', 'name', 'empName', 'rfqNo', 'poNo', 'prNumber', 'role', 'code', 'personName', 'equipmentName', 'contractNo', 'jobId'];
 const SKIP_FIELDS = new Set(['_id', 'id', '__v', 'createdAt', 'updatedAt', 'statusHistory', 'password', 'paymentHistory', 'photo', 'file', 'fileData', 'documents']);
 
 function labelOf(...objs: any[]): string {

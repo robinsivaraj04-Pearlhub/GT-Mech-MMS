@@ -39,7 +39,13 @@ const navItems: NavItem[] = [
       { label: 'AMC Management',   path: '/amc',         icon: <FileText size={14} /> },
     ],
   },
-  { label: 'Spare Parts',  icon: <Package size={16} />, path: '/spare-parts' },
+  {
+    label: 'Spare Parts',  icon: <Package size={16} />,
+    children: [
+      { label: 'Spare Inventory',   path: '/spare-parts',       icon: <Package size={14} /> },
+      { label: 'Spare Consumption', path: '/spare-consumption', icon: <TrendingUp size={14} /> },
+    ],
+  },
   {
     label: 'Energy',       icon: <Zap size={16} />,
     children: [

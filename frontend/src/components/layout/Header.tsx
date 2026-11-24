@@ -22,6 +22,7 @@ const BREADCRUMB_MAP: Record<string, string> = {
   '/calibration':          'Calibration Management',
   '/amc':                  'AMC Management',
   '/spare-parts':          'Spare Parts Inventory',
+  '/spare-consumption':    'Spare Consumption',
   '/energy':               'Energy Management',
   '/utility':              'Utility Monitoring',
   '/projects':             'Project Management',

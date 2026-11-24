@@ -33,6 +33,7 @@ import isoRoutes from './routes/iso';
 import followupJobRoutes from './routes/followupJobs';
 import reminderRoutes from './routes/reminders';
 import sparePartRoutes from './routes/spareParts';
+import spareIssueRoutes from './routes/spareIssues';
 import qualityRoutes from './routes/quality';
 import reportEmailRoutes from './routes/reportEmail';
 const app = express();
@@ -72,6 +73,7 @@ app.use('/api/tool-loans',loanRouter);       // Tools digital log: issue / retur
 app.use('/api/followup-jobs',followupJobRoutes);
 app.use('/api/reminders',reminderRoutes);
 app.use('/api/spare-parts',sparePartRoutes);
+app.use('/api/spare-issues',spareIssueRoutes);   // spare issue slips = spare consumption
 app.use('/api/quality',qualityRoutes);
 app.use('/api/report-email',reportEmailRoutes);
 app.use((req,res)=>res.status(404).json({message:`Route ${req.originalUrl} not found`}));
