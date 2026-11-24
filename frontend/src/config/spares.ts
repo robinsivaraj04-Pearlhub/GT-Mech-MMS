@@ -1,5 +1,5 @@
 // Shared by Spare Inventory (issue slip) and Spare Consumption
-export const SPARE_USE_AREAS = ['Batch Plant', 'Furnace', 'Rolling Machine', 'Lehr', 'Cutting Line', 'Solar Processing Line', 'Switchgear', 'Green House', 'Utility', 'General'];
+export const SPARE_USE_AREAS = ['Batch Plant', 'Furnace', 'Rolling Machine', 'Lehr', 'Cutting Line', 'Solar Processing Line', 'Switchgear', 'Substation-1', 'Substation-2', 'Green House', 'Utility', 'General'];
 export const SPARE_PURPOSES = ['Breakdown repair', 'Preventive maintenance', 'Replacement / upgrade', 'Project / modification', 'Shutdown job', 'Other'];
 
 const esc = (s: any) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]);

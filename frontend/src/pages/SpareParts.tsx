@@ -191,7 +191,7 @@ export default function SpareParts() {
     const wb = XLSX.utils.book_new();
     const tpl = [{
       'Spare Code':'SP-001', 'Item Name':'Example Circuit Breaker', 'Category':'Electrical',
-      'Area':'Section A', 'Store':'Main Store', 'Unit':'Nos', 'Current Stock':10,
+      'Area':'Furnace', 'Store':'Main Store', 'Unit':'Nos', 'Current Stock':10,
       'Unit Price':500, 'PO Number':'PO-2026-001',
     }];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tpl), 'Import Template');
@@ -803,7 +803,11 @@ function AddEditModal({ item, onSave, onClose }: any) {
             </div>
             <div>
               <label style={labelStyle}>Area</label>
-              <input value={form.area||''} onChange={e=>set('area',e.target.value)} placeholder="e.g. Section A, Plant 1..." style={fieldStyle}/>
+              <select value={form.area||''} onChange={e=>set('area',e.target.value)} style={fieldStyle}>
+                <option value="">Select area</option>
+                {form.area && !SPARE_USE_AREAS.includes(form.area) && <option value={form.area}>{form.area} (old value)</option>}
+                {SPARE_USE_AREAS.map(a=><option key={a}>{a}</option>)}
+              </select>
             </div>
             <div>
               <label style={labelStyle}>Store Name</label>
