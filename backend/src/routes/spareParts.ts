@@ -80,6 +80,7 @@ router.put('/:id', async (req, res) => {
 // DELETE
 router.delete('/:id', async (req, res) => {
   try {
+    if (!['manager', 'deputy_manager'].includes((req as any).user?.role)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can delete a spare' });
     const part = await SparePart.findByIdAndDelete(req.params.id);
     if (!part) return res.status(404).json({ message: 'Not found' });
     res.json({ message: 'Deleted successfully' });

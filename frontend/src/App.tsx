@@ -14,6 +14,7 @@ import PreventiveMaintenance from './pages/PreventiveMaintenance';
 import BreakdownMaintenance from './pages/BreakdownMaintenance';
 import AssetManagement from './pages/AssetManagement';
 import SpareParts from './pages/SpareParts';
+import SpareConsumption from './pages/SpareConsumption';
 import WorkOrders from './pages/WorkOrders';
 import Projects from './pages/Projects';
 import EnergyManagement from './pages/EnergyManagement';
@@ -98,6 +99,7 @@ export default function App() {
             <Route path="/tools-master" element={<ToolsMaster />} />
             {/* Spare Parts */}
             <Route path="/spare-parts" element={<SpareParts />} />
+            <Route path="/spare-consumption" element={<SpareConsumption />} />
             {/* Energy */}
             <Route path="/energy" element={<EnergyManagement />} />
             <Route path="/utility" element={<Placeholder title="Utility Monitoring" description="Real-time monitoring of electricity, diesel, water, compressed air, cooling water, chilled water, boiler, and steam consumption." />} />
