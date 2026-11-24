@@ -104,8 +104,11 @@ const navItems: NavItem[] = [
   {
     label: 'ISO & Audit',  icon: <BookOpen size={16} />,
     children: [
-      { label: 'ISO Documentation', path: '/iso',     icon: <FileText size={14} /> },
-      { label: 'Quality Module',    path: '/quality', icon: <BarChart3 size={14} /> },
+      { label: 'ISO Dashboard',       path: '/iso',       icon: <LayoutDashboard size={14} /> },
+      { label: 'ISO 9001 · QMS',      path: '/iso/9001',  icon: <Shield size={14} /> },
+      { label: 'ISO 14001 · EMS',     path: '/iso/14001', icon: <FileText size={14} /> },
+      { label: 'ISO 45001 · OH&S',    path: '/iso/45001', icon: <AlertTriangle size={14} /> },
+      { label: 'Audits & NCR / CAPA', path: '/quality',   icon: <BarChart3 size={14} /> },
     ],
   },
   { label: 'Daily Logbook', icon: <BookOpen size={16} />,  path: '/logbook' },
@@ -118,8 +121,12 @@ const navItems: NavItem[] = [
 interface SidebarProps { collapsed: boolean; onToggle: () => void; }
 
 export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
-  const [openGroups, setOpenGroups] = useState<string[]>(['Maintenance']);
   const location = useLocation();
+  // Maintenance open by default, plus the group of the page being shown (e.g. after a reload)
+  const [openGroups, setOpenGroups] = useState<string[]>(() => {
+    const cur = navItems.find(g => g.children?.some(c => location.pathname === c.path || location.pathname.startsWith(c.path + '/')));
+    return [...new Set(['Maintenance', ...(cur ? [cur.label] : [])])];
+  });
   const { user } = useAuth();
   // Hide pages this role can't open (groups with no allowed pages disappear)
   const visibleItems = navItems
@@ -244,6 +251,7 @@ export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
                     <NavLink
                       key={child.path}
                       to={child.path}
+                      end
                       className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
                       style={({ isActive }) => ({
                         fontSize: 12, padding: '7px 12px',
