@@ -8,7 +8,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
-import { SPARE_USE_AREAS, SPARE_PURPOSES, printIssueSlip } from '../config/spares';
+import { SPARE_USE_AREAS, SPARE_PURPOSES, SPARE_CATEGORIES, classifySpare, printIssueSlip } from '../config/spares';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Cell,
@@ -68,6 +68,8 @@ export default function SpareParts() {
   const [issueItem, setIssueItem] = useState<any>(null);
   const [issued,    setIssued]    = useState<any>(null);   // last slip, for the "print" banner
   const [showOut,   setShowOut]   = useState(false);       // include out-of-stock spares
+  const [catFix,    setCatFix]    = useState<any[]|null>(null);   // review: spares whose category is not in the list
+  const [catBusy,   setCatBusy]   = useState(false);
   const [spares,       setSpares]       = useState<any[]>([]);
   const [loading,      setLoading]      = useState(true);
   const [activeStore,  setActiveStore]  = useState('All Stores');
@@ -110,7 +112,8 @@ export default function SpareParts() {
   const storeItems = activeStore === 'All Stores'
     ? inStockSpares
     : inStockSpares.filter((s:any) => effectiveStore(s) === activeStore);
-  const categories = ['all', ...Array.from(new Set(inStockSpares.map((s:any) => s.category))).filter(Boolean)];
+  const usedCats = new Set(inStockSpares.map((s:any) => s.category).filter(Boolean));
+  const categories = ['all', ...SPARE_CATEGORIES.filter(c => usedCats.has(c)), ...[...usedCats].filter((c:any) => !SPARE_CATEGORIES.includes(c)).sort()];
   const areas      = ['all', ...Array.from(new Set(inStockSpares.map((s:any) => s.area))).filter(Boolean).sort()];
   const poNumbers  = ['all', ...Array.from(new Set(inStockSpares.map((s:any) => s.poNumber))).filter(Boolean).sort()];
 
@@ -190,7 +193,7 @@ export default function SpareParts() {
   function handleDownloadTemplate() {
     const wb = XLSX.utils.book_new();
     const tpl = [{
-      'Spare Code':'SP-001', 'Item Name':'Example Circuit Breaker', 'Category':'Electrical',
+      'Spare Code':'SP-001', 'Item Name':'Example Circuit Breaker', 'Category':'PANEL COMPONENT',
       'Area':'Furnace', 'Store':'Main Store', 'Unit':'Nos', 'Current Stock':10,
       'Unit Price':500, 'PO Number':'PO-2026-001',
     }];
@@ -232,7 +235,7 @@ export default function SpareParts() {
         const payload = {
           spareCode,
           itemName,
-          category:     String(row['Category']   || 'General').trim(),
+          category:     classifySpare(String(row['Category'] || ''), String(row['Item Name'] || '')),
           area:         String(row['Area']         || '').trim(),
           storeName:    String(row['Store']       || 'Main Store').trim(),
           unit:         String(row['Unit']        || 'Nos').trim(),
@@ -269,6 +272,22 @@ export default function SpareParts() {
     const r = await fetch(`${API}/api/spare-parts/${id}`, { method: 'DELETE' });
     if (!r.ok) { const d = await r.json().catch(()=>({})); alert(d.message || 'Delete failed'); return; }
     await fetchSpares();
+  }
+
+  // Spares whose category is not one of the standard categories, with the suggested one
+  const catPending = spares.filter((s:any) => !SPARE_CATEGORIES.includes(s.category));
+  function openCatFix() {
+    setCatFix(catPending.map((s:any) => ({ id: s._id, spareCode: s.spareCode, itemName: s.itemName, from: s.category || '', to: classifySpare(s.category, s.itemName), on: true })));
+  }
+  async function applyCatFix() {
+    const changes = (catFix||[]).filter(r => r.on && r.to).map(r => ({ id: r.id, category: r.to }));
+    if (!changes.length) return;
+    setCatBusy(true);
+    const r = await fetch(`${API}/api/spare-parts/bulk-category`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ changes }) });
+    const d = await r.json().catch(()=>({}));
+    setCatBusy(false);
+    if (!r.ok) { alert(d.message || 'Update failed'); return; }
+    setCatFix(null); await fetchSpares(); alert(`${d.updated} spare(s) moved to the new categories.`);
   }
 
   async function handleIssue(data: any) {
@@ -327,6 +346,13 @@ export default function SpareParts() {
           <Check size={16}/> <span><b>{issued.slipNo}</b> — {issued.quantity} {issued.unit} of {issued.itemName} issued to {issued.issuedToName}. Stock now {issued.stockAfter}. Recorded in Spare Consumption.</span>
           <button onClick={()=>printIssueSlip(issued)} style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:5, padding:'5px 12px', background:'white', border:'1px solid #86EFAC', borderRadius:7, color:'#15803D', fontSize:12, cursor:'pointer', fontWeight:600 }}><Printer size={13}/> Print slip</button>
           <button onClick={()=>setIssued(null)} style={{ background:'none', border:'none', cursor:'pointer', color:'#15803D' }}><X size={15}/></button>
+        </div>
+      )}
+
+      {isManager && catPending.length > 0 && (
+        <div style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 14px', borderRadius:10, background:'#FFFBEB', border:'1px solid #FCD34D', color:'#92400E', fontSize:13 }}>
+          <Package size={16}/> <span><b>{catPending.length}</b> spare{catPending.length>1?'s':''} {catPending.length>1?'have':'has'} a category that is not in the standard list. Review the suggested categories and update in one go.</span>
+          <button onClick={openCatFix} style={{ marginLeft:'auto', padding:'5px 12px', background:'white', border:'1px solid #FCD34D', borderRadius:7, color:'#92400E', fontSize:12, cursor:'pointer', fontWeight:700 }}>Review &amp; update</button>
         </div>
       )}
 
@@ -678,6 +704,38 @@ export default function SpareParts() {
 
       {/* Add/Edit Modal */}
       {showAdd && <AddEditModal item={editItem} onSave={handleSave} onClose={()=>{setShowAdd(false);setEditItem(null);}}/>}
+      {catFix && (
+        <div onClick={()=>!catBusy&&setCatFix(null)} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.45)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000, padding:20 }}>
+          <div onClick={e=>e.stopPropagation()} style={{ background:'white', borderRadius:16, width:'100%', maxWidth:900, maxHeight:'90vh', display:'flex', flexDirection:'column', boxShadow:'0 20px 60px rgba(0,0,0,0.15)' }}>
+            <div style={{ padding:'16px 22px', borderBottom:'1px solid #E5E7EB', display:'flex', alignItems:'center' }}>
+              <div><div style={{ fontSize:15, fontWeight:800, color:'#111827' }}>Move spares to the standard categories</div>
+                <div style={{ fontSize:12, color:'#64748B' }}>Suggested from the old category and the item name — change any suggestion before updating. Untick to leave a spare as it is.</div></div>
+              <button onClick={()=>setCatFix(null)} style={{ marginLeft:'auto', background:'none', border:'none', cursor:'pointer', color:'#64748b' }}><X size={18}/></button>
+            </div>
+            <div style={{ overflow:'auto', flex:1 }}>
+              <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12 }}>
+                <thead><tr style={{ background:'#F9FAFB', position:'sticky', top:0 }}>
+                  <th style={{ padding:'8px 10px', width:30 }}><input type="checkbox" checked={catFix.every(r=>r.on)} onChange={e=>setCatFix(cf=>cf!.map(r=>({ ...r, on:e.target.checked })))}/></th>
+                  {['Spare code','Item name','Current category','New category'].map(h=><th key={h} style={{ padding:'8px 10px', textAlign:'left', color:'#374151', fontWeight:600 }}>{h}</th>)}
+                </tr></thead>
+                <tbody>{catFix.map((r,k)=>(
+                  <tr key={r.id} style={{ borderTop:'1px solid #F3F4F6', opacity:r.on?1:0.5 }}>
+                    <td style={{ padding:'6px 10px' }}><input type="checkbox" checked={r.on} onChange={e=>setCatFix(cf=>cf!.map((x,j)=>j===k?{ ...x, on:e.target.checked }:x))}/></td>
+                    <td style={{ padding:'6px 10px', fontFamily:'monospace', color:'#3B82F6', whiteSpace:'nowrap' }}>{r.spareCode}</td>
+                    <td style={{ padding:'6px 10px', color:'#111827' }}>{r.itemName}</td>
+                    <td style={{ padding:'6px 10px', color:'#94A3B8' }}>{r.from || '—'}</td>
+                    <td style={{ padding:'4px 10px' }}><select value={r.to} onChange={e=>setCatFix(cf=>cf!.map((x,j)=>j===k?{ ...x, to:e.target.value, on:true }:x))} style={{ padding:'5px 8px', border:'1px solid #E2E8F0', borderRadius:6, fontSize:12, fontWeight:600, color: r.to==='OTHERS' ? '#B45309' : '#15803D' }}>{SPARE_CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></td>
+                  </tr>))}</tbody>
+              </table>
+            </div>
+            <div style={{ padding:'12px 22px', borderTop:'1px solid #E5E7EB', display:'flex', alignItems:'center', gap:8 }}>
+              <span style={{ fontSize:12, color:'#64748B' }}>{catFix.filter(r=>r.on).length} of {catFix.length} selected · {catFix.filter(r=>r.on && r.to==='OTHERS').length} go to OTHERS</span>
+              <button onClick={()=>setCatFix(null)} disabled={catBusy} style={{ marginLeft:'auto', padding:'8px 16px', border:'1px solid #E2E8F0', borderRadius:8, background:'white', fontSize:12, cursor:'pointer' }}>Cancel</button>
+              <button onClick={applyCatFix} disabled={catBusy || !catFix.some(r=>r.on)} style={{ padding:'8px 18px', border:'none', borderRadius:8, background:'linear-gradient(135deg,#3B82F6,#6366F1)', color:'white', fontSize:12, fontWeight:700, cursor:'pointer' }}>{catBusy ? 'Updating…' : `Update ${catFix.filter(r=>r.on).length} spares`}</button>
+            </div>
+          </div>
+        </div>
+      )}
       {issueItem && <IssueModal item={issueItem} user={user} onIssue={handleIssue} onClose={()=>setIssueItem(null)}/>}
 
       {/* Import Modal */}
@@ -771,6 +829,7 @@ function AddEditModal({ item, onSave, onClose }: any) {
     e.preventDefault();
     if (!form.spareCode?.trim()) return alert('Spare Code is required');
     if (!form.itemName?.trim())  return alert('Item Name is required');
+    if (!form.category)          return alert('Select the category');
     // keep the issued / received history when editing: opening = current + issued − received
     const iss = Number(form.issuedQty) || 0, rec = Number(form.receivedQty) || 0;
     onSave({ ...form, openingStock: (Number(form.currentStock) || 0) + iss - rec, receivedQty: rec, issuedQty: iss });
@@ -799,7 +858,11 @@ function AddEditModal({ item, onSave, onClose }: any) {
             </div>
             <div>
               <label style={labelStyle}>Category</label>
-              <input value={form.category||''} onChange={e=>set('category',e.target.value)} placeholder="e.g. Electrical, Mechanical..." style={fieldStyle}/>
+              <select value={form.category||''} onChange={e=>set('category',e.target.value)} style={fieldStyle}>
+                <option value="">Select category</option>
+                {form.category && !SPARE_CATEGORIES.includes(form.category) && <option value={form.category}>{form.category} (old value)</option>}
+                {SPARE_CATEGORIES.map(c=><option key={c}>{c}</option>)}
+              </select>
             </div>
             <div>
               <label style={labelStyle}>Area</label>

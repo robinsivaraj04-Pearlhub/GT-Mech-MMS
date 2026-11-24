@@ -26,3 +26,48 @@ export function printIssueSlip(s: any) {
     <script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`;
   const w = window.open('', '_blank'); if (!w) return; w.document.write(html); w.document.close();
 }
+
+// Spare categories (E&I store). Anything else goes to OTHERS.
+export const SPARE_OTHERS = 'OTHERS';
+export const SPARE_CATEGORIES = [
+  'CABLE', 'CONTACTOR', 'CONTROLLER', 'DRIVE & STARTER', 'FUSE', 'HEATER', 'INDICATOR & LAMP', 'ISOLATOR & OLR', 'IT', 'MOTOR',
+  'PANEL COMPONENT', 'PLC', 'PNEUMATICS & VALVE', 'POWER SUPPLY', 'PUSH BUTTON & SWITCH', 'PYROMETER', 'RELAY', 'SAFETY & SENSOR', 'THERMOCOUPLE', SPARE_OTHERS,
+];
+// Words that point to a category — checked against the old category first, then the item name.
+// Order matters: more specific first (e.g. THERMOCOUPLE before SENSOR, OLR before RELAY).
+const CAT_WORDS: [string, RegExp][] = [
+  ['THERMOCOUPLE',         /\b(thermo ?couple|t\/c|tc type|rtd|pt ?100)\b/i],
+  ['PYROMETER',            /\bpyro/i],
+  ['ISOLATOR & OLR',       /\b(isolator|olr|overload|o\/l relay|thermal overload|disconnector|load break|changeover switch)\b/i],
+  ['DRIVE & STARTER',      /\b(drive|vfd|inverter|starter|soft ?start|servo ?amp|frequency converter)\b/i],
+  ['PLC',                  /\b(plc|cpu|i\/o card|io card|input card|output card|analog card|digital card|profibus|profinet|hmi|simatic|s7-?\d|et ?200|modicon|allen ?bradley|compactlogix|controllogix)\b/i],
+  ['POWER SUPPLY',         /\b(power supply|smps|psu|ups|battery|charger|transformer 24|24 ?v ?dc supply)\b/i],
+  ['CONTACTOR',            /\bcontactor/i],
+  ['RELAY',                /\b(relay|timer|interposing|protection relay|ssr)\b/i],
+  ['FUSE',                 /\bfuse/i],
+  ['HEATER',               /\b(heater|heating element|element)\b/i],
+  ['IT',                   /\b(computer|laptop|desktop|pc|monitor|keyboard|mouse|printer|network|ethernet|router|lan|rj ?45|hard disk|ssd|server|wifi|access point)\b/i],
+  ['INDICATOR & LAMP',     /\b(indicator|lamp|pilot light|led light|bulb|tube light|flood ?light|beacon|signal tower)\b/i],
+  ['SAFETY & SENSOR',      /\b(sensor|proximity|prox\b|photo ?cell|photoelectric|limit switch|encoder|transmitter|light curtain|safety|gas detector|level|flow ?meter|pressure gauge|scanner)\b/i],
+  ['PUSH BUTTON & SWITCH', /\b(push ?button|pb\b|selector|switch|e-?stop|emergency stop|key switch|toggle)\b/i],
+  ['PNEUMATICS & VALVE',   /\b(pneumatic|pnuematic|valve|solenoid|cylinder|actuator|air filter|frl|regulator|fitting)\b/i],
+  ['CONTROLLER',           /\b(controller|temp(erature)? control|pid|indicator controller|regulator controller)\b/i],
+  ['MOTOR',                /\b(motor|fan|blower|gear ?box|pump)\b/i],
+  ['CABLE',                /\b(cable|wire|lug|gland|conduit|ferrule)\b/i],
+  ['PANEL COMPONENT',      /\b(panel|mcb|mccb|acb|breaker|terminal|din rail|busbar|enclosure|socket|plug|meter|ct\b|current transformer|surge|spd|duct|cooling fan)\b/i],
+];
+const norm = (s: string) => String(s || '').toUpperCase().replace(/\s*(&|AND)\s*/g, ' & ').replace(/[^A-Z0-9& ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** Category a spare belongs to: its current category if it is in the list, otherwise guessed from the old category / item name, else OTHERS. */
+export function classifySpare(category: string, itemName: string): string {
+  const c = norm(category);
+  const exact = SPARE_CATEGORIES.find(x => norm(x) === c);
+  if (exact) return exact;
+  if (c === 'PNUEMATICS & VALVE' || c === 'PNEUMATIC & VALVE' || c === 'PNEUMATICS') return 'PNEUMATICS & VALVE';
+  for (const text of [category, itemName]) {
+    if (!String(text || '').trim()) continue;
+    const hit = CAT_WORDS.find(([, re]) => re.test(String(text)));
+    if (hit) return hit[0];
+  }
+  return SPARE_OTHERS;
+}
