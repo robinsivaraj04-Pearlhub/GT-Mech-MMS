@@ -148,6 +148,10 @@ export default function Dashboard() {
       return DEPT_ORDER.find(d => d.replace(/\s+/g, '').toUpperCase() === key) || t;
     };
     open.forEach(j => { const k = canon(j.assignedTo); map.set(k, [...(map.get(k) || []), j]); });
+    // completed this month, per department (a department may have completions but no open jobs)
+    const y = NOW.getFullYear(), m = NOW.getMonth();
+    const doneMap = new Map<string, number>();
+    jobs.filter(j => j.status === 'Completed' && sameMonth(parseDay(j.completedDate), y, m)).forEach(j => { const k = canon(j.assignedTo); doneMap.set(k, (doneMap.get(k) || 0) + 1); if (!map.has(k)) map.set(k, []); });
     const rank = (k: string) => { const i = DEPT_ORDER.indexOf(k); return k === 'Not assigned' ? 999 : i < 0 ? 500 : i; };
     const rows = [...map.entries()].map(([dept, list]) => {
       const d = (j: any) => parseDay(j.dueDate);
@@ -157,12 +161,12 @@ export default function Dashboard() {
         dept, total: list.length,
         overdue: list.filter(j => { const x = d(j); return x && x < today0; }).length,
         week: list.filter(j => { const x = d(j); return x && x >= today0 && x <= weekEnd; }).length,
-        noDate: list.filter(j => !d(j)).length,
         high: list.filter(j => j.priority === 'High' || j.priority === 'Critical').length,
+        done: doneMap.get(dept) || 0,
         status: other > 0 ? [...status, { st: 'Other', n: other }] : status,
       };
     }).sort((a, b) => rank(a.dept) - rank(b.dept) || b.total - a.total || a.dept.localeCompare(b.dept));
-    return { rows, total: open.length, overdue: rows.reduce((s, r) => s + r.overdue, 0), max: Math.max(1, ...rows.map(r => r.total)) };
+    return { rows, total: open.length, overdue: rows.reduce((s, r) => s + r.overdue, 0), done: rows.reduce((s, r) => s + r.done, 0), max: Math.max(1, ...rows.map(r => r.total)) };
   }, [jobs]);
 
   // ── Purchase Status ──
@@ -526,13 +530,13 @@ export default function Dashboard() {
       {/* ══ PENDING JOBS BY DEPARTMENT ══ */}
       <div style={{ marginBottom: 14 }}>
         <Section icon={<Users size={15}/>} title="Pending Jobs by Department"
-          right={<span style={{ fontSize: 11, color: '#9CA3AF' }}>{D.total} open across {D.rows.length} department{D.rows.length === 1 ? '' : 's'} · <b style={{ color: D.overdue ? '#DC2626' : '#16A34A' }}>{D.overdue} overdue</b></span>}
+          right={<span style={{ fontSize: 11, color: '#9CA3AF' }}>{D.total} open across {D.rows.length} department{D.rows.length === 1 ? '' : 's'} · <b style={{ color: D.overdue ? '#DC2626' : '#16A34A' }}>{D.overdue} overdue</b> · <b style={{ color: '#16A34A' }}>{D.done} completed this month</b></span>}
           link={canGo('/job-tracker') ? 'Job Tracker' : undefined} onLink={() => go('/job-tracker')}>
           {D.rows.length === 0 ? <Empty text={loading ? 'Loading…' : 'No open jobs in the Job Tracker.'}/> : (
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 760 }}>
                 <thead><tr>
-                  {['Department', 'Open', 'Overdue', 'Due this week', 'No due date', 'High / Critical', 'Status'].map((h, i) => (
+                  {['Department', 'Open', 'Overdue', 'This Week', 'High / Critical', `Completed (${NOW.toLocaleDateString('en-GB', { month: 'short' })})`, 'Status'].map((h, i) => (
                     <th key={h} style={{ ...th, textAlign: i === 0 || i === 6 ? 'left' : 'center', width: i === 6 ? '34%' : undefined }}>{h}</th>
                   ))}
                 </tr></thead>
@@ -546,8 +550,8 @@ export default function Dashboard() {
                         <td style={{ ...td, textAlign: 'center' }}><span style={{ fontSize: 15, fontWeight: 900, color: '#1E293B' }}>{r.total}</span></td>
                         <td style={{ ...td, textAlign: 'center' }}>{num(r.overdue, '#DC2626')}</td>
                         <td style={{ ...td, textAlign: 'center' }}>{num(r.week, '#D97706')}</td>
-                        <td style={{ ...td, textAlign: 'center' }}>{num(r.noDate, '#64748B')}</td>
                         <td style={{ ...td, textAlign: 'center' }}>{num(r.high, '#EA580C')}</td>
+                        <td style={{ ...td, textAlign: 'center' }}>{num(r.done, '#16A34A')}</td>
                         <td style={td}>
                           <div title={r.status.filter(x => x.n).map(x => `${x.st}: ${x.n}`).join(' · ')} style={{ display: 'flex', height: 12, borderRadius: 6, overflow: 'hidden', background: '#F1F5F9', width: `${Math.max(8, (r.total / D.max) * 100)}%` }}>
                             {r.status.filter(x => x.n).map(x => <div key={x.st} style={{ width: `${(x.n / r.total) * 100}%`, background: JOB_STATUS_COLOR[x.st] || '#94A3B8' }}/>)}
@@ -562,8 +566,8 @@ export default function Dashboard() {
                     <td style={{ ...td, textAlign: 'center', fontWeight: 900 }}>{D.total}</td>
                     <td style={{ ...td, textAlign: 'center', fontWeight: 800, color: '#DC2626' }}>{D.overdue}</td>
                     <td style={{ ...td, textAlign: 'center', fontWeight: 800 }}>{D.rows.reduce((s, r) => s + r.week, 0)}</td>
-                    <td style={{ ...td, textAlign: 'center', fontWeight: 800 }}>{D.rows.reduce((s, r) => s + r.noDate, 0)}</td>
                     <td style={{ ...td, textAlign: 'center', fontWeight: 800 }}>{D.rows.reduce((s, r) => s + r.high, 0)}</td>
+                    <td style={{ ...td, textAlign: 'center', fontWeight: 800, color: '#16A34A' }}>{D.done}</td>
                     <td style={{ ...td, fontSize: 10, color: '#64748B' }}>
                       {STATUS_ORDER.map(st => <span key={st} style={{ marginRight: 10, whiteSpace: 'nowrap' }}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: JOB_STATUS_COLOR[st], marginRight: 4 }}/>{st}</span>)}
                     </td>
