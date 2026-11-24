@@ -29,6 +29,9 @@ const PurchaseFollowupSchema = new Schema({
   source: { type: String, enum: ['manual', 'rfq', 'po'], default: 'manual' },
   remarks: { type: String, default: '' },
   receivedDate: { type: String, default: '' },
+  // Where this cost is counted: '' = automatic (rental/hire in the description → Rental), 'Purchase', 'Rental', 'Outsource'.
+  // Rental / Outsource items are already in those cost reports, so they are left out of the purchase cost.
+  costHead: { type: String, default: '' },
   paymentHistory: { type: [PaymentTransactionSchema], default: [] },
   statusHistory: { type: [StatusChangeSchema], default: [] },
 }, { timestamps: true });
