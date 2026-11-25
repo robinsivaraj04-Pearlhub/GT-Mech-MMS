@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { mockEmployees, type FullEmployee } from '../data/employeeData';
+import { useAuth } from './AuthContext';
 
 interface EmployeeContextType {
   employees: FullEmployee[];
@@ -27,37 +28,36 @@ export function EmployeeProvider({ children }: { children: React.ReactNode }) {
   const [employees, setEmployees] = useState<FullEmployee[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // Load the real employee list once someone is logged in, and again whenever the login changes.
+  // (Loading on the login page used to fail with 401 and fall back to the built-in demo names.)
+  const { user } = useAuth();
+  const loginKey = user ? `${user.email}|${user.role}` : '';
   useEffect(() => {
+    if (!loginKey) { setEmployees([]); setLoading(false); return; }
     let cancelled = false;
+    setLoading(true);
     (async () => {
-      try {
-        // Wake up Render backend first (free tier cold start ~50s)
-        await fetch('/api/health');
-        if (cancelled) return;
-
-        let data: FullEmployee[] = await apiFetch(API);
-
-        if (data.length === 0) {
-          await apiFetch(`${API}/seed`, {
-            method: 'POST',
-            body: JSON.stringify(mockEmployees),
-          });
-          data = await apiFetch(API);
-        }
-
-        if (!cancelled) {
-          setEmployees(data);
-          setLoading(false);
-        }
-      } catch {
-        if (!cancelled) {
-          setEmployees(mockEmployees);
-          setLoading(false);
+      for (let attempt = 0; attempt < 3 && !cancelled; attempt++) {
+        try {
+          // Wake up Render backend first (free tier cold start ~50s)
+          await fetch('/api/health');
+          if (cancelled) return;
+          let data: FullEmployee[] = await apiFetch(API);
+          // Empty database: only a Manager / Deputy may load the starter list
+          if (data.length === 0 && (user?.role === 'manager' || user?.role === 'deputy_manager')) {
+            await apiFetch(`${API}/seed`, { method: 'POST', body: JSON.stringify(mockEmployees) });
+            data = await apiFetch(API);
+          }
+          if (!cancelled) { setEmployees(data); setLoading(false); }
+          return;
+        } catch {
+          await new Promise(r => setTimeout(r, 4000));   // server waking up — try again, never show demo names
         }
       }
+      if (!cancelled) setLoading(false);
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [loginKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const addEmployee = async (emp: FullEmployee) => {
     try {

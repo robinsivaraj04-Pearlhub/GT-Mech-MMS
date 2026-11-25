@@ -57,7 +57,8 @@ toolRouter.get('/audits', async (req, res) => {
   res.json((await ToolAudit.find({ month }).lean()).map(out));
 });
 // Record (or change) one tool's check for a month; status '' clears it
-toolRouter.post('/audits', managerOnly, async (req, res) => {
+// Monthly audit marks: Manager, Deputy and Engineers (guests are blocked by readOnlyForGuests)
+toolRouter.post('/audits', async (req, res) => {
   const month = String(req.body?.month || ''), toolId = String(req.body?.toolId || ''), status = String(req.body?.status || '');
   if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ message: 'Select the audit month' });
   if (month > new Date().toISOString().slice(0, 7)) return res.status(400).json({ message: 'Cannot audit a future month' });
