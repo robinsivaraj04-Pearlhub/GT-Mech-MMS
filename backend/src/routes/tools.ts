@@ -296,6 +296,26 @@ loanRouter.post('/:id/extend', async (req, res) => {
   res.json(out(doc));
 });
 
+// Used up — one-time use item that will not come back (remarks required). The quantity leaves the Tools Master stock.
+loanRouter.post('/:id/consume', async (req, res) => {
+  const loan: any = await ToolLoan.findById(req.params.id).lean();
+  if (!loan) return res.status(404).json({ message: 'Record not found' });
+  if (loan.status !== 'Issued') return res.status(400).json({ message: `Only an issued tool can be marked as used (this one is ${loan.status.toLowerCase()})` });
+  const remarks = String(req.body?.remarks || '').trim();
+  if (!remarks) return res.status(400).json({ message: 'Enter where / how it was used' });
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.date || '')) ? String(req.body.date) : today();
+  const by = await who(req);
+  const doc = await ToolLoan.findByIdAndUpdate(req.params.id, {
+    $set: { status: 'Consumed', consumedDate: date, consumedRemarks: remarks, consumedBy: by, quantityReturned: 0 },
+    $push: { history: { action: 'Used up (consumed)', by, at: new Date(), comment: remarks } },
+  }, { new: true });
+  if (loan.toolId) {
+    const tool: any = await Tool.findById(loan.toolId).lean();
+    if (tool) await Tool.findByIdAndUpdate(loan.toolId, { $set: { quantity: Math.max(0, (Number(tool.quantity) || 0) - (Number(loan.quantity) || 0)) } });
+  }
+  res.json(out(doc));
+});
+
 // Return + inspection
 loanRouter.post('/:id/return', async (req, res) => {
   const loan: any = await ToolLoan.findById(req.params.id).lean();
