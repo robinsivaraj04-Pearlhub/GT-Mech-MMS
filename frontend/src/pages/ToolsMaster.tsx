@@ -69,7 +69,8 @@ export default function ToolsMaster() {
   const navigate = useNavigate();
   const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
   const canWrite = !!user && user.role !== 'guest';      // may request a tool issue (Tools Log)
-  const canEdit = isManager;                              // Tools Master add / edit / upload / audit: Manager & Deputy only
+  const canEdit = isManager;                              // Tools Master add / edit / upload: Manager & Deputy only
+  const canAudit = canWrite;                              // monthly audit marks: Manager, Deputy, Engineer
 
   const [tools, setTools] = useState<Tool[]>([]);
   const [loading, setLoading] = useState(true);
@@ -371,7 +372,7 @@ export default function ToolsMaster() {
           <div style={{ fontSize: 13, fontWeight: 800, color: '#1E293B' }}>Audit — {fmtMonth(month)}</div>
           <div style={{ flex: 1, minWidth: 160, height: 8, background: '#F1F5F9', borderRadius: 4, overflow: 'hidden' }}><div style={{ width: `${auditPct}%`, height: '100%', background: auditPct === 100 ? '#16A34A' : '#3B82F6' }}/></div>
           <div style={{ fontSize: 12, color: '#475569' }}><b>{stats.checked}</b> of {tools.length} checked{stats.issues ? <> · <b style={{ color: '#DC2626' }}>{stats.issues} damaged / missing</b></> : ''}</div>
-          {canEdit && <button onClick={verifyAllInStore} style={pill('#F0FDF4', '#86EFAC', '#15803D')}><ClipboardCheck size={12}/> Mark unchecked as verified</button>}
+          {canAudit && <button onClick={verifyAllInStore} style={pill('#F0FDF4', '#86EFAC', '#15803D')}><ClipboardCheck size={12}/> Mark unchecked as verified</button>}
           <button onClick={printAudit} style={pill('#fff', '#E2E8F0', '#475569')}><Printer size={12}/> Print audit sheet</button>
         </div>
       )}
@@ -412,8 +413,8 @@ export default function ToolsMaster() {
                         <div>
                           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                             {Object.entries(AUDIT_STATUS).map(([k, s]) => (
-                              <button key={k} disabled={!canEdit} onClick={() => setAudit(t, a?.status === k ? '' : k)} title={a?.status === k ? 'Click again to clear' : ''}
-                                style={{ padding: '3px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: canEdit ? 'pointer' : 'default', border: `1px solid ${a?.status === k ? s.c : '#E2E8F0'}`, background: a?.status === k ? s.bg : '#fff', color: a?.status === k ? s.c : '#94A3B8' }}>
+                              <button key={k} disabled={!canAudit} onClick={() => setAudit(t, a?.status === k ? '' : k)} title={a?.status === k ? 'Click again to clear' : ''}
+                                style={{ padding: '3px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: canAudit ? 'pointer' : 'default', border: `1px solid ${a?.status === k ? s.c : '#E2E8F0'}`, background: a?.status === k ? s.bg : '#fff', color: a?.status === k ? s.c : '#94A3B8' }}>
                                 {k === 'With user' && t.issuedQty ? `With ${(t.holders[0] || 'user').split(' ').slice(0, 2).join(' ')}` : s.label}
                               </button>
                             ))}
