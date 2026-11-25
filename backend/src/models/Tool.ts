@@ -10,6 +10,7 @@ const ToolSchema = new Schema({
   serialNo:       { type: String, default: '' },
   purchaseDate:   { type: String, default: '' },              // YYYY-MM-DD
   cost:           { type: Number, default: 0 },               // AED per unit (optional)
+  lifeYears:      { type: Number, default: 0 },               // expected life from purchase date (0 = not set); value reaches 0 at end of life
   quantity:       { type: Number, default: 1, min: 0 },
   unit:           { type: String, default: 'Nos' },
   homeLocation:   { type: String, default: '' },              // where it is kept (store / cabinet / rack)
