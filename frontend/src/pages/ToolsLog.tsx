@@ -351,8 +351,8 @@ export default function ToolsLog() {
         : (
           <table className="data-table" style={{ fontSize: 12, minWidth: 1200, width: '100%', tableLayout: 'fixed' }}>
             <colgroup>
-              <col style={{ width: 28 }}/><col style={{ width: 110 }}/><col style={{ width: 170 }}/><col style={{ width: 160 }}/><col style={{ width: 140 }}/>
-              <col style={{ width: 105 }}/><col style={{ width: 95 }}/><col/><col style={{ width: 245 }}/>
+              <col style={{ width: '2%' }}/><col style={{ width: '9%' }}/><col style={{ width: '14%' }}/><col style={{ width: '12%' }}/><col style={{ width: '14%' }}/>
+              <col style={{ width: '8%' }}/><col style={{ width: '8%' }}/><col style={{ width: '14%' }}/><col style={{ width: '19%' }}/>
             </colgroup>
             <thead><tr>
               <th></th><th>Ref / Issued</th><th>Tool</th><th>Given to</th><th>Given by · Purpose</th><th>Due back</th><th>Status</th><th>Return &amp; inspection</th><th>Actions</th>
