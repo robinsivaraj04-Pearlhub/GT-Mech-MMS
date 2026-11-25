@@ -10,4 +10,6 @@ export interface Tool {
   condition: 'Good' | 'Under repair' | 'Out of service'; calibrationDue: string; remarks: string;
   issuedQty: number; available: number; holders: string[];
   lastAudit: { month: string; status: string; checkedBy: string; checkedAt: string } | null;
+  lastMove?: { loanNo: string; status: 'Issued' | 'Returned' | 'Lost' | 'Consumed'; date: string; issuedToName: string; issueDate: string; receivedByName: string;
+    inspectedByName: string; conditionIn: string; storageLocation: string; remarks: string; totalIssues: number } | null;
 }

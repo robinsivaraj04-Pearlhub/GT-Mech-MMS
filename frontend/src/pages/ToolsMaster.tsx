@@ -135,6 +135,21 @@ export default function ToolsMaster() {
       && (!auditMode || !auditFilter || (auditFilter === 'unchecked' ? !auditOf.has(x.id) : ['Damaged', 'Missing'].includes(auditOf.get(x.id)?.status || ''))));
   }, [tools, q, cat, place, cond, auditMode, auditFilter, auditOf]);
 
+  // Latest issue / return / use from the Tools Log — for follow-up
+  const lastMoveCell = (t: Tool) => {
+    const m = t.lastMove;
+    if (!m) return <span style={{ fontSize: 11, color: '#CBD5E1' }}>Never issued</span>;
+    const link = <span onClick={() => navigate(`/tools-log?q=${encodeURIComponent(t.toolCode)}`)} style={{ fontSize: 10, color: '#2563EB', cursor: 'pointer', fontWeight: 600 }}>{m.loanNo} · {m.totalIssues} issue{m.totalIssues === 1 ? '' : 's'} ›</span>;
+    const line = (c: string, txt: React.ReactNode) => <div style={{ fontSize: 11, fontWeight: 700, color: c }}>{txt}</div>;
+    const sub = (txt: React.ReactNode) => <div style={{ fontSize: 10, color: '#64748B', lineHeight: 1.35 }}>{txt}</div>;
+    if (m.status === 'Issued') return <>{line('#1D4ED8', `Issued ${fmtD(m.issueDate)}`)}{sub(<>to {m.issuedToName}</>)}{link}</>;
+    if (m.status === 'Consumed') return <>{line('#6D28D9', `Used up ${fmtD(m.date)}`)}{sub(<>by {m.issuedToName}{m.remarks ? ` — ${m.remarks}` : ''}</>)}{link}</>;
+    if (m.status === 'Lost') return <>{line('#B91C1C', `Lost ${fmtD(m.date)}`)}{sub(<>with {m.issuedToName}{m.remarks ? ` — ${m.remarks}` : ''}</>)}{link}</>;
+    return <>{line(m.conditionIn === 'Good' ? '#15803D' : '#B45309', `Returned ${fmtD(m.date)} · ${m.conditionIn || '—'}`)}
+      {sub(<>from {m.issuedToName} · inspected by {m.inspectedByName || '—'}{m.storageLocation ? <> · kept at <b>{m.storageLocation}</b></> : null}</>)}
+      {m.remarks && sub(<i>“{m.remarks}”</i>)}{link}</>;
+  };
+
   // ── add / edit ──
   const save = async () => {
     if (!form) return;
@@ -215,7 +230,9 @@ export default function ToolsMaster() {
     XLSX.utils.book_append_sheet(wb, listSheet(tools.map((t, i) => toolRow(t, i))), 'Tools list');
     const st = XLSX.utils.json_to_sheet(tools.map((t, i) => ({
       'Sl. No': i + 1, 'Tool code': t.toolCode, 'Description': t.name, 'Total value (AED)': (Number(t.cost) || 0) * (Number(t.quantity) || 0) || '',
-      'Out now': t.issuedQty, 'With': (t.holders || []).join(', '), 'Last audit': t.lastAudit ? `${t.lastAudit.status} (${t.lastAudit.month})` : 'Never',
+      'Out now': t.issuedQty, 'With': (t.holders || []).join(', '),
+      'Last movement': t.lastMove ? `${t.lastMove.status === 'Consumed' ? 'Used up' : t.lastMove.status} ${t.lastMove.date} (${t.lastMove.loanNo})` : 'Never issued',
+      'Last taker': t.lastMove?.issuedToName || '', 'Inspected by': t.lastMove?.inspectedByName || '', 'Return condition': t.lastMove?.conditionIn || '', 'Last audit': t.lastAudit ? `${t.lastAudit.status} (${t.lastAudit.month})` : 'Never',
       [`Audit ${month}`]: auditOf.get(t.id)?.status || 'Not checked', 'Audit remarks': auditOf.get(t.id)?.remarks || '', 'Checked by': nameOnly(auditOf.get(t.id)?.checkedBy || ''),
     })));
     st['!cols'] = [{ wch: 6 }, { wch: 10 }, { wch: 34 }, { wch: 16 }, { wch: 8 }, { wch: 24 }, { wch: 22 }, { wch: 14 }, { wch: 30 }, { wch: 18 }];
@@ -384,7 +401,7 @@ export default function ToolsMaster() {
           <table className="data-table" style={{ fontSize: 12, minWidth: auditMode ? 1150 : 1350, width: '100%' }}>
             <thead><tr>
               <th style={{ width: 40 }}>Sl. No</th><th>Code</th><th>Description</th><th>Make / Model no.</th><th>Serial no.</th><th style={{ textAlign: 'center' }}>Qty</th>
-              {!auditMode && <><th>Purchase date</th><th>Calibration</th><th style={{ textAlign: 'right' }}>Cost</th></>}<th>Kept at</th><th>Status</th>
+              {!auditMode && <><th>Purchase date</th><th>Calibration</th><th style={{ textAlign: 'right' }}>Cost</th></>}<th>Kept at</th><th>Status · last movement</th>
               <th>{auditMode ? `Audit ${fmtMonth(month)}` : 'Last audit'}</th>{!auditMode && <th>Actions</th>}
             </tr></thead>
             <tbody>
@@ -407,6 +424,7 @@ export default function ToolsMaster() {
                     <td style={{ whiteSpace: 'nowrap' }}>
                       <div style={{ fontWeight: 700, color: COND_COLOR[t.condition] }}>{t.condition}</div>
                       <div style={{ fontSize: 11, color: t.issuedQty ? '#1D4ED8' : '#94A3B8' }}>{t.issuedQty ? `With ${(t.holders || []).join(', ')}` : 'In store'}</div>
+                      {!auditMode && <div style={{ marginTop: 4, paddingTop: 4, borderTop: '1px dashed #E2E8F0', whiteSpace: 'normal', maxWidth: 230 }}>{lastMoveCell(t)}</div>}
                     </td>
                     <td style={{ minWidth: auditMode ? 330 : 120 }}>
                       {auditMode ? (
