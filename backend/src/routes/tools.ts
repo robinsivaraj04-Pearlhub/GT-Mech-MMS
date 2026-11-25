@@ -1,7 +1,7 @@
 import { Router, Request } from 'express';
 import Tool from '../models/Tool';
 import ToolLoan from '../models/ToolLoan';
-import ToolAudit from '../models/ToolAudit';
+import ToolAudit, { ToolAuditSession } from '../models/ToolAudit';
 import User from '../models/User';
 
 // ── /api/tools — tool register, /api/tool-loans — issue / return log ──
@@ -44,7 +44,7 @@ toolRouter.get('/', async (_req, res) => {
     const issued = loans.reduce((s, l) => s + (Number(l.quantity) || 0), 0);
     const la = lastAudit.get(String(t._id));
     return { ...out(t), issuedQty: issued, available: Math.max(0, (Number(t.quantity) || 0) - issued), holders: loans.map(l => l.issuedToName),
-      lastAudit: la ? { month: la.month, status: la.status, checkedBy: la.checkedBy, checkedAt: la.checkedAt } : null,
+      lastAudit: la ? { month: la.month, status: la.status, checkedBy: la.checkedBy, checkedAt: la.checkedAt, auditDate: la.auditDate || '', auditor: la.auditor || '' } : null,
       lastMove: (() => { const l = lastMove.get(String(t._id)); return l ? { loanNo: l.loanNo, status: l.status, date: moveDate(l), issuedToName: l.issuedToName, issueDate: l.issueDate,
         receivedByName: l.receivedByName, inspectedByName: l.inspectedByName, conditionIn: l.conditionIn, storageLocation: l.storageLocation, remarks: l.status === 'Consumed' ? l.consumedRemarks : l.inspectionRemarks,
         totalIssues: moves.filter(m => m.toolId === String(t._id)).length } : null; })() };
@@ -72,6 +72,7 @@ toolRouter.post('/audits', async (req, res) => {
   if (month > new Date().toISOString().slice(0, 7)) return res.status(400).json({ message: 'Cannot audit a future month' });
   const tool: any = await Tool.findById(toolId).lean();
   if (!tool) return res.status(404).json({ message: 'Tool not found' });
+  if (await ToolAuditSession.findOne({ month }).lean()) return res.status(400).json({ message: 'The audit for this month is saved — reopen it to make changes' });
   const existing: any = await ToolAudit.findOne({ month, toolId }).lean();
   if (!status) {
     if (existing) await ToolAudit.findByIdAndDelete(existing._id);
@@ -80,10 +81,44 @@ toolRouter.post('/audits', async (req, res) => {
   if (!['Verified', 'With user', 'Damaged', 'Missing'].includes(status)) return res.status(400).json({ message: 'Invalid audit status' });
   const remarks = String(req.body?.remarks || '').trim();
   if (['Damaged', 'Missing'].includes(status) && !remarks) return res.status(400).json({ message: 'Add a remark for a damaged or missing tool' });
-  const set: any = { month, toolId, toolCode: tool.toolCode, status, remarks, checkedBy: await who(req), checkedAt: new Date() };
+  const auditDate = String(req.body?.auditDate || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(auditDate) || auditDate.slice(0, 7) !== month) return res.status(400).json({ message: 'Select the audit date (within the audit month)' });
+  const auditor = String(req.body?.auditor || '').trim();
+  if (!auditor) return res.status(400).json({ message: 'Select who is doing the audit' });
+  const set: any = { month, toolId, toolCode: tool.toolCode, status, remarks, auditDate, auditor, auditorEmpId: String(req.body?.auditorEmpId || ''), checkedBy: await who(req), checkedAt: new Date() };
   const doc = existing ? await ToolAudit.findByIdAndUpdate(existing._id, { $set: set }, { new: true }) : await ToolAudit.create(set);
   if (status === 'Damaged' && tool.condition === 'Good') await Tool.findByIdAndUpdate(toolId, { $set: { condition: 'Under repair' } });
   res.json(out(doc));
+});
+
+// ── Saved (completed) monthly audits ──
+toolRouter.get('/audit-sessions', async (_req, res) => {
+  res.json((await ToolAuditSession.find().sort({ month: -1 }).lean()).map(out));
+});
+// Save = complete the month's audit. Every tool must be checked first.
+toolRouter.post('/audit-sessions', async (req, res) => {
+  const month = String(req.body?.month || '');
+  if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ message: 'Select the audit month' });
+  if (await ToolAuditSession.findOne({ month }).lean()) return res.status(400).json({ message: 'The audit for this month is already saved' });
+  const auditDate = String(req.body?.auditDate || ''), auditor = String(req.body?.auditor || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(auditDate) || auditDate.slice(0, 7) !== month) return res.status(400).json({ message: 'Select the audit date (within the audit month)' });
+  if (!auditor) return res.status(400).json({ message: 'Select who did the audit' });
+  const tools: any[] = await Tool.find().lean();
+  const marks: any[] = await ToolAudit.find({ month }).lean();
+  const done = new Set(marks.map(m => m.toolId));
+  const left = tools.filter(t => !done.has(String(t._id)));
+  if (left.length) return res.status(400).json({ message: `${left.length} tool${left.length > 1 ? 's are' : ' is'} not checked yet: ${left.slice(0, 5).map(t => t.toolCode).join(', ')}${left.length > 5 ? '…' : ''}` });
+  const n = (st: string) => marks.filter(m => m.status === st).length;
+  const doc = await ToolAuditSession.create({ month, auditDate, auditor, auditorEmpId: String(req.body?.auditorEmpId || ''), remarks: String(req.body?.remarks || '').trim(),
+    total: tools.length, verified: n('Verified'), withUser: n('With user'), damaged: n('Damaged'), missing: n('Missing'), savedBy: await who(req), savedAt: new Date() });
+  res.status(201).json(out(doc));
+});
+// Reopen a saved audit to correct it (Manager / Deputy)
+toolRouter.delete('/audit-sessions/:month', managerOnly, async (req, res) => {
+  const ex: any = await ToolAuditSession.findOne({ month: String(req.params.month) }).lean();
+  if (!ex) return res.status(404).json({ message: 'No saved audit for this month' });
+  await ToolAuditSession.findByIdAndDelete(ex._id);
+  res.json({ message: 'Reopened' });
 });
 
 // Same tool? Description must match; make, model, unit, cost, purchase date and remarks must match when the row has them.
