@@ -4,12 +4,14 @@ import { Boxes, Plus, Search, Edit2, Trash2, X, Download, Upload, Printer, Clipb
 import * as XLSX from 'xlsx';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import { useEmployees } from '../context/EmployeeContext';
 import { TOOL_CATEGORIES, TOOL_STORE_PLACES, TOOL_CONDITIONS, TOOL_UNITS, type Tool } from '../config/tools';
 
 // Tools Master: every tool the department owns (serial no., model, purchase date, calibration, cost),
 // with a monthly audit. The Tools Log issues tools from this list.
 
-interface Audit { id: string; month: string; toolId: string; status: string; remarks: string; checkedBy: string; checkedAt: string; }
+interface Audit { id: string; month: string; toolId: string; status: string; remarks: string; checkedBy: string; checkedAt: string; auditDate?: string; auditor?: string; }
+interface AuditSession { id: string; month: string; auditDate: string; auditor: string; remarks: string; total: number; verified: number; withUser: number; damaged: number; missing: number; savedBy: string; savedAt: string; }
 
 const AUDIT_STATUS: Record<string, { c: string; bg: string; label: string }> = {
   Verified:    { c: '#15803D', bg: '#DCFCE7', label: '✓ Verified' },
@@ -110,6 +112,31 @@ export default function ToolsMaster() {
     setLoading(true); setError('');
     try { setTools(await apiFetch('/api/tools')); loadDupes(); } catch (e: any) { setError(e?.message || 'Could not load the tools master'); } finally { setLoading(false); }
   };
+  // Saved (completed) audits + who / when for the current one
+  const { employees } = useEmployees();
+  const activeEmps = useMemo(() => employees.filter(e => e.status !== 'resigned' && e.status !== 'not_joined').sort((a, b) => a.name.localeCompare(b.name)), [employees]);
+  const nk = (x: string) => (x || '').toLowerCase().replace(/^\s*(mr|mrs|ms|miss|dr)\b\.?/, '').replace(/[^a-z]/g, '');
+  const [sessions, setSessions] = useState<AuditSession[]>([]);
+  const loadSessions = async () => { try { setSessions(await apiFetch('/api/tools/audit-sessions')); } catch { setSessions([]); } };
+  useEffect(() => { loadSessions(); }, []);
+  const session = sessions.find(x => x.month === month);
+  const curSession = sessions.find(x => x.month === thisMonth());
+  const [auditDate, setAuditDate] = useState(todayIso());
+  const [auditor, setAuditor] = useState<{ name: string; empId: string }>({ name: '', empId: '' });
+  useEffect(() => { if (!auditor.name) { const me = activeEmps.find(e => nk(e.name) === nk(user?.name || '')); if (me) setAuditor({ name: me.name, empId: me.empId }); } }, [activeEmps]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setAuditDate(month === thisMonth() ? todayIso() : `${month}-${String(new Date(Number(month.slice(0, 4)), Number(month.slice(5)), 0).getDate()).padStart(2, '0')}`); }, [month]);
+  const saveSession = async () => {
+    const left = tools.filter(t => !auditOf.has(t.id)).length;
+    if (left) return alert(`${left} tool(s) are not checked yet. Check every tool before saving the audit.`);
+    if (!auditor.name) return alert('Select who did the audit.');
+    if (!window.confirm(`Save the ${fmtMonth(month)} audit (${tools.length} tools, audited by ${auditor.name} on ${fmtD(auditDate)})? After saving, changes need a Manager / Deputy to reopen it.`)) return;
+    try { const r = await apiFetch('/api/tools/audit-sessions', { method: 'POST', body: JSON.stringify({ month, auditDate, auditor: auditor.name, auditorEmpId: auditor.empId }) }); setSessions(x => [r, ...x]); load(); }
+    catch (e: any) { alert(e?.message || 'Could not save the audit'); }
+  };
+  const reopenSession = async () => {
+    if (!window.confirm(`Reopen the ${fmtMonth(month)} audit for changes?`)) return;
+    try { await apiFetch(`/api/tools/audit-sessions/${month}`, { method: 'DELETE' }); setSessions(x => x.filter(y => y.month !== month)); load(); } catch (e: any) { alert(e?.message); }
+  };
   const loadAudits = async (m = month) => { try { setAudits(await apiFetch(`/api/tools/audits?month=${m}`)); } catch { setAudits([]); } };
   useEffect(() => { load(); }, []);
   useEffect(() => { loadAudits(month); }, [month]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -173,7 +200,8 @@ export default function ToolsMaster() {
   const setAudit = async (t: Tool, status: string, remarks = '') => {
     if ((status === 'Damaged' || status === 'Missing') && !remarks) { setNote({ tool: t, status, remarks: auditOf.get(t.id)?.remarks || '' }); return; }
     try {
-      const r = await apiFetch('/api/tools/audits', { method: 'POST', body: JSON.stringify({ month, toolId: t.id, status, remarks }) });
+      if (status && !auditor.name) { alert('Select who is doing the audit (top of the audit panel).'); return; }
+      const r = await apiFetch('/api/tools/audits', { method: 'POST', body: JSON.stringify({ month, toolId: t.id, status, remarks, auditDate, auditor: auditor.name, auditorEmpId: auditor.empId }) });
       setAudits(as => [...as.filter(a => a.toolId !== t.id), ...(status ? [r] : [])]);
       if (status === 'Damaged') load();
     } catch (e: any) { alert(e?.message || 'Could not save the audit'); }
@@ -298,7 +326,7 @@ export default function ToolsMaster() {
     const done = shown.filter(t => auditOf.has(t.id)).length;
     const html = `<html><head><title>Tool audit ${month}</title><style>body{font-family:Arial,sans-serif;font-size:10pt;margin:18px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 6px;text-align:left}th{background:#f1f5f9}h2{margin:6px 0 2px}.sig{display:flex;gap:30px;margin-top:40px}.sig div{flex:1;border-top:1px solid #333;padding-top:4px;text-align:center}@page{size:A4 landscape;margin:12mm}</style></head><body>
       <img src="${window.location.origin}/logo.svg" style="height:36px" onerror="this.style.display='none'"/>
-      <h2>E&amp;I Tools — Monthly Audit, ${fmtMonth(month)}</h2><div style="color:#555;margin-bottom:10px">${shown.length} tools · ${done} checked · printed ${fmtD(todayIso())}</div>
+      <h2>E&amp;I Tools — Monthly Audit, ${fmtMonth(month)}</h2><div style="color:#555;margin-bottom:10px">${shown.length} tools · ${done} checked · audit date ${fmtD(session?.auditDate || auditDate)} · audited by ${esc(session?.auditor || auditor.name || '')}${session ? ' · SAVED' : ''} · printed ${fmtD(todayIso())}</div>
       <table><thead><tr><th>Sl.</th><th>Code</th><th>Description</th><th>Make / Model</th><th>Serial no.</th><th>Qty</th><th>Kept at</th><th>With</th><th style="width:80px">Audit</th><th style="width:150px">Remarks</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="sig"><div>Audited by</div><div>Verified by</div><div>Manager</div></div><script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`;
     const w = window.open('', '_blank'); if (!w) return; w.document.write(html); w.document.close();
@@ -342,7 +370,7 @@ export default function ToolsMaster() {
           [stats.out, 'Issued now', 'see Tools Log', '#2563EB', () => navigate('/tools-log')],
           [stats.cal, 'Calibration due', 'overdue / within 30 days', '#D97706', () => setQ('')],
           [stats.repair, 'Under repair / out of service', 'not available', '#B45309', () => setCond('Under repair')],
-          [`${stats.checked}/${tools.length}`, `Audit ${fmtMonth(month).split(' ')[0]}`, stats.issues ? `${stats.issues} damaged / missing` : `${auditPct}% checked`, stats.issues ? '#DC2626' : '#16A34A', () => setAuditMode(true)],
+          [session ? 'Saved' : `${stats.checked}/${tools.length}`, `Audit ${fmtMonth(month).split(' ')[0]}`, session ? `${fmtD(session.auditDate)} · ${session.auditor}` : stats.issues ? `${stats.issues} damaged / missing · pending` : `${auditPct}% checked · pending`, session ? '#16A34A' : '#DC2626', () => setAuditMode(true)],
         ] as [any, string, string, string, null | (() => void)][]).map(([v, t, sub, c, fn], i) => (
           <div key={i} className="glass-card" onClick={fn || undefined} style={{ padding: '12px 16px', borderTop: `3px solid ${c}`, cursor: fn ? 'pointer' : 'default' }}>
             <div style={{ fontSize: typeof v === 'string' && v.length > 8 ? 20 : 26, fontWeight: 900, color: c, lineHeight: 1.2 }}>{v}</div>
@@ -356,6 +384,13 @@ export default function ToolsMaster() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px', borderRadius: 10, background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E', fontSize: 13 }}>
           <Copy size={15}/> <span><b>{dupCount}</b> duplicate tool{dupCount > 1 ? 's' : ''} found — the same rows were uploaded more than once.</span>
           <button onClick={() => setDupOpen(new Set(dupes.flatMap(g => g.remove.map(t => t.id))))} style={{ ...pill('#fff', '#FCD34D', '#92400E'), marginLeft: 'auto' }}>Review &amp; remove</button>
+        </div>
+      )}
+
+      {!loading && tools.length > 0 && !curSession && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px', borderRadius: 10, background: '#FEF2F2', border: '1px solid #FECACA', color: '#B91C1C', fontSize: 13 }}>
+          <ClipboardCheck size={15}/> <span><b>Audit pending</b> — the monthly tool audit for {fmtMonth(thisMonth())} is not saved yet ({month === thisMonth() ? stats.checked : tools.filter(t => t.lastAudit?.month === thisMonth()).length} of {tools.length} tools checked).</span>
+          {canAudit && <button onClick={() => { setMonth(thisMonth()); setAuditMode(true); }} style={{ ...pill('#fff', '#FCA5A5', '#B91C1C'), marginLeft: 'auto' }}>Start / continue audit</button>}
         </div>
       )}
 
@@ -387,9 +422,24 @@ export default function ToolsMaster() {
       {auditMode && (
         <div className="glass-card" style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
           <div style={{ fontSize: 13, fontWeight: 800, color: '#1E293B' }}>Audit — {fmtMonth(month)}</div>
+          {session ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 10px', borderRadius: 8, background: '#F0FDF4', border: '1px solid #86EFAC', fontSize: 12, color: '#15803D' }}>
+              <ClipboardCheck size={14}/> <b>Saved</b> · audited on {fmtD(session.auditDate)} by <b>{session.auditor}</b> · {session.verified + session.withUser} OK{session.damaged + session.missing ? `, ${session.damaged} damaged, ${session.missing} missing` : ''}
+              {isManager && <button onClick={reopenSession} style={{ ...pill('#fff', '#CBD5E1', '#475569'), marginLeft: 4 }}>Reopen</button>}
+            </div>
+          ) : canAudit && <>
+            <label style={{ fontSize: 11, color: '#475569', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>Audit date
+              <input type="date" value={auditDate} min={`${month}-01`} max={month === thisMonth() ? todayIso() : undefined} onChange={e => setAuditDate(e.target.value)} style={{ ...sel, width: 140, height: 30 }}/></label>
+            <label style={{ fontSize: 11, color: '#475569', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>Audited by
+              <select value={auditor.empId || ''} onChange={e => { const em = activeEmps.find(x => x.empId === e.target.value); setAuditor({ name: em?.name || '', empId: em?.empId || '' }); }} style={{ ...sel, height: 30, maxWidth: 230 }}>
+                <option value="">Select employee</option>{activeEmps.map(em => <option key={em.id} value={em.empId}>{em.name} ({em.empId})</option>)}
+              </select></label>
+          </>}
           <div style={{ flex: 1, minWidth: 160, height: 8, background: '#F1F5F9', borderRadius: 4, overflow: 'hidden' }}><div style={{ width: `${auditPct}%`, height: '100%', background: auditPct === 100 ? '#16A34A' : '#3B82F6' }}/></div>
           <div style={{ fontSize: 12, color: '#475569' }}><b>{stats.checked}</b> of {tools.length} checked{stats.issues ? <> · <b style={{ color: '#DC2626' }}>{stats.issues} damaged / missing</b></> : ''}</div>
-          {canAudit && <button onClick={verifyAllInStore} style={pill('#F0FDF4', '#86EFAC', '#15803D')}><ClipboardCheck size={12}/> Mark unchecked as verified</button>}
+          {canAudit && !session && <button onClick={verifyAllInStore} style={pill('#F0FDF4', '#86EFAC', '#15803D')}><ClipboardCheck size={12}/> Mark unchecked as verified</button>}
+          {canAudit && !session && <button onClick={saveSession} disabled={stats.checked < tools.length} title={stats.checked < tools.length ? 'Check every tool first' : 'Save and close this month’s audit'}
+            style={{ padding: '6px 14px', borderRadius: 7, border: 'none', fontWeight: 800, fontSize: 12, cursor: stats.checked < tools.length ? 'not-allowed' : 'pointer', color: '#fff', background: stats.checked < tools.length ? '#94A3B8' : '#16A34A' }}>Save audit</button>}
           <button onClick={printAudit} style={pill('#fff', '#E2E8F0', '#475569')}><Printer size={12}/> Print audit sheet</button>
         </div>
       )}
@@ -431,18 +481,22 @@ export default function ToolsMaster() {
                         <div>
                           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                             {Object.entries(AUDIT_STATUS).map(([k, s]) => (
-                              <button key={k} disabled={!canAudit} onClick={() => setAudit(t, a?.status === k ? '' : k)} title={a?.status === k ? 'Click again to clear' : ''}
-                                style={{ padding: '3px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: canAudit ? 'pointer' : 'default', border: `1px solid ${a?.status === k ? s.c : '#E2E8F0'}`, background: a?.status === k ? s.bg : '#fff', color: a?.status === k ? s.c : '#94A3B8' }}>
+                              <button key={k} disabled={!canAudit || !!session} onClick={() => setAudit(t, a?.status === k ? '' : k)} title={a?.status === k ? 'Click again to clear' : ''}
+                                style={{ padding: '3px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: canAudit && !session ? 'pointer' : 'default', border: `1px solid ${a?.status === k ? s.c : '#E2E8F0'}`, background: a?.status === k ? s.bg : '#fff', color: a?.status === k ? s.c : '#94A3B8' }}>
                                 {k === 'With user' && t.issuedQty ? `With ${(t.holders[0] || 'user').split(' ').slice(0, 2).join(' ')}` : s.label}
                               </button>
                             ))}
                           </div>
-                          {a && <div style={{ fontSize: 10, color: '#94A3B8', marginTop: 3 }}>{a.remarks && <span style={{ color: '#475569', fontStyle: 'italic' }}>“{a.remarks}” · </span>}{nameOnly(a.checkedBy)} · {fmtD(a.checkedAt)}</div>}
+                          {a && <div style={{ fontSize: 10, color: '#94A3B8', marginTop: 3 }}>{a.remarks && <span style={{ color: '#475569', fontStyle: 'italic' }}>“{a.remarks}” · </span>}{a.auditor || nameOnly(a.checkedBy)} · {fmtD(a.auditDate || a.checkedAt)}</div>}
                         </div>
-                      ) : t.lastAudit ? (
-                        <div><span style={{ fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 10, background: AUDIT_STATUS[t.lastAudit.status]?.bg, color: AUDIT_STATUS[t.lastAudit.status]?.c }}>{t.lastAudit.status}</span>
-                          <div style={{ fontSize: 10, color: t.lastAudit.month < thisMonth() ? '#D97706' : '#94A3B8', marginTop: 2 }}>{fmtMonth(t.lastAudit.month)}</div></div>
-                      ) : <span style={{ fontSize: 11, color: '#D97706' }}>Never audited</span>}
+                      ) : (() => {
+                        const due = !t.lastAudit || t.lastAudit.month < thisMonth();   // not checked this month → audit pending
+                        return <div>
+                          {due ? <span style={{ fontSize: 11, fontWeight: 800, padding: '2px 7px', borderRadius: 10, background: '#FEE2E2', color: '#B91C1C', whiteSpace: 'nowrap' }}>Audit pending</span>
+                            : <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 10, background: AUDIT_STATUS[t.lastAudit!.status]?.bg, color: AUDIT_STATUS[t.lastAudit!.status]?.c }}>{t.lastAudit!.status}</span>}
+                          {t.lastAudit ? <div style={{ fontSize: 10, color: '#64748B', marginTop: 2 }}>{due ? 'last: ' : ''}{fmtD(t.lastAudit.auditDate || t.lastAudit.checkedAt)}{t.lastAudit.auditor ? <><br/>by {t.lastAudit.auditor}</> : null}</div>
+                            : <div style={{ fontSize: 10, color: '#94A3B8', marginTop: 2 }}>never audited</div>}
+                        </div>; })()}
                     </td>
                     {!auditMode && (
                       <td>
