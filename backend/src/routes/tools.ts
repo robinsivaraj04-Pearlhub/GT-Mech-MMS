@@ -26,7 +26,7 @@ async function outQty(toolId: string, exceptLoan?: string): Promise<number> {
 }
 
 // ─── Register ───
-const TOOL_FIELDS = ['toolCode', 'name', 'category', 'make', 'modelNo', 'serialNo', 'purchaseDate', 'cost', 'quantity', 'unit', 'homeLocation', 'condition', 'calibrationDue', 'remarks'];
+const TOOL_FIELDS = ['toolCode', 'name', 'category', 'make', 'modelNo', 'serialNo', 'purchaseDate', 'cost', 'lifeYears', 'quantity', 'unit', 'homeLocation', 'condition', 'calibrationDue', 'remarks'];
 
 toolRouter.get('/', async (_req, res) => {
   const tools: any[] = await Tool.find().sort({ toolCode: 1 }).lean();
@@ -179,6 +179,7 @@ toolRouter.post('/import', managerOnly, async (req, res) => {
     Object.keys(b).forEach(k => { if (typeof b[k] === 'string') b[k] = b[k].trim(); if (b[k] === '' || b[k] === null) delete b[k]; });
     if (b.quantity !== undefined) { b.quantity = Number(b.quantity); if (!(b.quantity >= 0)) { skipped.push(`${row}: quantity “${r.quantity}” is not a number`); return; } }
     if (b.cost !== undefined) { b.cost = Number(String(b.cost).replace(/[^\d.]/g, '')) || 0; }
+    if (b.lifeYears !== undefined) { b.lifeYears = Number(String(b.lifeYears).replace(/[^\d.]/g, '')) || 0; }
     for (const d of ['purchaseDate', 'calibrationDue']) if (b[d] !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(b[d])) { skipped.push(`${row}: date “${b[d]}” not understood (use DD/MM/YYYY)`); return; }
     if (b.condition !== undefined) {
       const c = ['Good', 'Under repair', 'Out of service'].find(x => x.toLowerCase() === key(b.condition));
