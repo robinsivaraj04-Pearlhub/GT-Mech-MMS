@@ -32,6 +32,11 @@ toolRouter.get('/', async (_req, res) => {
   const tools: any[] = await Tool.find().sort({ toolCode: 1 }).lean();
   const open: any[] = await ToolLoan.find({ status: 'Issued' }).lean();
   const audits: any[] = await ToolAudit.find().sort({ month: -1 }).lean();
+  // latest issue / return / use of each tool (for follow-up from the Tools Master)
+  const moves: any[] = await ToolLoan.find({ status: { $in: ['Issued', 'Returned', 'Lost', 'Consumed'] } }).lean();
+  const moveDate = (l: any) => l.status === 'Returned' || l.status === 'Lost' ? (l.returnDate || l.issueDate || '') : l.status === 'Consumed' ? (l.consumedDate || l.issueDate || '') : (l.issueDate || '');
+  const lastMove = new Map<string, any>();
+  moves.filter(l => l.toolId).forEach(l => { const p = lastMove.get(l.toolId); if (!p || moveDate(l) > moveDate(p) || (moveDate(l) === moveDate(p) && String(l.updatedAt) > String(p.updatedAt))) lastMove.set(l.toolId, l); });
   const lastAudit = new Map<string, any>();
   audits.forEach(a => { const p = lastAudit.get(a.toolId); if (!p || a.month > p.month) lastAudit.set(a.toolId, a); });
   res.json(tools.map(t => {
@@ -39,7 +44,10 @@ toolRouter.get('/', async (_req, res) => {
     const issued = loans.reduce((s, l) => s + (Number(l.quantity) || 0), 0);
     const la = lastAudit.get(String(t._id));
     return { ...out(t), issuedQty: issued, available: Math.max(0, (Number(t.quantity) || 0) - issued), holders: loans.map(l => l.issuedToName),
-      lastAudit: la ? { month: la.month, status: la.status, checkedBy: la.checkedBy, checkedAt: la.checkedAt } : null };
+      lastAudit: la ? { month: la.month, status: la.status, checkedBy: la.checkedBy, checkedAt: la.checkedAt } : null,
+      lastMove: (() => { const l = lastMove.get(String(t._id)); return l ? { loanNo: l.loanNo, status: l.status, date: moveDate(l), issuedToName: l.issuedToName, issueDate: l.issueDate,
+        receivedByName: l.receivedByName, inspectedByName: l.inspectedByName, conditionIn: l.conditionIn, storageLocation: l.storageLocation, remarks: l.status === 'Consumed' ? l.consumedRemarks : l.inspectionRemarks,
+        totalIssues: moves.filter(m => m.toolId === String(t._id)).length } : null; })() };
   }));
 });
 
