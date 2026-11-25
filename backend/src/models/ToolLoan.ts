@@ -29,7 +29,7 @@ const ToolLoanSchema = new Schema({
   workLocation:    { type: String, default: '' },
   issueDate:       { type: String, default: '' },             // YYYY-MM-DD
   expectedReturn:  { type: String, default: '' },             // YYYY-MM-DD
-  status:          { type: String, enum: ['Pending', 'Rejected', 'Issued', 'Returned', 'Lost'], default: 'Issued' },   // Pending = engineer's request waiting for Manager / Deputy
+  status:          { type: String, enum: ['Pending', 'Rejected', 'Issued', 'Returned', 'Lost', 'Consumed'], default: 'Issued' },   // Consumed = one-time use item, used up (not returned)   // Pending = engineer's request waiting for Manager / Deputy
   approvedBy:      { type: String, default: '' },
   approvedAt:      { type: Date },
   decisionComment: { type: String, default: '' },
@@ -42,6 +42,9 @@ const ToolLoanSchema = new Schema({
   conditionIn:     { type: String, default: '' },             // Good / Needs repair / Damaged / Missing parts / Lost
   inspectionRemarks:{ type: String, default: '' },
   storageLocation: { type: String, default: '' },             // where it was kept after return
+  consumedDate:    { type: String, default: '' },             // used up on (one-time use items)
+  consumedRemarks: { type: String, default: '' },
+  consumedBy:      { type: String, default: '' },
   recordedBy:      { type: String, default: '' },             // login that made the entry
   recordedById:    { type: String, default: '' },
   history:         { type: [LoanHistorySchema], default: [] },
