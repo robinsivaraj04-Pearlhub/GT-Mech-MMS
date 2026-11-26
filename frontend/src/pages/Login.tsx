@@ -123,6 +123,68 @@ function Hero() {
   );
 }
 
+// ── Future-of-maintenance illustrations (original SVG, animated) ──
+const RobotArm = () => (
+  <svg viewBox="0 0 120 100" width="100%" height="100%" aria-hidden="true">
+    <defs><linearGradient id="ra" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#60A5FA"/><stop offset="1" stopColor="#2563EB"/></linearGradient></defs>
+    <rect x="18" y="84" width="44" height="9" rx="3" fill="#334155"/><rect x="28" y="74" width="24" height="12" rx="3" fill="#475569"/>
+    <g transform="translate(40 74)">
+      <g><animateTransform attributeName="transform" type="rotate" values="-8;10;-8" dur="4s" repeatCount="indefinite"/>
+        <rect x="-6" y="-40" width="12" height="42" rx="6" fill="url(#ra)"/><circle r="8" fill="#1E40AF"/>
+        <g transform="translate(0 -38)">
+          <g><animateTransform attributeName="transform" type="rotate" values="55;25;55" dur="4s" repeatCount="indefinite"/>
+            <circle r="7" fill="#1E40AF"/><rect x="-5" y="-4" width="40" height="10" rx="5" fill="url(#ra)"/>
+            <g transform="translate(38 1)"><circle r="5" fill="#F59E0B"/><path d="M3 -6 l9 -3 M3 6 l9 3" stroke="#64748B" strokeWidth="3" strokeLinecap="round"/></g>
+          </g>
+        </g>
+      </g>
+    </g>
+    <circle cx="96" cy="78" r="9" fill="#FDE68A"><animate attributeName="r" values="8;10;8" dur="2s" repeatCount="indefinite"/></circle>
+    <rect x="86" y="86" width="22" height="6" rx="2" fill="#CBD5E1"/>
+  </svg>
+);
+const AiChip = () => (
+  <svg viewBox="0 0 120 100" width="100%" height="100%" aria-hidden="true">
+    <defs><linearGradient id="ai" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#A78BFA"/><stop offset="1" stopColor="#6D28D9"/></linearGradient></defs>
+    {[20, 34, 48, 62, 76].map(y => <g key={y}><line x1="22" y1={y} x2="38" y2={y} stroke="#C4B5FD" strokeWidth="2"/><line x1="82" y1={y} x2="98" y2={y} stroke="#C4B5FD" strokeWidth="2"/></g>)}
+    {[44, 54, 64, 74].map(x => <g key={x}><line x1={x} y1="4" x2={x} y2="14" stroke="#C4B5FD" strokeWidth="2"/><line x1={x} y1="82" x2={x} y2="94" stroke="#C4B5FD" strokeWidth="2"/></g>)}
+    <rect x="36" y="12" width="48" height="72" rx="10" fill="url(#ai)"/>
+    <text x="60" y="54" textAnchor="middle" fontSize="20" fontWeight="900" fill="#fff" fontFamily="Inter, Arial">AI</text>
+    <path d="M44 66 l8 -6 l6 4 l8 -10 l10 6" stroke="#FDE68A" strokeWidth="2.4" fill="none" strokeLinecap="round" strokeDasharray="60" strokeDashoffset="60"><animate attributeName="stroke-dashoffset" values="60;0;0" dur="3s" repeatCount="indefinite"/></path>
+    {[[22, 20], [98, 48], [64, 94]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="3.5" fill="#FDE047"><animate attributeName="opacity" values="0;1;0" dur="1.8s" begin={`${i * .6}s`} repeatCount="indefinite"/></circle>)}
+  </svg>
+);
+const Drone = () => (
+  <svg viewBox="0 0 120 100" width="100%" height="100%" aria-hidden="true">
+    <g><animateTransform attributeName="transform" type="translate" values="0 0;0 -5;0 0" dur="2.4s" repeatCount="indefinite"/>
+      <path d="M60 46 L42 74 L78 74 Z" fill="#22D3EE" opacity=".25"><animate attributeName="opacity" values=".12;.35;.12" dur="2s" repeatCount="indefinite"/></path>
+      <line x1="30" y1="30" x2="90" y2="30" stroke="#334155" strokeWidth="4" strokeLinecap="round"/>
+      {[30, 90].map(x => <g key={x}><rect x={x - 3} y="22" width="6" height="8" fill="#334155"/>
+        <ellipse cx={x} cy="20" rx="16" ry="3" fill="#94A3B8"><animate attributeName="rx" values="16;4;16" dur=".25s" repeatCount="indefinite"/></ellipse></g>)}
+      <rect x="46" y="28" width="28" height="16" rx="7" fill="#0EA5E9"/><circle cx="60" cy="46" r="4" fill="#0F172A"/><circle cx="60" cy="46" r="1.6" fill="#22D3EE"/>
+    </g>
+    <rect x="36" y="76" width="48" height="16" rx="3" fill="#CBD5E1"/>{[42, 52, 62, 72].map(x => <rect key={x} x={x} y="80" width="6" height="8" rx="1" fill="#94A3B8"/>)}
+    <circle cx="66" cy="84" r="3" fill="#EF4444"><animate attributeName="opacity" values="1;.2;1" dur="1s" repeatCount="indefinite"/></circle>
+  </svg>
+);
+const IotWave = () => (
+  <svg viewBox="0 0 120 100" width="100%" height="100%" aria-hidden="true">
+    <rect x="10" y="16" width="100" height="62" rx="10" fill="#0F172A"/>
+    {[30, 47, 64].map(y => <line key={y} x1="18" y1={y} x2="102" y2={y} stroke="#1E293B"/>)}
+    <path d="M18 47 Q 24 30 30 47 T 42 47 T 54 47 Q 58 22 62 47 T 74 47 T 86 47 T 102 47" stroke="#22C55E" strokeWidth="2.4" fill="none" strokeDasharray="160" strokeDashoffset="160">
+      <animate attributeName="stroke-dashoffset" values="160;0" dur="2.4s" repeatCount="indefinite"/></path>
+    <circle cx="96" cy="24" r="3" fill="#22C55E"><animate attributeName="opacity" values="1;.2;1" dur="1.2s" repeatCount="indefinite"/></circle>
+    <text x="18" y="27" fontSize="7" fill="#94A3B8" fontFamily="Inter, Arial">VIBRATION · MOTOR 3</text>
+    <rect x="44" y="82" width="32" height="12" rx="6" fill="#DCFCE7"/><text x="60" y="91" textAnchor="middle" fontSize="7.5" fontWeight="800" fill="#15803D" fontFamily="Inter, Arial">HEALTHY</text>
+  </svg>
+);
+const FUTURE: [() => JSX.Element, string, string, string][] = [
+  [RobotArm, 'Robotics & automation', 'Machines do the heavy work, we do the smart work', '#2563EB'],
+  [AiChip, 'AI predictive maintenance', 'Fix it before it fails', '#7C3AED'],
+  [Drone, 'Drone inspection', 'Safe checks at height, in minutes', '#0891B2'],
+  [IotWave, 'IoT condition monitoring', 'Every motor talks to us', '#16A34A'],
+];
+
 export default function Login() {
   const { login, isAuthenticated, loading } = useAuth();
   const navigate = useNavigate();
@@ -163,7 +225,18 @@ export default function Login() {
         .lg-copy { position: relative; z-index: 2; padding: 40px 48px 0; color: #fff; }
         .lg-side { flex: 0 0 42%; display: flex; align-items: center; justify-content: center; padding: 32px 24px;
           background: radial-gradient(circle at 80% 10%, #E0F2FE 0, transparent 45%), radial-gradient(circle at 10% 90%, #FEF3C7 0, transparent 45%), #F8FAFC; }
-        .lg-card { width: 100%; max-width: 420px; background: #fff; border-radius: 22px; padding: 34px 34px 26px; box-shadow: 0 20px 50px -12px rgba(15,23,42,.18), 0 0 0 1px rgba(226,232,240,.8); animation: lg-up .6s ease both; }
+        .lg-col { width: 100%; max-width: 520px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+        .lg-logo { background: #fff; border-radius: 18px; padding: 14px 26px; box-shadow: 0 12px 30px -12px rgba(15,23,42,.18), 0 0 0 1px rgba(226,232,240,.8); animation: lg-up .5s ease both; }
+        .lg-logo img { height: 54px; display: block; }
+        .lg-logo-sm { display: none; }
+        .lg-future { width: 100%; }
+        .lg-future-head { text-align: center; font-size: 12.5px; color: #475569; margin-bottom: 10px; }
+        .lg-future-head span { font-weight: 800; background: linear-gradient(90deg,#2563EB,#7C3AED,#0891B2); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        .lg-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+        .lg-tile { background: #fff; border-radius: 14px; padding: 10px 10px 12px; text-align: center; box-shadow: 0 8px 22px -14px rgba(15,23,42,.25), 0 0 0 1px rgba(226,232,240,.8); animation: lg-up .6s ease both; transition: transform .2s; }
+        .lg-tile:hover { transform: translateY(-3px); }
+        .lg-tile-art { height: 78px; border-radius: 10px; margin-bottom: 8px; padding: 4px; }
+        .lg-card { width: 100%; max-width: 440px; background: #fff; border-radius: 22px; padding: 34px 34px 26px; box-shadow: 0 20px 50px -12px rgba(15,23,42,.18), 0 0 0 1px rgba(226,232,240,.8); animation: lg-up .6s ease both; }
         .lg-input { width: 100%; box-sizing: border-box; padding: 12px 40px 12px 40px; font-size: 14px; border: 1.5px solid #E2E8F0; border-radius: 12px; background: #F8FAFC; color: #0F172A; outline: none; transition: border-color .2s, box-shadow .2s, background .2s; }
         .lg-input:focus { border-color: #3B82F6; background: #fff; box-shadow: 0 0 0 4px rgba(59,130,246,.15); }
         .lg-btn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 13px 18px; border: none; border-radius: 12px; cursor: pointer; font-size: 15px; font-weight: 700; color: #fff;
@@ -172,11 +245,18 @@ export default function Login() {
         .lg-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.28); backdrop-filter: blur(6px); }
         @keyframes lg-up { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
         @keyframes lg-flow { from { background-position: 0% 0; } to { background-position: 200% 0; } }
+        @media (min-width: 901px) and (max-height: 880px) {
+          .lg-side { padding: 16px 24px; } .lg-col { gap: 12px; }
+          .lg-logo { padding: 10px 20px; } .lg-logo img { height: 42px; }
+          .lg-card { padding: 24px 28px 18px; } .lg-card form { gap: 12px !important; }
+          .lg-tile-art { height: 58px; margin-bottom: 6px; } .lg-tile { padding: 8px 8px 10px; }
+        }
         @media (max-width: 900px) {
           .lg-wrap { flex-direction: column; }
           .lg-hero { min-height: 400px; flex: 0 0 auto; } .lg-art { height: 50%; }
           .lg-copy { padding: 24px 20px 0; } .lg-copy h1 { font-size: 26px !important; } .lg-hide-sm { display: none !important; }
           .lg-side { flex: 1 0 auto; padding: 20px 16px 32px; margin-top: -40px; background: transparent; position: relative; z-index: 3; }
+          .lg-logo { display: none; } .lg-logo-sm { display: block; } .lg-tiles { grid-template-columns: repeat(2, 1fr); }
         }
       `}</style>
 
@@ -186,7 +266,7 @@ export default function Login() {
           <div className="lg-art"><Hero/></div>
           <div className="lg-copy">
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 28 }}>
-              <div style={{ background: '#fff', borderRadius: 12, padding: '7px 12px', boxShadow: '0 6px 18px rgba(15,23,42,.2)' }}><img src="/logo.svg" alt={COMPANY_NAME} style={{ height: 28, display: 'block' }}/></div>
+              <div className="lg-logo-sm" style={{ background: '#fff', borderRadius: 12, padding: '7px 12px', boxShadow: '0 6px 18px rgba(15,23,42,.2)' }}><img src="/logo.svg" alt={COMPANY_NAME} style={{ height: 28, display: 'block' }}/></div>
               <div style={{ fontSize: 12, opacity: .9, lineHeight: 1.35 }}><b style={{ fontSize: 14 }}>{DEPT_NAME} Maintenance Portal</b><br/>{COMPANY_NAME} · {COMPANY_LOC}</div>
             </div>
             <div className="lg-pill" style={{ marginBottom: 14 }}><Sun size={13}/> Powering clean energy with solar glass</div>
@@ -210,6 +290,8 @@ export default function Login() {
 
         {/* RIGHT — sign in */}
         <div className="lg-side">
+          <div className="lg-col">
+          <div className="lg-logo"><img src="/logo.svg" alt={COMPANY_NAME}/></div>
           <div className="lg-card">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 22 }}>
               <div style={{ width: 44, height: 44, borderRadius: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg,#2563EB,#0EA5E9)', boxShadow: '0 8px 18px -6px rgba(37,99,235,.6)' }}><Zap size={22} color="#FDE047" fill="#FDE047"/></div>
@@ -250,6 +332,19 @@ export default function Login() {
               ))}
             </div>
             <div style={{ textAlign: 'center', marginTop: 12, fontSize: 11, color: '#94A3B8' }}>No login yet? Ask your Manager / Deputy Manager. · Session ends after 5 minutes of inactivity.</div>
+          </div>
+          <div className="lg-future">
+            <div className="lg-future-head"><span>The future of maintenance is here</span> — ready for it? 🚀</div>
+            <div className="lg-tiles">
+              {FUTURE.map(([Art, t, sub, c], i) => (
+                <div key={t} className="lg-tile" style={{ animationDelay: `${.15 + i * .1}s` }}>
+                  <div className="lg-tile-art" style={{ background: `linear-gradient(160deg, ${c}14, ${c}05)` }}><Art/></div>
+                  <div style={{ fontSize: 12, fontWeight: 800, color: '#0F172A', lineHeight: 1.25 }}>{t}</div>
+                  <div style={{ fontSize: 10.5, color: '#64748B', lineHeight: 1.3, marginTop: 2 }}>{sub}</div>
+                </div>
+              ))}
+            </div>
+          </div>
           </div>
         </div>
       </div>
