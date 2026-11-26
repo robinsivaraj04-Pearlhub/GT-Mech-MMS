@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, Fragment } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Boxes, Plus, Search, Edit2, Trash2, X, Download, Upload, Printer, ClipboardCheck, Hammer, History, Wrench, FileSpreadsheet, Copy, Info } from 'lucide-react';
+import { Boxes, Plus, Search, Edit2, Trash2, X, Download, Upload, Printer, ClipboardCheck, Hammer, History, Wrench, FileSpreadsheet, Copy, Info, ChevronDown, ChevronRight } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
@@ -76,6 +76,12 @@ export default function ToolsMaster() {
   const canAudit = canWrite;                              // monthly audit marks: Manager, Deputy, Engineer
 
   const [tools, setTools] = useState<Tool[]>([]);
+  // issue / return records — shown in each tool's drop-down (who has it now, full movement history)
+  type Move = { id: string; loanNo: string; toolId: string; quantity: number; status: string; handover?: string; shift?: string; issuedToName: string; issuedToType: string; issuedToCompany: string; issuedByName: string;
+    purpose: string; workLocation: string; issueDate: string; expectedReturn: string; returnDate: string; conditionIn: string; quantityReturned: number; inspectedByName: string; receivedByName: string;
+    storageLocation: string; inspectionRemarks: string; consumedDate?: string; consumedRemarks?: string; decisionComment?: string; createdAt: string };
+  const [moves, setMoves] = useState<Move[]>([]);
+  const [openTool, setOpenTool] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
@@ -111,7 +117,7 @@ export default function ToolsMaster() {
   };
   const load = async () => {
     setLoading(true); setError('');
-    try { setTools(await apiFetch('/api/tools')); loadDupes(); } catch (e: any) { setError(e?.message || 'Could not load the tools master'); } finally { setLoading(false); }
+    try { setTools(await apiFetch('/api/tools')); loadDupes(); apiFetch('/api/tool-loans').then(setMoves).catch(() => setMoves([])); } catch (e: any) { setError(e?.message || 'Could not load the tools master'); } finally { setLoading(false); }
   };
   // Saved (completed) audits + who / when for the current one
   const { employees } = useEmployees();
@@ -181,19 +187,61 @@ export default function ToolsMaster() {
     </div>;
   };
 
-  // Latest issue / return / use from the Tools Log — for follow-up
-  const lastMoveCell = (t: Tool) => {
-    const m = t.lastMove;
-    if (!m) return <span style={{ fontSize: 11, color: '#CBD5E1' }}>Never issued</span>;
-    const link = <span onClick={() => navigate(`/tools-log?q=${encodeURIComponent(t.toolCode)}`)} style={{ fontSize: 10, color: '#2563EB', cursor: 'pointer', fontWeight: 600 }}>{m.loanNo} · {m.totalIssues} issue{m.totalIssues === 1 ? '' : 's'} ›</span>;
-    const line = (c: string, txt: React.ReactNode) => <div style={{ fontSize: 11, fontWeight: 700, color: c }}>{txt}</div>;
-    const sub = (txt: React.ReactNode) => <div style={{ fontSize: 10, color: '#64748B', lineHeight: 1.35 }}>{txt}</div>;
-    if (m.status === 'Issued') return <>{line('#1D4ED8', `Issued ${fmtD(m.issueDate)}`)}{sub(<>to {m.issuedToName}</>)}{link}</>;
-    if (m.status === 'Consumed') return <>{line('#6D28D9', `Used up ${fmtD(m.date)}`)}{sub(<>by {m.issuedToName}{m.remarks ? ` — ${m.remarks}` : ''}</>)}{link}</>;
-    if (m.status === 'Lost') return <>{line('#B91C1C', `Lost ${fmtD(m.date)}`)}{sub(<>with {m.issuedToName}{m.remarks ? ` — ${m.remarks}` : ''}</>)}{link}</>;
-    return <>{line(m.conditionIn === 'Good' ? '#15803D' : '#B45309', `Returned ${fmtD(m.date)} · ${m.conditionIn || '—'}`)}
-      {sub(<>from {m.issuedToName} · inspected by {m.inspectedByName || '—'}{m.storageLocation ? <> · kept at <b>{m.storageLocation}</b></> : null}</>)}
-      {m.remarks && sub(<i>“{m.remarks}”</i>)}{link}</>;
+  // Drop-down under a tool: who has it now, every issue / return, remarks
+  const detailsOf = (t: Tool) => {
+    const mine = moves.filter(m => m.toolId === t.id && !['Pending', 'Rejected'].includes(m.status)).sort((a, b) => (b.issueDate || '').localeCompare(a.issueDate || '') || b.createdAt.localeCompare(a.createdAt));
+    const out = mine.filter(m => m.status === 'Issued');
+    const h3 = (txt: string) => <div style={{ fontSize: 11, fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.4, margin: '0 0 6px' }}>{txt}</div>;
+    const kv = (k: string, v: React.ReactNode) => <div style={{ fontSize: 12, color: '#334155', padding: '2px 0' }}><span style={{ color: '#94A3B8', display: 'inline-block', minWidth: 110 }}>{k}</span>{v || <span style={{ color: '#CBD5E1' }}>—</span>}</div>;
+    const stat = (m: Move) => m.status === 'Issued' ? ['With user', '#1D4ED8'] : m.status === 'Consumed' ? ['Used up', '#6D28D9'] : m.status === 'Lost' ? ['Lost', '#B91C1C'] : [`Returned · ${m.conditionIn || '—'}`, m.conditionIn === 'Good' ? '#15803D' : '#B45309'];
+    return (
+      <div style={{ display: 'grid', gridTemplateColumns: '250px minmax(0, 1fr)', gap: 20, position: 'sticky', left: 44, width: 'min(1180px, calc(100vw - 380px))', boxSizing: 'border-box' }}>
+        <div>
+          {h3('Stock')}
+          {kv('Total', `${t.quantity} ${t.unit}`)}{kv('In store', <b style={{ color: t.available ? '#15803D' : '#DC2626' }}>{t.available}</b>)}{kv('Issued now', t.issuedQty || 0)}{kv('Kept at', t.homeLocation)}
+          <div style={{ height: 8 }}/>
+          {h3('Tool details')}
+          {kv('Make / model', [t.make, t.modelNo].filter(Boolean).join(' / '))}{kv('Serial no.', t.serialNo)}{kv('Purchased', fmtD(t.purchaseDate))}{kv('Calibration due', t.calibrationDue ? fmtD(t.calibrationDue) : '')}
+          {kv('Remarks', t.remarks ? <i>{t.remarks}</i> : '')}
+          {kv('Last audit', t.lastAudit ? `${t.lastAudit.status} · ${fmtD(t.lastAudit.auditDate || t.lastAudit.checkedAt)}${t.lastAudit.auditor ? ` · ${t.lastAudit.auditor}` : ''}` : 'never')}
+        </div>
+        <div>
+          {h3(`With now (${out.reduce((s, m) => s + (Number(m.quantity) || 0), 0)})`)}
+          {out.length === 0 ? <div style={{ fontSize: 12, color: '#94A3B8', marginBottom: 10 }}>Nobody — all in store.</div> : (
+            <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse', marginBottom: 12 }}>
+              <tbody>{out.map(m => (
+                <tr key={m.id} style={{ borderBottom: '1px solid #EEF2F7' }}>
+                  <td style={{ padding: '4px 6px', fontWeight: 700, color: '#1E293B' }}>{m.issuedToName}{m.issuedToType !== 'Employee' && m.issuedToCompany ? <span style={{ fontWeight: 400, color: '#64748B' }}> · {m.issuedToCompany}</span> : null}</td>
+                  <td style={{ padding: '4px 6px' }}>× {m.quantity}</td>
+                  <td style={{ padding: '4px 6px', color: m.handover === 'Permanent' ? '#6D28D9' : '#1D4ED8' }}>{m.handover === 'Permanent' ? `Permanent${m.shift ? ` · shift ${m.shift}` : ''}` : `back by ${fmtD(m.expectedReturn)}`}</td>
+                  <td style={{ padding: '4px 6px', color: '#64748B' }}>since {fmtD(m.issueDate)}</td>
+                  <td style={{ padding: '4px 6px', color: '#94A3B8', fontFamily: 'monospace' }}>{m.loanNo}</td>
+                </tr>))}</tbody>
+            </table>
+          )}
+          {h3(`Movement history (${mine.length})`)}
+          {mine.length === 0 ? <div style={{ fontSize: 12, color: '#94A3B8' }}>Never issued.</div> : (
+            <div style={{ maxHeight: 260, overflow: 'auto', border: '1px solid #E5E7EB', borderRadius: 8, background: '#fff' }}>
+              <table style={{ width: '100%', fontSize: 11.5, borderCollapse: 'collapse' }}>
+                <thead><tr style={{ background: '#F1F5F9', color: '#475569', textAlign: 'left' }}>{['Ref', 'Issued', 'To', 'Given by · purpose', 'Back / used', 'Result', 'Inspected · kept at', 'Remarks'].map(h => <th key={h} style={{ padding: '5px 6px', fontWeight: 700, position: 'sticky', top: 0, background: '#F1F5F9' }}>{h}</th>)}</tr></thead>
+                <tbody>{mine.map(m => { const [st, c] = stat(m); return (
+                  <tr key={m.id} style={{ borderTop: '1px solid #EEF2F7', verticalAlign: 'top' }}>
+                    <td style={{ padding: '5px 6px', fontFamily: 'monospace', color: '#EA580C', whiteSpace: 'nowrap' }}>{m.loanNo}</td>
+                    <td style={{ padding: '5px 6px', whiteSpace: 'nowrap' }}>{fmtD(m.issueDate)}</td>
+                    <td style={{ padding: '5px 6px', fontWeight: 600 }}>{m.issuedToName}{m.quantity > 1 ? ` × ${m.quantity}` : ''}</td>
+                    <td style={{ padding: '5px 6px', color: '#475569' }}>{m.issuedByName}{m.purpose ? <div style={{ color: '#94A3B8' }}>{m.purpose}</div> : null}</td>
+                    <td style={{ padding: '5px 6px', whiteSpace: 'nowrap' }}>{m.status === 'Issued' ? '—' : fmtD(m.status === 'Consumed' ? m.consumedDate : m.returnDate)}</td>
+                    <td style={{ padding: '5px 6px', fontWeight: 700, color: c }}>{st}{m.status === 'Returned' && m.quantityReturned < m.quantity ? <div style={{ color: '#DC2626' }}>{m.quantity - m.quantityReturned} missing</div> : null}</td>
+                    <td style={{ padding: '5px 6px', color: '#475569' }}>{m.inspectedByName}{m.storageLocation ? <div style={{ color: '#94A3B8' }}>{m.storageLocation}</div> : null}</td>
+                    <td style={{ padding: '5px 6px', color: '#475569', fontStyle: 'italic' }}>{m.status === 'Consumed' ? m.consumedRemarks : m.inspectionRemarks}</td>
+                  </tr>); })}</tbody>
+              </table>
+            </div>
+          )}
+          <div onClick={() => navigate(`/tools-log?q=${encodeURIComponent(t.toolCode)}`)} style={{ fontSize: 11, color: '#2563EB', cursor: 'pointer', fontWeight: 600, marginTop: 6 }}>Open in Tools Log ›</div>
+        </div>
+      </div>
+    );
   };
 
   // ── add / edit ──
@@ -470,17 +518,19 @@ export default function ToolsMaster() {
           <table className="data-table" style={{ fontSize: 12, minWidth: auditMode ? 1150 : 1200, width: '100%' }}>
             <thead><tr>
               <th style={{ width: 40 }}>Sl. No</th><th>Code</th><th>Description</th><th>Make / Model no.</th><th>Serial no.</th><th style={{ textAlign: 'center' }} title="Quantity in the store now, out of the total owned (issued tools are not counted in store)">In store / Qty</th>
-              {!auditMode && <><th>Purchase · life span</th><th>Calibration</th><th style={{ textAlign: 'right' }}>Cost</th></>}<th>Kept at</th><th>Status · last movement</th>
+              {!auditMode && <><th>Purchase · life span</th><th>Calibration</th><th style={{ textAlign: 'right' }}>Cost</th></>}<th>Kept at</th><th>Status</th>
               {auditMode && <th>{`Audit ${fmtMonth(month)}`}</th>}{!auditMode && <><th>Actions</th><th title="Audit this month: green = done, orange = pending" style={{ textAlign: 'center', width: 44 }}>Audit</th></>}
             </tr></thead>
             <tbody>
               {shown.map((t, i) => {
                 const cs = calState(t); const a = auditOf.get(t.id); const as = a && AUDIT_STATUS[a.status];
+                const isOpen = !auditMode && openTool === t.id; const toggle = () => setOpenTool(isOpen ? null : t.id);
                 return (
-                  <tr key={t.id} style={{ background: auditMode && a ? (a.status === 'Missing' ? '#FEF2F2' : a.status === 'Damaged' ? '#FFFBEB' : '#F7FEF9') : undefined }}>
-                    <td style={{ color: '#64748B', textAlign: 'center' }}>{i + 1}</td>
+                  <Fragment key={t.id}>
+                  <tr style={{ background: auditMode && a ? (a.status === 'Missing' ? '#FEF2F2' : a.status === 'Damaged' ? '#FFFBEB' : '#F7FEF9') : isOpen ? '#F8FAFC' : undefined }}>
+                    <td style={{ color: '#64748B', textAlign: 'center', whiteSpace: 'nowrap' }}>{!auditMode && <button onClick={toggle} title="Details: who has it, movement history, remarks" style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#94A3B8', padding: 0, verticalAlign: 'middle', marginRight: 2 }}>{isOpen ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}</button>}{i + 1}</td>
                     <td style={{ fontFamily: 'monospace', fontWeight: 800, color: '#0E7490', whiteSpace: 'nowrap' }}>{t.toolCode}</td>
-                    <td style={{ minWidth: 170 }}><div style={{ fontWeight: 700, color: '#1E293B' }}>{t.name}</div><div style={{ fontSize: 11, color: '#94A3B8', display: 'flex', alignItems: 'center', gap: 4 }}>{t.category}{t.remarks && <span title={`Remarks: ${t.remarks}`} style={{ display: 'inline-flex', color: '#94A3B8', cursor: 'help' }}><Info size={11}/></span>}</div></td>
+                    <td style={{ minWidth: 170, cursor: auditMode ? undefined : 'pointer' }} onClick={auditMode ? undefined : toggle}><div style={{ fontWeight: 700, color: '#1E293B' }}>{t.name}</div><div style={{ fontSize: 11, color: '#94A3B8', display: 'flex', alignItems: 'center', gap: 4 }}>{t.category}{t.remarks && <span title={`Remarks: ${t.remarks}`} style={{ display: 'inline-flex', color: '#94A3B8', cursor: 'help' }}><Info size={11}/></span>}</div></td>
                     <td style={{ color: '#334155' }}>{t.make || 'Nil'}<div style={{ fontSize: 11, color: '#64748B' }}>{t.modelNo || ''}</div></td>
                     <td style={{ fontFamily: 'monospace', color: '#334155' }}>{t.serialNo || 'Nil'}</td>
                     <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }} title={t.issuedQty ? `${t.available} in store, ${t.issuedQty} issued (${(t.holders || []).join(', ')}) — total ${t.quantity}` : `${t.quantity} in store`}>
@@ -496,9 +546,9 @@ export default function ToolsMaster() {
                     <td style={{ verticalAlign: 'middle', minWidth: 150, maxWidth: 240 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span style={{ fontSize: 11, fontWeight: 800, padding: '1px 8px', borderRadius: 10, background: t.condition === 'Good' ? '#DCFCE7' : t.condition === 'Under repair' ? '#FEF3C7' : '#F1F5F9', color: COND_COLOR[t.condition] }}>{t.condition}</span>
-                        <span style={{ fontSize: 11, fontWeight: 600, color: t.issuedQty ? '#1D4ED8' : '#64748B' }}>{t.issuedQty ? (t.available > 0 ? `${t.available} in store · ${t.issuedQty} with ${(t.holders || []).join(', ')}` : `All with ${(t.holders || []).join(', ')}`) : 'In store'}</span>
+                        <span style={{ fontSize: 11, fontWeight: 600, color: t.issuedQty ? '#1D4ED8' : '#64748B' }}>{t.issuedQty ? (t.available > 0 ? `${t.issuedQty} issued` : t.quantity > 1 ? 'All issued' : `With ${(t.holders || [])[0] || 'user'}`) : 'In store'}</span>
                       </div>
-                      {!auditMode && t.lastMove && <div style={{ marginTop: 5 }}>{lastMoveCell(t)}</div>}
+                      {!auditMode && <div onClick={toggle} style={{ fontSize: 10, color: '#2563EB', cursor: 'pointer', marginTop: 3, fontWeight: 600 }}>{isOpen ? 'Hide details ▴' : t.lastMove ? `${t.lastMove.totalIssues} movement${t.lastMove.totalIssues === 1 ? '' : 's'} · details ▾` : 'Never issued · details ▾'}</div>}
                     </td>
                     {auditMode && <td style={{ minWidth: 330 }}>
                       {(
@@ -538,6 +588,8 @@ export default function ToolsMaster() {
                         style={{ display: 'inline-block', width: 14, height: 14, borderRadius: '50%', cursor: 'pointer', background: ok ? '#16A34A' : '#F59E0B', boxShadow: `0 0 0 3px ${ok ? '#DCFCE7' : '#FEF3C7'}` }}/></td>;
                     })()}
                   </tr>
+                  {isOpen && <tr><td colSpan={13} style={{ background: '#F8FAFC', padding: '10px 16px 14px 44px' }}>{detailsOf(t)}</td></tr>}
+                  </Fragment>
                 );
               })}
               {shown.length === 0 && <tr><td colSpan={13} style={{ padding: 32, textAlign: 'center', color: '#94A3B8' }}>{tools.length ? 'No tools match the filters.' : 'No tools yet — use “Add tool”, or fill the Excel “Template” and “Upload Excel”.'}</td></tr>}
