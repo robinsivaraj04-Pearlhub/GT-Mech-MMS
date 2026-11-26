@@ -68,6 +68,7 @@ const ENGINEER_WRITE_PREFIXES = [
   '/material-requests',    // Material Request: raise / edit / cancel own (approval is manager-only in the route)
   '/tools',                // Tools log: register (delete is manager-only in the route)
   '/tool-loans',           // Tools log: issue / return / extend
+  '/tool-damage',          // Tool custody: raise damage slips (approval is manager-only in the route)
   '/spare-parts',          // Spare inventory: add / edit (delete is manager-only in the route)
   '/spare-issues',         // Spare issue slips / consumption, returns
 ];

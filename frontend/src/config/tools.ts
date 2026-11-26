@@ -3,6 +3,7 @@ export const TOOL_CATEGORIES = ['Power tool', 'Hand tool', 'Test & measuring ins
 export const TOOL_STORE_PLACES = ['E&I Store', 'E&I Workshop', 'Tool cabinet', 'Control room', 'Instrument room'];
 export const TOOL_CONDITIONS = ['Good', 'Under repair', 'Out of service'] as const;
 export const TOOL_UNITS = ['Nos', 'Set', 'Pair', 'Kit'];
+export const SHIFTS = ['A', 'B', 'C', 'General'];
 
 export interface Tool {
   id: string; toolCode: string; name: string; category: string; make: string; modelNo: string; serialNo: string;

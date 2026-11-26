@@ -5,7 +5,7 @@ import User from '../models/User';
 
 // API path (first segment after /api) → module name shown in the log
 const MODULES: Record<string, string> = {
-  'material-requests': 'Material Request', 'tools': 'Tools Master', 'iso': 'ISO Management', 'tool-loans': 'Tools Log', 'pending-jobs': 'Job Tracker', 'followup-jobs': 'Job Tracker – Follow-up', 'reminders': 'Job Tracker – Reminders',
+  'material-requests': 'Material Request', 'tools': 'Tools Master', 'iso': 'ISO Management', 'tool-loans': 'Tools Log', 'tool-damage': 'Tool Damage Slip', 'tool-clearance': 'Tool Clearance', 'pending-jobs': 'Job Tracker', 'followup-jobs': 'Job Tracker – Follow-up', 'reminders': 'Job Tracker – Reminders',
   'purchase-followup': 'E&I Purchase Status', 'purchase-rfq': 'RFQ Management', 'purchase-po': 'PO Follow-up',
   'outsource': 'Outsource Work Entry', 'contracts': 'Contract Master',
   'equipment': 'Rental Equipment Master', 'equipment-entries': 'Rental Work Entry',
@@ -52,7 +52,7 @@ const MODEL_OF: Record<string, string> = {
   'outsource': 'OutsourceEntry', 'contracts': 'Contract', 'equipment': 'Equipment', 'equipment-entries': 'EquipmentEntry',
   'accessories': 'AccessoryEntry', 'employees': 'Employee', 'org-positions': 'OrgPosition', 'assets': 'Asset',
   'spare-parts': 'SparePart', 'projects': 'Project', 'quality': 'QualityRecord', 'calibration': 'Calibration', 'breakdowns': 'Breakdown',
-  'tools': 'Tool', 'tool-loans': 'ToolLoan',
+  'tools': 'Tool', 'tool-loans': 'ToolLoan', 'tool-damage': 'ToolDamage', 'tool-clearance': 'ToolClearance',
 };
 async function findRecord(path: string): Promise<any> {
   const [seg, id] = path.split('/').filter(Boolean);

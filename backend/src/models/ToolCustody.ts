@@ -1,0 +1,66 @@
+import mongoose, { Schema } from 'mongoose';
+
+const HistorySchema = new Schema({
+  action:  { type: String, default: '' },
+  by:      { type: String, default: '' },
+  at:      { type: Date, default: Date.now },
+  comment: { type: String, default: '' },
+}, { _id: false });
+
+// Damage / replacement slip: the employee holding a tool reports it damaged; Manager / Deputy approve,
+// decide what happens to the old tool (repair / scrap) and issue a replacement.
+const ToolDamageSchema = new Schema({
+  reportNo:        { type: String, default: '' },             // TD-2026-001
+  loanId:          { type: String, default: '' },
+  loanNo:          { type: String, default: '' },
+  toolId:          { type: String, default: '' },
+  toolCode:        { type: String, default: '' },
+  toolName:        { type: String, required: true },
+  quantity:        { type: Number, default: 1 },
+  employeeName:    { type: String, required: true },
+  employeeEmpId:   { type: String, default: '' },
+  damageDate:      { type: String, default: '' },             // YYYY-MM-DD
+  cause:           { type: String, default: '' },             // Normal wear & tear / Accidental / Electrical fault / Misuse / Lost / Other
+  description:     { type: String, default: '' },
+  workLocation:    { type: String, default: '' },
+  replacementNeeded:{ type: Boolean, default: true },
+  status:          { type: String, enum: ['Pending', 'Approved', 'Replaced', 'Closed', 'Rejected'], default: 'Pending' },
+  // decision
+  decidedBy:       { type: String, default: '' },
+  decidedAt:       { type: Date },
+  decisionComment: { type: String, default: '' },
+  disposition:     { type: String, default: '' },             // Send for repair / Scrap / Lost — written off
+  // replacement
+  replacementToolId:   { type: String, default: '' },
+  replacementToolCode: { type: String, default: '' },
+  replacementToolName: { type: String, default: '' },
+  replacementLoanNo:   { type: String, default: '' },
+  replacedAt:          { type: String, default: '' },
+  raisedBy:        { type: String, default: '' },
+  raisedById:      { type: String, default: '' },
+  history:         { type: [HistorySchema], default: [] },
+}, { timestamps: true });
+
+// Clearance: all tools held by an employee handed back (resignation / transfer / long leave)
+const ClearanceItemSchema = new Schema({
+  loanId: String, loanNo: String, toolCode: String, toolName: String, quantity: Number,
+  handover: String, conditionIn: String, quantityReturned: Number, remarks: String,
+}, { _id: false });
+const ToolClearanceSchema = new Schema({
+  clearanceNo:     { type: String, default: '' },             // TC-2026-001
+  employeeName:    { type: String, required: true },
+  employeeEmpId:   { type: String, default: '' },
+  reason:          { type: String, default: 'Resignation' },
+  lastWorkingDay:  { type: String, default: '' },
+  clearanceDate:   { type: String, default: '' },
+  receivedByName:  { type: String, default: '' },
+  inspectedByName: { type: String, default: '' },
+  storageLocation: { type: String, default: '' },
+  items:           { type: [ClearanceItemSchema], default: [] },
+  result:          { type: String, default: 'Cleared' },      // Cleared / Cleared with remarks
+  remarks:         { type: String, default: '' },
+  recordedBy:      { type: String, default: '' },
+}, { timestamps: true });
+
+export const ToolDamage = mongoose.model('ToolDamage', ToolDamageSchema);
+export const ToolClearance = mongoose.model('ToolClearance', ToolClearanceSchema);

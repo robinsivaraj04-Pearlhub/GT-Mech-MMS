@@ -51,6 +51,7 @@ import JobTracker from './pages/JobTracker';
 import MaterialRequests from './pages/MaterialRequests';
 import ToolsLog from './pages/ToolsLog';
 import ToolsMaster from './pages/ToolsMaster';
+import ToolCustody from './pages/ToolCustody';
 import QualityModule from './pages/QualityModule';
 import IsoModule from './pages/IsoModule';
 
@@ -97,6 +98,7 @@ export default function App() {
             <Route path="/material-requests" element={<MaterialRequests />} />
             <Route path="/tools-log" element={<ToolsLog />} />
             <Route path="/tools-master" element={<ToolsMaster />} />
+            <Route path="/tool-custody" element={<ToolCustody />} />
             {/* Spare Parts */}
             <Route path="/spare-parts" element={<SpareParts />} />
             <Route path="/spare-consumption" element={<SpareConsumption />} />

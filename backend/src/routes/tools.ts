@@ -2,11 +2,14 @@ import { Router, Request } from 'express';
 import Tool from '../models/Tool';
 import ToolLoan from '../models/ToolLoan';
 import ToolAudit, { ToolAuditSession } from '../models/ToolAudit';
+import { ToolDamage, ToolClearance } from '../models/ToolCustody';
 import User from '../models/User';
 
 // ── /api/tools — tool register, /api/tool-loans — issue / return log ──
 export const toolRouter = Router();
 export const loanRouter = Router();
+export const damageRouter = Router();      // /api/tool-damage — damage / replacement slips
+export const clearanceRouter = Router();   // /api/tool-clearance — resignation / transfer handover
 
 const out = (d: any) => { const o = d?.toObject ? d.toObject() : d; return { ...o, id: String(o._id) }; };
 const isManager = (req: Request) => ['manager', 'deputy_manager'].includes((req as any).user?.role);
@@ -247,7 +250,14 @@ toolRouter.delete('/:id', async (req, res) => {
 
 // ─── Issue / return log ───
 const ISSUE_FIELDS = ['toolId', 'toolName', 'toolCode', 'quantity', 'accessories', 'conditionOut', 'issuedByName', 'issuedByEmpId', 'issuedToType', 'issuedToName',
-  'issuedToEmpId', 'issuedToCompany', 'issuedToPhone', 'purpose', 'workLocation', 'issueDate', 'expectedReturn'];
+  'issuedToEmpId', 'issuedToCompany', 'issuedToPhone', 'purpose', 'workLocation', 'issueDate', 'expectedReturn', 'handover', 'shift'];
+// next running number like TI-2026-007
+async function nextNo(model: any, field: string, prefix: string): Promise<string> {
+  const year = new Date().getFullYear();
+  const rows: any[] = await model.find({ [field]: new RegExp(`^${prefix}-${year}-`) }, { [field]: 1 }).lean();
+  const n = Math.max(0, ...rows.map(r => parseInt(String(r[field]).split('-')[2]) || 0)) + 1;
+  return `${prefix}-${year}-${String(n).padStart(3, '0')}`;
+}
 
 loanRouter.get('/', async (_req, res) => {
   res.json((await ToolLoan.find().sort({ createdAt: -1 }).lean()).map(out));
@@ -268,19 +278,23 @@ loanRouter.post('/', async (req, res) => {
   if (!String(body.toolName || '').trim()) return res.status(400).json({ message: 'Select the tool' });
   if (!String(body.issuedToName || '').trim()) return res.status(400).json({ message: 'Enter who the tool is given to' });
   if (!String(body.issuedByName || '').trim()) return res.status(400).json({ message: 'Select who is giving the tool' });
-  if (!body.expectedReturn) return res.status(400).json({ message: 'Enter the expected return date' });
+  body.handover = body.handover === 'Permanent' ? 'Permanent' : 'Temporary';
+  if (body.handover === 'Permanent') {
+    if (body.issuedToType !== 'Employee' && body.issuedToType !== undefined) return res.status(400).json({ message: 'Permanent custody is only for employees' });
+    body.expectedReturn = '';
+  } else {
+    body.shift = '';
+    if (!body.expectedReturn) return res.status(400).json({ message: 'Enter the expected return date' });
+  }
   body.issueDate = body.issueDate || today();
-  if (body.expectedReturn < body.issueDate) return res.status(400).json({ message: 'Expected return is before the issue date' });
+  if (body.expectedReturn && body.expectedReturn < body.issueDate) return res.status(400).json({ message: 'Expected return is before the issue date' });
   const by = await who(req);
-  const year = new Date().getFullYear();
-  const last: any = await ToolLoan.findOne({ loanNo: new RegExp(`^TI-${year}-`) }).sort({ createdAt: -1 }).lean();
-  const n = last ? (parseInt(String(last.loanNo).split('-')[2]) || 0) + 1 : 1;
   // Manager / Deputy issue directly; anyone else's entry waits for their approval
   const direct = isManager(req);
   const doc = await ToolLoan.create({
-    ...body, loanNo: `TI-${year}-${String(n).padStart(3, '0')}`, status: direct ? 'Issued' : 'Pending', recordedBy: by, recordedById: (req as any).user?.id || '',
+    ...body, loanNo: await nextNo(ToolLoan, 'loanNo', 'TI'), status: direct ? 'Issued' : 'Pending', recordedBy: by, recordedById: (req as any).user?.id || '',
     ...(direct ? { approvedBy: by, approvedAt: new Date() } : {}),
-    history: [{ action: direct ? 'Issued' : 'Requested', by, at: new Date(), comment: `to ${body.issuedToName}${body.purpose ? ` — ${body.purpose}` : ''}` }],
+    history: [{ action: direct ? 'Issued' : 'Requested', by, at: new Date(), comment: `${body.handover === 'Permanent' ? 'permanent custody ' : ''}to ${body.issuedToName}${body.shift ? ` (shift ${body.shift})` : ''}${body.purpose ? ` — ${body.purpose}` : ''}` }],
   });
   res.status(201).json(out(doc));
 });
@@ -297,6 +311,10 @@ loanRouter.put('/:id', async (req, res) => {
     const avail = (Number(tool?.quantity) || 0) - await outQty(loan.toolId, String(loan._id));
     if (Number(body.quantity) > avail) return res.status(400).json({ message: `Only ${Math.max(0, avail)} available` });
   }
+  const handover = body.handover !== undefined ? (body.handover === 'Permanent' ? 'Permanent' : 'Temporary') : (loan.handover || 'Temporary');
+  body.handover = handover;
+  if (handover === 'Permanent') body.expectedReturn = '';
+  else { body.shift = ''; const er = body.expectedReturn ?? loan.expectedReturn; if (!er) return res.status(400).json({ message: 'Enter the expected return date' }); }
   const doc = await ToolLoan.findByIdAndUpdate(req.params.id, { $set: body, $push: { history: { action: 'Edited', by: await who(req), at: new Date(), comment: '' } } }, { new: true, runValidators: true });
   res.json(out(doc));
 });
@@ -330,6 +348,7 @@ loanRouter.post('/:id/extend', async (req, res) => {
   const loan: any = await ToolLoan.findById(req.params.id).lean();
   if (!loan) return res.status(404).json({ message: 'Record not found' });
   if (loan.status !== 'Issued') return res.status(400).json({ message: 'Tool is already returned' });
+  if (loan.handover === 'Permanent') return res.status(400).json({ message: 'Permanent custody has no return date' });
   const date = String(req.body?.expectedReturn || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < loan.issueDate) return res.status(400).json({ message: 'Enter a valid new return date' });
   const comment = String(req.body?.comment || '').trim();
@@ -360,36 +379,33 @@ loanRouter.post('/:id/consume', async (req, res) => {
   res.json(out(doc));
 });
 
-// Return + inspection
-loanRouter.post('/:id/return', async (req, res) => {
-  const loan: any = await ToolLoan.findById(req.params.id).lean();
-  if (!loan) return res.status(404).json({ message: 'Record not found' });
-  if (loan.status !== 'Issued') return res.status(400).json({ message: `Already ${loan.status.toLowerCase()}` });
-  const b = req.body || {};
+// Return + inspection. Shared by the Return button, damage slips and clearances.
+// Returns { error } or { doc }. opts.keepTool = the caller updates the Tools Master itself.
+async function applyReturn(loan: any, b: any, by: string, opts: { extra?: any; action?: string; keepTool?: boolean } = {}): Promise<{ error?: string; doc?: any }> {
+  if (loan.status !== 'Issued') return { error: `${loan.loanNo} is already ${String(loan.status).toLowerCase()}` };
   const conditionIn = String(b.conditionIn || '');
   const lost = conditionIn === 'Lost';
   const qtyBack = lost ? 0 : Number(b.quantityReturned ?? loan.quantity);
-  if (!['Good', 'Needs repair', 'Damaged', 'Missing parts', 'Lost'].includes(conditionIn)) return res.status(400).json({ message: 'Select the condition found at inspection' });
-  if (!String(b.receivedByName || '').trim()) return res.status(400).json({ message: 'Select who received the tool' });
-  if (!String(b.inspectedByName || '').trim()) return res.status(400).json({ message: 'Select who inspected the tool' });
-  if (!lost && !String(b.storageLocation || '').trim()) return res.status(400).json({ message: 'Enter where the tool is kept now' });
-  if (!(qtyBack >= 0 && qtyBack <= loan.quantity)) return res.status(400).json({ message: `Returned quantity must be 0 – ${loan.quantity}` });
-  if (!lost && qtyBack === 0) return res.status(400).json({ message: 'Returned quantity is 0 — choose condition "Lost" instead' });
-  if (conditionIn !== 'Good' && !String(b.inspectionRemarks || '').trim()) return res.status(400).json({ message: 'Describe the problem found at inspection' });
+  if (!['Good', 'Needs repair', 'Damaged', 'Missing parts', 'Lost'].includes(conditionIn)) return { error: 'Select the condition found at inspection' };
+  if (!String(b.receivedByName || '').trim()) return { error: 'Select who received the tool' };
+  if (!String(b.inspectedByName || '').trim()) return { error: 'Select who inspected the tool' };
+  if (!lost && !String(b.storageLocation || '').trim()) return { error: 'Enter where the tool is kept now' };
+  if (!(qtyBack >= 0 && qtyBack <= loan.quantity)) return { error: `Returned quantity must be 0 – ${loan.quantity}` };
+  if (!lost && qtyBack === 0) return { error: 'Returned quantity is 0 — choose condition "Lost" instead' };
+  if (conditionIn !== 'Good' && !String(b.inspectionRemarks || '').trim()) return { error: `Describe the problem found on ${loan.toolName}` };
   const returnDate = String(b.returnDate || today());
   const missing = loan.quantity - qtyBack;
-  const by = await who(req);
-  const doc = await ToolLoan.findByIdAndUpdate(req.params.id, {
+  const doc = await ToolLoan.findByIdAndUpdate(String(loan._id), {
     $set: {
       status: lost ? 'Lost' : 'Returned', returnDate, conditionIn, quantityReturned: qtyBack,
       returnedByName: String(b.returnedByName || loan.issuedToName), receivedByName: String(b.receivedByName), inspectedByName: String(b.inspectedByName),
-      inspectionRemarks: String(b.inspectionRemarks || ''), storageLocation: lost ? '' : String(b.storageLocation),
+      inspectionRemarks: String(b.inspectionRemarks || ''), storageLocation: lost ? '' : String(b.storageLocation), ...(opts.extra || {}),
     },
-    $push: { history: { action: lost ? 'Lost' : 'Returned', by, at: new Date(),
+    $push: { history: { action: opts.action || (lost ? 'Lost' : 'Returned'), by, at: new Date(),
       comment: [`Condition: ${conditionIn}`, missing > 0 ? `${missing} not returned` : '', b.inspectionRemarks || '', !lost ? `kept at ${b.storageLocation}` : ''].filter(Boolean).join(' · ') } },
   }, { new: true });
   // Keep the register in line: tools not returned leave the stock, damaged ones go for repair, new storage place
-  if (loan.toolId) {
+  if (loan.toolId && !opts.keepTool) {
     const tool: any = await Tool.findById(loan.toolId).lean();
     if (tool) {
       const set: any = {};
@@ -399,7 +415,15 @@ loanRouter.post('/:id/return', async (req, res) => {
       if (Object.keys(set).length) await Tool.findByIdAndUpdate(loan.toolId, { $set: set });
     }
   }
-  res.json(out(doc));
+  return { doc };
+}
+
+loanRouter.post('/:id/return', async (req, res) => {
+  const loan: any = await ToolLoan.findById(req.params.id).lean();
+  if (!loan) return res.status(404).json({ message: 'Record not found' });
+  const r = await applyReturn(loan, req.body || {}, await who(req));
+  if (r.error) return res.status(400).json({ message: r.error });
+  res.json(out(r.doc));
 });
 
 loanRouter.delete('/:id', async (req, res) => {
@@ -410,4 +434,222 @@ loanRouter.delete('/:id', async (req, res) => {
   const doc = await ToolLoan.findByIdAndDelete(req.params.id);
   if (!doc) return res.status(404).json({ message: 'Record not found' });
   res.json({ message: 'Deleted' });
+});
+
+// ─── Damage / replacement slips ───
+const DAMAGE_CAUSES = ['Normal wear & tear', 'Accidental damage', 'Electrical fault / burnt', 'Misuse', 'Lost / stolen', 'Other'];
+const DISPOSITIONS = ['Send for repair', 'Scrap', 'Written off (lost)'];
+const nameOf = (by: string) => by.replace(/\s*\(.*\)$/, '');
+
+// Issue a register tool to an employee as the replacement of a damaged one
+async function issueReplacement(rep: any, oldLoan: any, toolId: string, by: string): Promise<{ error?: string; loan?: any }> {
+  const tool: any = await Tool.findById(toolId).lean();
+  if (!tool) return { error: 'Replacement tool not found in the Tools Master' };
+  if (tool.condition !== 'Good') return { error: `${tool.name} is ${String(tool.condition).toLowerCase()} — choose a good tool` };
+  const qty = Number(rep.quantity) || 1;
+  const avail = (Number(tool.quantity) || 0) - await outQty(toolId);
+  if (qty > avail) return { error: `Only ${Math.max(0, avail)} of ${tool.name} available — add the new tool to the Tools Master first` };
+  const loan = await ToolLoan.create({
+    loanNo: await nextNo(ToolLoan, 'loanNo', 'TI'), toolId, toolCode: tool.toolCode, toolName: tool.name, quantity: qty,
+    accessories: oldLoan?.accessories || '', conditionOut: 'Good',
+    issuedByName: nameOf(by), issuedToType: 'Employee', issuedToName: rep.employeeName, issuedToEmpId: rep.employeeEmpId,
+    issuedToCompany: oldLoan?.issuedToCompany || '', issuedToPhone: oldLoan?.issuedToPhone || '',
+    purpose: `Replacement for ${rep.toolCode || rep.toolName} (damage slip ${rep.reportNo})`, workLocation: oldLoan?.workLocation || '',
+    issueDate: today(), expectedReturn: oldLoan?.handover === 'Permanent' || !oldLoan ? '' : (oldLoan.expectedReturn > today() ? oldLoan.expectedReturn : today()),
+    handover: oldLoan?.handover || 'Permanent', shift: oldLoan?.shift || '', replacesLoanNo: rep.loanNo,
+    status: 'Issued', approvedBy: by, approvedAt: new Date(), recordedBy: by,
+    history: [{ action: 'Issued (replacement)', by, at: new Date(), comment: `replaces ${rep.toolName} — damage slip ${rep.reportNo}` }],
+  });
+  return { loan };
+}
+
+damageRouter.get('/', async (_req, res) => {
+  res.json((await ToolDamage.find().sort({ createdAt: -1 }).lean()).map(out));
+});
+
+// Raise a damage slip — anyone who can write (the holder, an engineer, the store). Goes to Manager / Deputy for approval.
+damageRouter.post('/', async (req, res) => {
+  const b = req.body || {};
+  const loan: any = await ToolLoan.findById(String(b.loanId || '')).lean();
+  if (!loan) return res.status(400).json({ message: 'Select the tool that is damaged' });
+  if (loan.status !== 'Issued') return res.status(400).json({ message: `${loan.toolName} is not with anyone now (${String(loan.status).toLowerCase()})` });
+  const open: any = await ToolDamage.findOne({ loanId: String(loan._id), status: 'Pending' }).lean();
+  if (open) return res.status(400).json({ message: `Damage slip ${open.reportNo} is already waiting for approval for this tool` });
+  const cause = String(b.cause || '');
+  if (!DAMAGE_CAUSES.includes(cause)) return res.status(400).json({ message: 'Select the cause of damage' });
+  if (!String(b.description || '').trim()) return res.status(400).json({ message: 'Describe the damage' });
+  const damageDate = /^\d{4}-\d{2}-\d{2}$/.test(String(b.damageDate || '')) ? String(b.damageDate) : today();
+  const by = await who(req);
+  const doc = await ToolDamage.create({
+    reportNo: await nextNo(ToolDamage, 'reportNo', 'TD'), loanId: String(loan._id), loanNo: loan.loanNo, toolId: loan.toolId, toolCode: loan.toolCode, toolName: loan.toolName,
+    quantity: loan.quantity, employeeName: loan.issuedToName, employeeEmpId: loan.issuedToEmpId, damageDate, cause, description: String(b.description).trim(),
+    workLocation: String(b.workLocation || ''), replacementNeeded: b.replacementNeeded !== false, status: 'Pending', raisedBy: by, raisedById: (req as any).user?.id || '',
+    history: [{ action: 'Damage reported', by, at: new Date(), comment: `${cause} — ${String(b.description).trim()}` }],
+  });
+  await ToolLoan.findByIdAndUpdate(String(loan._id), { $push: { history: { action: 'Damage reported', by, at: new Date(), comment: `slip ${doc.reportNo}: ${cause}` } } });
+  res.status(201).json(out(doc));
+});
+
+// Approve / reject — Manager & Deputy only. Approve closes the old issue, decides repair / scrap and (optionally) issues the new tool.
+damageRouter.post('/:id/decision', async (req, res) => {
+  if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can approve damage slips' });
+  const rep: any = await ToolDamage.findById(req.params.id).lean();
+  if (!rep) return res.status(404).json({ message: 'Damage slip not found' });
+  if (rep.status !== 'Pending') return res.status(400).json({ message: `Already ${String(rep.status).toLowerCase()}` });
+  const b = req.body || {};
+  const decision = String(b.decision || ''), comment = String(b.comment || '').trim();
+  if (!['Approved', 'Rejected'].includes(decision)) return res.status(400).json({ message: 'Decision must be Approved or Rejected' });
+  const by = await who(req);
+  if (decision === 'Rejected') {
+    if (!comment) return res.status(400).json({ message: 'Give a reason for rejecting' });
+    const doc = await ToolDamage.findByIdAndUpdate(req.params.id, { $set: { status: 'Rejected', decidedBy: by, decidedAt: new Date(), decisionComment: comment },
+      $push: { history: { action: 'Rejected', by, at: new Date(), comment } } }, { new: true });
+    await ToolLoan.findByIdAndUpdate(rep.loanId, { $push: { history: { action: 'Damage slip rejected', by, at: new Date(), comment: `${rep.reportNo}: ${comment}` } } });
+    return res.json(out(doc));
+  }
+  const lost = rep.cause === 'Lost / stolen';
+  const disposition = lost ? 'Written off (lost)' : String(b.disposition || '');
+  if (!DISPOSITIONS.includes(disposition)) return res.status(400).json({ message: 'Choose what happens to the damaged tool (repair or scrap)' });
+  const loan: any = await ToolLoan.findById(rep.loanId).lean();
+  if (!loan) return res.status(400).json({ message: 'The issue record of this tool was deleted' });
+  const toolId = String(b.replacementToolId || '');
+  if (toolId && toolId === loan.toolId && disposition !== 'Send for repair') return res.status(400).json({ message: 'The damaged tool itself can\'t be the replacement' });
+  // 1. close the old issue
+  const scrap = disposition === 'Scrap';
+  const r = await applyReturn(loan, {
+    conditionIn: lost ? 'Lost' : 'Damaged', quantityReturned: lost ? 0 : loan.quantity, returnDate: today(), returnedByName: loan.issuedToName,
+    receivedByName: nameOf(by), inspectedByName: nameOf(by), inspectionRemarks: `${rep.cause}: ${rep.description}${comment ? ` · ${comment}` : ''}`,
+    storageLocation: scrap ? 'Scrapped' : 'Under repair',
+  }, by, { extra: { damageReportNo: rep.reportNo }, action: `Closed by damage slip ${rep.reportNo}`, keepTool: true });
+  if (r.error) return res.status(400).json({ message: r.error });
+  // 2. Tools Master: repair → under repair (single unit), scrap / lost → leaves the stock
+  if (loan.toolId) {
+    const tool: any = await Tool.findById(loan.toolId).lean();
+    if (tool) {
+      const q = Number(tool.quantity) || 0, lq = Number(loan.quantity) || 1;
+      const set: any = {};
+      if (disposition === 'Send for repair') { if (q <= lq) set.condition = 'Under repair'; set.remarks = [tool.remarks, `${today()}: ${lq} sent for repair (${rep.reportNo})`].filter(Boolean).join(' | '); }
+      else if (q > lq) set.quantity = q - lq;
+      else { set.condition = 'Out of service'; set.remarks = [tool.remarks, `${today()}: ${scrap ? 'scrapped' : 'lost'} (${rep.reportNo})`].filter(Boolean).join(' | '); }
+      await Tool.findByIdAndUpdate(loan.toolId, { $set: set });
+    }
+  }
+  // 3. replacement now (optional)
+  let newLoan: any = null;
+  if (toolId) {
+    const x = await issueReplacement(rep, loan, toolId, by);
+    if (x.error) {
+      const doc = await ToolDamage.findByIdAndUpdate(req.params.id, { $set: { status: 'Approved', decidedBy: by, decidedAt: new Date(), decisionComment: comment, disposition },
+        $push: { history: { action: `Approved — ${disposition}`, by, at: new Date(), comment: `${comment}${comment ? ' · ' : ''}replacement not issued: ${x.error}` } } }, { new: true });
+      return res.json({ ...out(doc), warning: `Approved, but the replacement was not issued: ${x.error}` });
+    }
+    newLoan = x.loan;
+  }
+  const status = newLoan ? 'Replaced' : rep.replacementNeeded ? 'Approved' : 'Closed';
+  const doc = await ToolDamage.findByIdAndUpdate(req.params.id, {
+    $set: { status, decidedBy: by, decidedAt: new Date(), decisionComment: comment, disposition,
+      ...(newLoan ? { replacementToolId: newLoan.toolId, replacementToolCode: newLoan.toolCode, replacementToolName: newLoan.toolName, replacementLoanNo: newLoan.loanNo, replacedAt: today() } : {}) },
+    $push: { history: { $each: [{ action: `Approved — ${disposition}`, by, at: new Date(), comment }, ...(newLoan ? [{ action: 'Replacement issued', by, at: new Date(), comment: `${newLoan.toolCode} ${newLoan.toolName} (${newLoan.loanNo})` }] : [])] } },
+  }, { new: true });
+  res.json(out(doc));
+});
+
+// Issue the replacement later (approved slip waiting for a new tool)
+damageRouter.post('/:id/replace', async (req, res) => {
+  if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can issue the replacement' });
+  const rep: any = await ToolDamage.findById(req.params.id).lean();
+  if (!rep) return res.status(404).json({ message: 'Damage slip not found' });
+  if (rep.status !== 'Approved') return res.status(400).json({ message: rep.status === 'Pending' ? 'Approve the slip first' : `Slip is ${String(rep.status).toLowerCase()}` });
+  const toolId = String(req.body?.toolId || '');
+  if (!toolId) return res.status(400).json({ message: 'Select the new tool' });
+  const by = await who(req);
+  const oldLoan: any = await ToolLoan.findById(rep.loanId).lean();
+  const x = await issueReplacement(rep, oldLoan, toolId, by);
+  if (x.error) return res.status(400).json({ message: x.error });
+  const doc = await ToolDamage.findByIdAndUpdate(req.params.id, {
+    $set: { status: 'Replaced', replacementToolId: x.loan.toolId, replacementToolCode: x.loan.toolCode, replacementToolName: x.loan.toolName, replacementLoanNo: x.loan.loanNo, replacedAt: today() },
+    $push: { history: { action: 'Replacement issued', by, at: new Date(), comment: `${x.loan.toolCode} ${x.loan.toolName} (${x.loan.loanNo})` } },
+  }, { new: true });
+  res.json(out(doc));
+});
+
+// Close an approved slip without a replacement
+damageRouter.post('/:id/close', async (req, res) => {
+  if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can close a damage slip' });
+  const rep: any = await ToolDamage.findById(req.params.id).lean();
+  if (!rep || rep.status !== 'Approved') return res.status(400).json({ message: 'Only an approved slip waiting for replacement can be closed' });
+  const comment = String(req.body?.comment || '').trim();
+  if (!comment) return res.status(400).json({ message: 'Give a reason (e.g. replacement not required)' });
+  const doc = await ToolDamage.findByIdAndUpdate(req.params.id, { $set: { status: 'Closed' }, $push: { history: { action: 'Closed without replacement', by: await who(req), at: new Date(), comment } } }, { new: true });
+  res.json(out(doc));
+});
+
+damageRouter.delete('/:id', async (req, res) => {
+  const rep: any = await ToolDamage.findById(req.params.id).lean();
+  if (!rep) return res.status(404).json({ message: 'Damage slip not found' });
+  const own = rep.status === 'Pending' && rep.raisedById && rep.raisedById === (req as any).user?.id;
+  if (!own && !(isManager(req) && ['Pending', 'Rejected'].includes(rep.status))) return res.status(403).json({ message: 'Only a pending or rejected slip can be deleted (by the Manager / Deputy, or the person who raised it)' });
+  await ToolDamage.findByIdAndDelete(req.params.id);
+  res.json({ message: 'Deleted' });
+});
+
+// ─── Clearance (resignation / transfer): every tool the employee holds is handed back in one go ───
+const CLEAR_REASONS = ['Resignation', 'Termination', 'Transfer', 'End of contract', 'Long leave / vacation', 'Other'];
+const holderMatch = (l: any, empId: string, name: string) => l.issuedToType === 'Employee' || !l.issuedToType
+  ? (empId ? l.issuedToEmpId === empId : false) || (!l.issuedToEmpId && String(l.issuedToName).trim().toLowerCase() === name.trim().toLowerCase())
+  : false;
+
+clearanceRouter.get('/', async (_req, res) => {
+  res.json((await ToolClearance.find().sort({ createdAt: -1 }).lean()).map(out));
+});
+
+clearanceRouter.post('/', async (req, res) => {
+  if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can record a tool clearance' });
+  const b = req.body || {};
+  const empId = String(b.employeeEmpId || ''), name = String(b.employeeName || '').trim();
+  if (!name) return res.status(400).json({ message: 'Select the employee' });
+  if (!CLEAR_REASONS.includes(String(b.reason))) return res.status(400).json({ message: 'Select the reason' });
+  if (!String(b.receivedByName || '').trim() || !String(b.inspectedByName || '').trim()) return res.status(400).json({ message: 'Select who received and who inspected the tools' });
+  const open = (await ToolLoan.find({ status: 'Issued' }).lean() as any[]).filter(l => holderMatch(l, empId, name));
+  if (!open.length) return res.status(400).json({ message: `${name} has no tools to hand over` });
+  const items: any[] = Array.isArray(b.items) ? b.items : [];
+  const missing = open.filter(l => !items.some(i => i.loanId === String(l._id)));
+  if (missing.length) return res.status(400).json({ message: `Record the condition of every tool — missing: ${missing.map(l => l.toolName).join(', ')}` });
+  const pendingSlip: any = await ToolDamage.findOne({ loanId: { $in: open.map(l => String(l._id)) }, status: 'Pending' }).lean();
+  if (pendingSlip) return res.status(400).json({ message: `Decide damage slip ${pendingSlip.reportNo} first` });
+  // validate everything before changing anything
+  for (const l of open) {
+    const i = items.find(x => x.loanId === String(l._id));
+    const c = String(i.conditionIn || '');
+    if (!['Good', 'Needs repair', 'Damaged', 'Missing parts', 'Lost'].includes(c)) return res.status(400).json({ message: `Select the condition of ${l.toolName}` });
+    if (c !== 'Good' && !String(i.remarks || '').trim()) return res.status(400).json({ message: `Describe the problem with ${l.toolName}` });
+    if (c !== 'Lost' && !String(b.storageLocation || '').trim()) return res.status(400).json({ message: 'Enter where the returned tools are kept' });
+  }
+  const by = await who(req);
+  const clearanceNo = await nextNo(ToolClearance, 'clearanceNo', 'TC');
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.clearanceDate || '')) ? String(b.clearanceDate) : today();
+  const done: any[] = [];
+  for (const l of open) {
+    const i = items.find(x => x.loanId === String(l._id));
+    const r = await applyReturn(l, { conditionIn: i.conditionIn, quantityReturned: i.conditionIn === 'Lost' ? 0 : (i.quantityReturned ?? l.quantity), returnDate: date,
+      returnedByName: name, receivedByName: b.receivedByName, inspectedByName: b.inspectedByName, inspectionRemarks: i.remarks || `${b.reason} clearance`, storageLocation: b.storageLocation },
+      by, { extra: { clearanceNo }, action: `Handed back — ${b.reason} clearance ${clearanceNo}` });
+    if (r.error) return res.status(400).json({ message: `${l.toolName}: ${r.error}`, partial: done.map(d => d.loanNo) });
+    done.push({ loanId: String(l._id), loanNo: l.loanNo, toolCode: l.toolCode, toolName: l.toolName, quantity: l.quantity, handover: l.handover || 'Temporary',
+      conditionIn: r.doc.conditionIn, quantityReturned: r.doc.quantityReturned, remarks: r.doc.inspectionRemarks });
+  }
+  const clean = done.every(d => d.conditionIn === 'Good' && d.quantityReturned === d.quantity);
+  const doc = await ToolClearance.create({
+    clearanceNo, employeeName: name, employeeEmpId: empId, reason: b.reason, lastWorkingDay: String(b.lastWorkingDay || ''), clearanceDate: date,
+    receivedByName: b.receivedByName, inspectedByName: b.inspectedByName, storageLocation: String(b.storageLocation || ''), items: done,
+    result: clean ? 'Cleared' : 'Cleared with remarks', remarks: String(b.remarks || ''), recordedBy: by,
+  });
+  res.status(201).json(out(doc));
+});
+
+clearanceRouter.delete('/:id', async (req, res) => {
+  if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can delete a clearance record' });
+  const doc = await ToolClearance.findByIdAndDelete(req.params.id);
+  if (!doc) return res.status(404).json({ message: 'Not found' });
+  res.json({ message: 'Deleted (the tool returns stay recorded in the Tools Log)' });
 });
