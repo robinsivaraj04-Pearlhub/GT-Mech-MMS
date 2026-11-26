@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Eye, EyeOff, Zap, Shield, Lock, User, AlertCircle, Wrench, Cpu, Gauge, HardHat, BarChart3, ArrowRight, Sun } from 'lucide-react';
+import { Eye, EyeOff, Zap, Shield, Lock, User, AlertCircle, Wrench, Cpu, Gauge, HardHat, BarChart3, ArrowRight, Sun, CheckCircle2 } from 'lucide-react';
 import { DEPT_NAME, COMPANY_NAME, COMPANY_LOC } from '../config/dept';
 
-// Login: bright "sunrise over a smart solar-glass plant" illustration (original SVG, animated) + clean sign-in card.
+// Login: full-page photo (glass factory, solar panels, green campus — /login-bg.jpg) with headline + live cards on the left,
+// brand, sign-in card and future-of-maintenance tiles on the right.
 
 const QUOTES = [
   { text: 'An ounce of prevention is worth a pound of cure.', author: 'Benjamin Franklin' },
@@ -14,114 +15,6 @@ const QUOTES = [
   { text: 'Excellence is never an accident — it is the result of high intention and skilful execution.', author: 'Aristotle' },
 ];
 const AREAS: [typeof Zap, string][] = [[Zap, 'Electrical'], [Gauge, 'Instrumentation'], [Cpu, 'Automation'], [Wrench, 'Maintenance'], [HardHat, 'Safety'], [BarChart3, 'Analytics']];
-
-// ── Hero illustration: sunrise, glass factory, solar field, wind turbines, power lines with flowing energy, live HUD cards ──
-function Hero() {
-  const panels = Array.from({ length: 3 }, (_, r) => Array.from({ length: 6 - r }, (_, c) => ({ r, c })));
-  const turbine = (x: number, y: number, s: number, dur: string) => (
-    <g transform={`translate(${x} ${y}) scale(${s})`}>
-      <path d="M-3 0 L3 0 L1.6 -120 L-1.6 -120 Z" fill="#E2E8F0"/>
-      <g transform="translate(0 -120)">
-        <g>
-          <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur={dur} repeatCount="indefinite"/>
-          {[0, 120, 240].map(a => <path key={a} transform={`rotate(${a})`} d="M0 0 C 6 -18, 5 -46, 0 -62 C -3 -46, -4 -18, 0 0 Z" fill="#F8FAFC"/>)}
-        </g>
-        <circle r="4.5" fill="#CBD5E1"/>
-      </g>
-    </g>
-  );
-  return (
-    <svg viewBox="0 0 800 520" style={{ width: '100%', height: '100%', display: 'block' }} preserveAspectRatio="xMidYMax slice" role="img" aria-label="Sunrise over a smart solar glass plant">
-      <defs>
-        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#3B82F6"/><stop offset=".55" stopColor="#7DD3FC"/><stop offset=".78" stopColor="#FDE68A"/></linearGradient>
-        <radialGradient id="sunGlow" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#FEF3C7" stopOpacity=".95"/><stop offset=".35" stopColor="#FCD34D" stopOpacity=".55"/><stop offset="1" stopColor="#FB923C" stopOpacity="0"/></radialGradient>
-        <linearGradient id="hill1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#1D4ED8"/><stop offset="1" stopColor="#1E3A8A"/></linearGradient>
-        <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#0F2A6B"/><stop offset="1" stopColor="#0B1B47"/></linearGradient>
-        <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#BAE6FD"/><stop offset=".5" stopColor="#38BDF8"/><stop offset="1" stopColor="#0EA5E9"/></linearGradient>
-        <linearGradient id="panel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#1E40AF"/><stop offset="1" stopColor="#172554"/></linearGradient>
-        <linearGradient id="shine" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#fff" stopOpacity="0"/><stop offset=".5" stopColor="#fff" stopOpacity=".55"/><stop offset="1" stopColor="#fff" stopOpacity="0"/>
-          <animate attributeName="x1" values="-1;1.2" dur="4.5s" repeatCount="indefinite"/><animate attributeName="x2" values="0;2.2" dur="4.5s" repeatCount="indefinite"/>
-        </linearGradient>
-        <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="6" stdDeviation="8" floodColor="#0F172A" floodOpacity=".25"/></filter>
-      </defs>
-
-      <rect width="800" height="520" fill="url(#sky)"/>
-      {/* sun */}
-      <circle cx="560" cy="300" r="190" fill="url(#sunGlow)"><animate attributeName="r" values="180;200;180" dur="6s" repeatCount="indefinite"/></circle>
-      <circle cx="560" cy="300" r="58" fill="#FEF3C7"/>
-      {Array.from({ length: 12 }, (_, i) => <line key={i} x1="560" y1="300" x2={560 + Math.cos(i * Math.PI / 6) * 135} y2={300 + Math.sin(i * Math.PI / 6) * 135} stroke="#FEF9C3" strokeOpacity=".28" strokeWidth="3" strokeLinecap="round"/>)}
-      {/* light clouds */}
-      <g fill="#fff" opacity=".55"><ellipse cx="160" cy="110" rx="70" ry="14"><animate attributeName="cx" values="140;190;140" dur="18s" repeatCount="indefinite"/></ellipse><ellipse cx="660" cy="90" rx="55" ry="11"><animate attributeName="cx" values="680;630;680" dur="22s" repeatCount="indefinite"/></ellipse></g>
-
-      {/* hills */}
-      <path d="M0 330 C 120 290, 230 300, 330 322 C 430 344, 520 300, 640 306 C 720 310, 770 320, 800 316 L800 520 L0 520 Z" fill="url(#hill1)" opacity=".85"/>
-      {/* wind turbines */}
-      {turbine(640, 322, .62, '7s')}{turbine(700, 318, .5, '5.5s')}{turbine(745, 320, .42, '6.5s')}
-
-      {/* transmission tower + lines with flowing energy */}
-      <g stroke="#E0F2FE" strokeWidth="1.6" fill="none" opacity=".9">
-        <path d="M86 340 L104 200 L122 340 M92 300 L116 300 M96 268 L112 268 M100 236 L108 236 M88 214 L120 214 M92 300 L112 268 M116 300 L96 268"/>
-      </g>
-      <path id="wire1" d="M104 214 C 220 250, 300 246, 420 228 C 520 214, 600 230, 800 226" stroke="#E0F2FE" strokeOpacity=".7" strokeWidth="1.2" fill="none"/>
-      <path id="wire2" d="M0 236 C 40 230, 70 222, 104 214" stroke="#E0F2FE" strokeOpacity=".7" strokeWidth="1.2" fill="none"/>
-      {[0, 1.3, 2.6].map(d => <circle key={d} r="3.2" fill="#FDE047"><animateMotion dur="4s" begin={`${d}s`} repeatCount="indefinite"><mpath href="#wire1"/></animateMotion></circle>)}
-
-      {/* glass factory */}
-      <g filter="url(#soft)">
-        <rect x="190" y="250" width="240" height="100" rx="6" fill="#E2E8F0"/>
-        <rect x="200" y="260" width="220" height="62" rx="3" fill="url(#glass)"/>
-        {Array.from({ length: 10 }, (_, i) => <line key={i} x1={200 + i * 22} y1="260" x2={200 + i * 22} y2="322" stroke="#E0F2FE" strokeOpacity=".7"/>)}
-        <line x1="200" y1="291" x2="420" y2="291" stroke="#E0F2FE" strokeOpacity=".7"/>
-        <rect x="200" y="260" width="220" height="62" fill="url(#shine)"/>
-        <rect x="230" y="200" width="70" height="52" rx="4" fill="#F1F5F9"/>
-        <rect x="238" y="208" width="54" height="34" rx="2" fill="url(#glass)"/>
-        <rect x="320" y="222" width="36" height="30" rx="3" fill="#F8FAFC"/>
-        <rect x="340" y="160" width="12" height="64" rx="2" fill="#F8FAFC"/>
-        <circle cx="346" cy="156" r="5" fill="#22C55E"><animate attributeName="opacity" values="1;.3;1" dur="1.6s" repeatCount="indefinite"/></circle>
-        <rect x="232" y="330" width="36" height="20" fill="#94A3B8"/><rect x="370" y="330" width="36" height="20" fill="#94A3B8"/>
-      </g>
-
-      {/* ground + solar field */}
-      <path d="M0 360 C 200 345, 600 345, 800 362 L800 520 L0 520 Z" fill="url(#ground)"/>
-      {panels.map(row => row.map(({ r, c }) => {
-        const w = 92 + r * 18, gap = 10 + r * 4, y = 380 + r * 44, x0 = 400 - ((6 - r) * (w + gap)) / 2 + 40;
-        const x = x0 + c * (w + gap);
-        return (
-          <g key={`${r}-${c}`}>
-            <path d={`M${x + 10} ${y} L${x + w} ${y} L${x + w - 8} ${y + 30 + r * 4} L${x} ${y + 30 + r * 4} Z`} fill="url(#panel)" stroke="#60A5FA" strokeOpacity=".6"/>
-            <path d={`M${x + 10} ${y} L${x + w} ${y} L${x + w - 8} ${y + 30 + r * 4} L${x} ${y + 30 + r * 4} Z`} fill="url(#shine)" opacity=".8"/>
-            {[1, 2, 3].map(k => <line key={k} x1={x + 10 - (k * 10) / 4 + (w - 10) * 0} y1={y + (k * (30 + r * 4)) / 4} x2={x + w - (k * 8) / 4} y2={y + (k * (30 + r * 4)) / 4} stroke="#93C5FD" strokeOpacity=".35"/>)}
-            <line x1={x + w / 2} y1={y + 30 + r * 4} x2={x + w / 2} y2={y + 40 + r * 4} stroke="#475569" strokeWidth="2"/>
-          </g>
-        );
-      }))}
-
-      {/* live HUD cards */}
-      <g filter="url(#soft)" fontFamily="Inter, Arial, sans-serif">
-        <g transform="translate(40 140)">
-          <animateTransform attributeName="transform" type="translate" values="40 140;40 132;40 140" dur="5s" repeatCount="indefinite"/>
-          <rect width="150" height="58" rx="12" fill="#fff" fillOpacity=".92"/>
-          <circle cx="22" cy="29" r="12" fill="#DCFCE7"/><path d="M16 29 l4 4 l8 -9" stroke="#16A34A" strokeWidth="2.6" fill="none" strokeLinecap="round"/>
-          <text x="42" y="25" fontSize="10" fill="#64748B">Plant uptime</text><text x="42" y="43" fontSize="16" fontWeight="800" fill="#0F172A">99.2%</text>
-        </g>
-        <g transform="translate(610 96)">
-          <animateTransform attributeName="transform" type="translate" values="610 96;610 104;610 96" dur="6s" repeatCount="indefinite"/>
-          <rect width="160" height="58" rx="12" fill="#fff" fillOpacity=".92"/>
-          <circle cx="22" cy="29" r="12" fill="#FEF3C7"/><path d="M23 19 l-6 11 h6 l-2 9 l7 -12 h-6 z" fill="#F59E0B"/>
-          <text x="42" y="25" fontSize="10" fill="#64748B">Solar energy today</text><text x="42" y="43" fontSize="16" fontWeight="800" fill="#0F172A">+12.4%</text>
-        </g>
-        <g transform="translate(430 150)">
-          <animateTransform attributeName="transform" type="translate" values="430 150;430 142;430 150" dur="4.5s" repeatCount="indefinite"/>
-          <rect width="136" height="50" rx="12" fill="#fff" fillOpacity=".92"/>
-          <text x="14" y="21" fontSize="10" fill="#64748B">PM completed</text>
-          <rect x="14" y="30" width="108" height="7" rx="3.5" fill="#E2E8F0"/>
-          <rect x="14" y="30" width="96" height="7" rx="3.5" fill="#3B82F6"><animate attributeName="width" values="20;96;96" dur="5s" repeatCount="indefinite"/></rect>
-        </g>
-      </g>
-    </svg>
-  );
-}
 
 // ── Future-of-maintenance illustrations (original SVG, animated) ──
 const RobotArm = () => (
@@ -218,25 +111,28 @@ export default function Login() {
   return (
     <>
       <style>{`
-        .lg-wrap { min-height: 100vh; display: flex; background: #F1F5F9; font-family: Inter, system-ui, sans-serif; }
-        .lg-hero { flex: 1 1 58%; position: relative; overflow: hidden; display: flex; flex-direction: column; min-height: 100vh;
-          background: linear-gradient(180deg, #1E3A8A 0%, #2B5FD9 30%, #3B82F6 46%, #3B82F6 100%); }
-        .lg-art { position: absolute; left: 0; right: 0; bottom: 0; height: 58%; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14%); mask-image: linear-gradient(to bottom, transparent 0, #000 14%); }
-        .lg-copy { position: relative; z-index: 2; padding: 40px 48px 0; color: #fff; }
-        .lg-side { flex: 0 0 42%; display: flex; align-items: center; justify-content: center; padding: 32px 24px;
-          background: radial-gradient(circle at 85% 8%, #DBEAFE 0, transparent 42%), radial-gradient(circle at 10% 95%, #FEF3C7 0, transparent 42%), linear-gradient(180deg, #EFF6FF 0%, #F8FAFC 55%, #FFFBEB 100%); }
+        .lg-wrap { min-height: 100vh; display: flex; position: relative; font-family: Inter, system-ui, sans-serif; background: #3B82F6 url(/login-bg.jpg) center / cover no-repeat; }
+        .lg-wrap::before { content: ''; position: absolute; inset: 0; pointer-events: none;
+          background: linear-gradient(90deg, rgba(23,64,175,.78) 0%, rgba(29,78,216,.55) 32%, rgba(37,99,235,.18) 52%, rgba(255,255,255,0) 62%, rgba(255,255,255,.18) 100%); }
+        .lg-hero { flex: 1 1 58%; position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; }
+        .lg-copy { position: relative; z-index: 2; padding: 44px 56px 0; color: #fff; }
+        .lg-live { display: flex; gap: 14px; flex-wrap: wrap; padding: 26px 56px 0; position: relative; z-index: 2; }
+        .lg-livecard { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 16px; background: rgba(255,255,255,.9); backdrop-filter: blur(10px);
+          box-shadow: 0 14px 30px -14px rgba(15,23,42,.45); color: #0F172A; animation: lg-float 5s ease-in-out infinite; }
+        .lg-side { flex: 0 0 42%; position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; padding: 32px 24px; }
         .lg-col { width: 100%; max-width: 520px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
         .lg-brand { width: 100%; max-width: 440px; display: flex; flex-direction: column; align-items: center; gap: 10px; animation: lg-up .5s ease both; }
         .lg-logo { width: 100%; box-sizing: border-box; display: flex; justify-content: center; background: #fff; border-radius: 18px; padding: 16px 26px; box-shadow: 0 12px 30px -12px rgba(15,23,42,.18), 0 0 0 1px rgba(226,232,240,.8); }
         .lg-portal { text-align: center; line-height: 1.35; }
+        .lg-portal { background: rgba(255,255,255,.82); backdrop-filter: blur(8px); border-radius: 12px; padding: 6px 16px; box-shadow: 0 8px 20px -14px rgba(15,23,42,.4); }
         .lg-portal-name { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 800; color: #1E3A8A; letter-spacing: .2px; }
-        .lg-portal-co { font-size: 12px; color: #64748B; margin-top: 2px; }
-        .lg-logo img { height: 64px; max-width: 100%; display: block; }
+        .lg-portal-co { font-size: 11.5px; color: #475569; margin-top: 1px; white-space: nowrap; }
+        .lg-logo img { height: 86px; max-width: 100%; display: block; }
         .lg-future { width: 100%; }
-        .lg-future-head { text-align: center; font-size: 12.5px; color: #475569; margin-bottom: 10px; }
+        .lg-future-head { text-align: center; font-size: 12.5px; color: #334155; margin: 0 auto 10px; width: fit-content; padding: 4px 14px; border-radius: 999px; background: rgba(255,255,255,.85); backdrop-filter: blur(6px); }
         .lg-future-head span { font-weight: 800; background: linear-gradient(90deg,#2563EB,#7C3AED,#0891B2); -webkit-background-clip: text; background-clip: text; color: transparent; }
         .lg-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-        .lg-tile { background: #fff; border-radius: 14px; padding: 10px 10px 12px; text-align: center; box-shadow: 0 8px 22px -14px rgba(15,23,42,.25), 0 0 0 1px rgba(226,232,240,.8); animation: lg-up .6s ease both; transition: transform .2s; }
+        .lg-tile { background: rgba(255,255,255,.95); backdrop-filter: blur(6px); border-radius: 14px; padding: 10px 10px 12px; text-align: center; box-shadow: 0 8px 22px -14px rgba(15,23,42,.25), 0 0 0 1px rgba(226,232,240,.8); animation: lg-up .6s ease both; transition: transform .2s; }
         .lg-tile:hover { transform: translateY(-3px); }
         .lg-tile-art { height: 78px; border-radius: 10px; margin-bottom: 8px; padding: 4px; }
         .lg-card { width: 100%; max-width: 440px; background: #fff; border-radius: 22px; padding: 34px 34px 26px; box-shadow: 0 20px 50px -12px rgba(15,23,42,.18), 0 0 0 1px rgba(226,232,240,.8); animation: lg-up .6s ease both; }
@@ -246,27 +142,35 @@ export default function Login() {
           background: linear-gradient(90deg, #2563EB, #0EA5E9, #2563EB); background-size: 200% 100%; animation: lg-flow 6s linear infinite; box-shadow: 0 10px 24px -8px rgba(37,99,235,.55); transition: transform .15s; }
         .lg-btn:hover { transform: translateY(-1px); } .lg-btn:disabled { opacity: .7; cursor: default; transform: none; }
         .lg-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.28); backdrop-filter: blur(6px); }
+        @keyframes lg-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
         @keyframes lg-up { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
         @keyframes lg-flow { from { background-position: 0% 0; } to { background-position: 200% 0; } }
-        @media (min-width: 901px) and (max-height: 880px) {
+        @media (min-width: 901px) and (max-height: 980px) {
           .lg-side { padding: 16px 24px; } .lg-col { gap: 12px; }
-          .lg-logo { padding: 10px 20px; } .lg-logo img { height: 46px; } .lg-brand { gap: 6px; }
+          .lg-logo { padding: 8px 18px; } .lg-logo img { height: 64px; } .lg-brand { gap: 6px; } .lg-copy { padding-top: 30px; } .lg-live { padding-top: 16px; }
           .lg-card { padding: 24px 28px 18px; } .lg-card form { gap: 12px !important; }
           .lg-tile-art { height: 50px; margin-bottom: 5px; } .lg-tile { padding: 7px 8px 8px; } .lg-col { gap: 10px; } .lg-future-head { margin-bottom: 6px; }
         }
+        @media (min-width: 901px) and (max-height: 800px) {
+          .lg-logo img { height: 50px; } .lg-logo { padding: 6px 16px; }
+          .lg-card { padding: 20px 26px 14px; } .lg-card > div:first-child { margin-bottom: 14px !important; }
+          .lg-tile-art { height: 42px; } .lg-tile-sub { display: none; }
+        }
         @media (max-width: 900px) {
           .lg-wrap { flex-direction: column; }
-          .lg-hero { min-height: 400px; flex: 0 0 auto; } .lg-art { height: 50%; }
+          .lg-wrap { background: #F1F5F9; overflow-x: hidden; }
+          .lg-wrap::before { display: none; }
+          .lg-hero { min-height: 340px; flex: 0 0 auto; background: linear-gradient(180deg, rgba(23,64,175,.72) 0%, rgba(29,78,216,.3) 55%, rgba(241,245,249,0) 80%, #F1F5F9 100%), url(/login-bg-sm.jpg) 30% center / cover no-repeat; }
+          .lg-portal-co { white-space: normal; }
           .lg-copy { padding: 24px 20px 0; } .lg-copy h1 { font-size: 26px !important; } .lg-hide-sm { display: none !important; }
-          .lg-side { flex: 1 0 auto; padding: 20px 16px 32px; margin-top: -40px; background: transparent; position: relative; z-index: 3; }
-          .lg-logo img { height: 46px; } .lg-tiles { grid-template-columns: repeat(2, 1fr); }
+          .lg-side { flex: 1 0 auto; padding: 0 16px 32px; margin-top: -70px; position: relative; z-index: 3; }
+          .lg-logo img { height: 60px; } .lg-tiles { grid-template-columns: repeat(2, 1fr); }
         }
       `}</style>
 
       <div className="lg-wrap">
         {/* LEFT — sunrise over the plant */}
         <div className="lg-hero">
-          <div className="lg-art"><Hero/></div>
           <div className="lg-copy">
             <div className="lg-pill" style={{ marginBottom: 14, marginTop: 8 }}><Sun size={13}/> Powering clean energy with solar glass</div>
             <h1 style={{ fontSize: 40, lineHeight: 1.12, fontWeight: 900, margin: '0 0 12px', letterSpacing: -.5, textShadow: '0 2px 14px rgba(15,23,42,.25)', maxWidth: 560 }}>
@@ -279,8 +183,16 @@ export default function Login() {
               {AREAS.map(([I, t]) => <span key={t} className="lg-pill"><I size={12}/> {t}</span>)}
             </div>
           </div>
-          <div className="lg-hide-sm" style={{ position: 'relative', zIndex: 2, marginTop: 'auto', padding: '0 48px 28px' }}>
-            <div style={{ maxWidth: 520, padding: '12px 16px', borderRadius: 14, background: 'rgba(15,23,42,.38)', border: '1px solid rgba(255,255,255,.18)', backdropFilter: 'blur(8px)', color: '#fff', transition: 'opacity .38s', opacity: visible ? 1 : 0 }}>
+          <div className="lg-live lg-hide-sm">
+            <div className="lg-livecard"><span style={{ width: 34, height: 34, borderRadius: 10, background: '#DCFCE7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><CheckCircle2 size={20} color="#16A34A"/></span>
+              <div><div style={{ fontSize: 11, color: '#64748B' }}>Plant uptime</div><div style={{ fontSize: 19, fontWeight: 900 }}>99.2%</div></div></div>
+            <div className="lg-livecard" style={{ animationDelay: '.8s', minWidth: 170 }}><span style={{ width: 34, height: 34, borderRadius: 10, background: '#DBEAFE', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><BarChart3 size={18} color="#2563EB"/></span>
+              <div style={{ flex: 1 }}><div style={{ fontSize: 11, color: '#64748B' }}>PM completed</div><div style={{ height: 7, borderRadius: 4, background: '#E2E8F0', marginTop: 6, overflow: 'hidden' }}><div style={{ height: '100%', width: '88%', borderRadius: 4, background: 'linear-gradient(90deg,#2563EB,#0EA5E9)' }}/></div></div></div>
+            <div className="lg-livecard" style={{ animationDelay: '1.6s' }}><span style={{ width: 34, height: 34, borderRadius: 10, background: '#FEF3C7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Zap size={18} color="#F59E0B" fill="#F59E0B"/></span>
+              <div><div style={{ fontSize: 11, color: '#64748B' }}>Solar energy today</div><div style={{ fontSize: 19, fontWeight: 900 }}>+12.4% <span style={{ fontSize: 12, color: '#16A34A' }}>▲</span></div></div></div>
+          </div>
+          <div className="lg-hide-sm" style={{ position: 'relative', zIndex: 2, marginTop: 'auto', padding: '0 56px 28px' }}>
+            <div style={{ maxWidth: 520, padding: '12px 16px', borderRadius: 14, background: 'rgba(15,23,42,.45)', border: '1px solid rgba(255,255,255,.18)', backdropFilter: 'blur(8px)', color: '#fff', transition: 'opacity .38s', opacity: visible ? 1 : 0 }}>
               <div style={{ fontSize: 13, fontStyle: 'italic', lineHeight: 1.5 }}>“{q.text}”</div>
               {q.author && <div style={{ fontSize: 11, opacity: .75, marginTop: 4 }}>— {q.author}</div>}
             </div>
@@ -345,7 +257,7 @@ export default function Login() {
                 <div key={t} className="lg-tile" style={{ animationDelay: `${.15 + i * .1}s` }}>
                   <div className="lg-tile-art" style={{ background: `linear-gradient(160deg, ${c}14, ${c}05)` }}><Art/></div>
                   <div style={{ fontSize: 12, fontWeight: 800, color: '#0F172A', lineHeight: 1.25 }}>{t}</div>
-                  <div style={{ fontSize: 10.5, color: '#64748B', lineHeight: 1.3, marginTop: 2 }}>{sub}</div>
+                  <div className="lg-tile-sub" style={{ fontSize: 10.5, color: '#64748B', lineHeight: 1.3, marginTop: 2 }}>{sub}</div>
                 </div>
               ))}
             </div>
