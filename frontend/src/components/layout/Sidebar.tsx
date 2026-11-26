@@ -6,7 +6,7 @@ import {
   TrendingUp, Calendar, Bell, ChevronRight,
   Cpu, FlaskConical, HardDrive, Activity, FileText, DollarSign,
   GraduationCap, Building, Gauge, Menu, X, Network, CalendarCheck,
-  Briefcase, Truck, Fuel, ShoppingCart, Hammer, UserCheck,
+  Briefcase, Truck, Fuel, ShoppingCart, Hammer, UserCheck, HardHat,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { canSeePage } from '../../config/access';
@@ -59,6 +59,7 @@ const navItems: NavItem[] = [
     label: 'Safety',       icon: <Shield size={16} />,
     children: [
       { label: 'Safety Module', path: '/safety',   icon: <Shield size={14} /> },
+      { label: 'PPE Requests',  path: '/safety/ppe', icon: <HardHat size={14} /> },
       { label: 'Shutdown Plan', path: '/shutdown', icon: <Calendar size={14} /> },
     ],
   },

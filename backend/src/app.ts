@@ -29,6 +29,7 @@ import projectRoutes from './routes/projects';
 import pendingJobRoutes from './routes/pendingJobs';
 import materialRequestRoutes from './routes/materialRequests';
 import { toolRouter, loanRouter, damageRouter, clearanceRouter, selfAuditRouter } from './routes/tools';
+import ppeRoutes from './routes/ppe';
 import isoRoutes from './routes/iso';
 import followupJobRoutes from './routes/followupJobs';
 import reminderRoutes from './routes/reminders';
@@ -73,6 +74,7 @@ app.use('/api/tool-loans',loanRouter);       // Tools digital log: issue / retur
 app.use('/api/tool-damage',damageRouter);    // Tool custody: damage / replacement slips
 app.use('/api/tool-clearance',clearanceRouter); // Tool custody: resignation / transfer handover
 app.use('/api/tool-self-audits',selfAuditRouter); // Tool custody: employee self-audit
+app.use('/api/ppe',ppeRoutes);                // Safety: PPE master list, monthly / project PPE requests
 app.use('/api/followup-jobs',followupJobRoutes);
 app.use('/api/reminders',reminderRoutes);
 app.use('/api/spare-parts',sparePartRoutes);

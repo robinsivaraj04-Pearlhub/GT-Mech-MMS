@@ -28,6 +28,7 @@ const BREADCRUMB_MAP: Record<string, string> = {
   '/utility':              'Utility Monitoring',
   '/projects':             'Project Management',
   '/safety':               'Safety Module',
+  '/safety/ppe':           'PPE Requests',
   '/shutdown':             'Shutdown Planning',
   '/manpower':             'Manpower Management',
   '/training':             'Training Management',
