@@ -152,10 +152,12 @@ export default function ToolsMaster() {
     const book = tools.reduce((s, t) => s + (lifeOf(t)?.bookValue ?? (Number(t.cost) || 0) * (Number(t.quantity) || 0)), 0);
     const extended = tools.filter(t => lifeOf(t)?.extended).length;
     const out = tools.filter(t => t.issuedQty > 0).length;
+    const outUnits = tools.reduce((s, t) => s + (Number(t.issuedQty) || 0), 0);
+    const inStore = tools.reduce((s, t) => s + (Number(t.available) || 0), 0);
     const cal = tools.filter(t => calState(t)).length;
     const checked = tools.filter(t => auditOf.has(t.id)).length;
     const issues = audits.filter(a => a.status === 'Damaged' || a.status === 'Missing').length;
-    return { units, value, book, extended, out, cal, checked, issues, repair: tools.filter(t => t.condition !== 'Good').length };
+    return { units, outUnits, inStore, value, book, extended, out, cal, checked, issues, repair: tools.filter(t => t.condition !== 'Good').length };
   }, [tools, audits, auditOf]);
 
   const shown = useMemo(() => {
@@ -275,7 +277,7 @@ export default function ToolsMaster() {
     XLSX.utils.book_append_sheet(wb, listSheet(tools.map((t, i) => toolRow(t, i))), 'Tools list');
     const st = XLSX.utils.json_to_sheet(tools.map((t, i) => ({
       'Sl. No': i + 1, 'Tool code': t.toolCode, 'Description': t.name, 'Total value (AED)': (Number(t.cost) || 0) * (Number(t.quantity) || 0) || '', 'Present value (AED)': lifeOf(t) ? Math.round(lifeOf(t)!.bookValue) : '', 'Life ends': lifeOf(t)?.end || '', 'Life status': lifeOf(t) ? (lifeOf(t)!.extended ? 'Extended use' : `${lifeOf(t)!.leftYears.toFixed(1)} yrs left`) : '',
-      'Out now': t.issuedQty, 'With': (t.holders || []).join(', '),
+      'In store': t.available, 'Out now': t.issuedQty, 'With': (t.holders || []).join(', '),
       'Last movement': t.lastMove ? `${t.lastMove.status === 'Consumed' ? 'Used up' : t.lastMove.status} ${t.lastMove.date} (${t.lastMove.loanNo})` : 'Never issued',
       'Last taker': t.lastMove?.issuedToName || '', 'Inspected by': t.lastMove?.inspectedByName || '', 'Return condition': t.lastMove?.conditionIn || '', 'Last audit': t.lastAudit ? `${t.lastAudit.status} (${t.lastAudit.month})` : 'Never',
       [`Audit ${month}`]: auditOf.get(t.id)?.status || 'Not checked', 'Audit remarks': auditOf.get(t.id)?.remarks || '', 'Checked by': nameOnly(auditOf.get(t.id)?.checkedBy || ''),
@@ -339,12 +341,12 @@ export default function ToolsMaster() {
 
   // ── Printable audit sheet ──
   const printAudit = () => {
-    const rows = shown.map((t, i) => { const a = auditOf.get(t.id); return `<tr><td>${i + 1}</td><td>${esc(t.toolCode)}</td><td>${esc(t.name)}</td><td>${esc([t.make, t.modelNo].filter(Boolean).join(' / '))}</td><td>${esc(t.serialNo)}</td><td style="text-align:center">${t.quantity}</td><td>${esc(t.homeLocation)}</td><td>${esc((t.holders || []).join(', '))}</td><td>${esc(a?.status || '')}</td><td>${esc(a?.remarks || '')}</td></tr>`; }).join('');
+    const rows = shown.map((t, i) => { const a = auditOf.get(t.id); return `<tr><td>${i + 1}</td><td>${esc(t.toolCode)}</td><td>${esc(t.name)}</td><td>${esc([t.make, t.modelNo].filter(Boolean).join(' / '))}</td><td>${esc(t.serialNo)}</td><td style="text-align:center">${t.available}${t.issuedQty ? ` <small>(of ${t.quantity})</small>` : ''}</td><td>${esc(t.homeLocation)}</td><td>${esc((t.holders || []).join(', '))}</td><td>${esc(a?.status || '')}</td><td>${esc(a?.remarks || '')}</td></tr>`; }).join('');
     const done = shown.filter(t => auditOf.has(t.id)).length;
     const html = `<html><head><title>Tool audit ${month}</title><style>body{font-family:Arial,sans-serif;font-size:10pt;margin:18px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 6px;text-align:left}th{background:#f1f5f9}h2{margin:6px 0 2px}.sig{display:flex;gap:30px;margin-top:40px}.sig div{flex:1;border-top:1px solid #333;padding-top:4px;text-align:center}@page{size:A4 landscape;margin:12mm}</style></head><body>
       <img src="${window.location.origin}/logo.svg" style="height:36px" onerror="this.style.display='none'"/>
       <h2>E&amp;I Tools — Monthly Audit, ${fmtMonth(month)}</h2><div style="color:#555;margin-bottom:10px">${shown.length} tools · ${done} checked · audit date ${fmtD(session?.auditDate || auditDate)} · audited by ${esc(session?.auditor || auditor.name || '')}${session ? ' · SAVED' : ''} · printed ${fmtD(todayIso())}</div>
-      <table><thead><tr><th>Sl.</th><th>Code</th><th>Description</th><th>Make / Model</th><th>Serial no.</th><th>Qty</th><th>Kept at</th><th>With</th><th style="width:80px">Audit</th><th style="width:150px">Remarks</th></tr></thead><tbody>${rows}</tbody></table>
+      <table><thead><tr><th>Sl.</th><th>Code</th><th>Description</th><th>Make / Model</th><th>Serial no.</th><th>Qty in store</th><th>Kept at</th><th>With</th><th style="width:80px">Audit</th><th style="width:150px">Remarks</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="sig"><div>Audited by</div><div>Verified by</div><div>Manager</div></div><script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`;
     const w = window.open('', '_blank'); if (!w) return; w.document.write(html); w.document.close();
   };
@@ -382,9 +384,9 @@ export default function ToolsMaster() {
       {/* Stats */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
         {([
-          [tools.length, 'Tools', `${stats.units} units`, '#0E7490', () => { setCond(''); setAuditMode(false); }],
+          [tools.length, 'Tools', `${stats.units} units · ${stats.inStore} in store`, '#0E7490', () => { setCond(''); setAuditMode(false); }],
           [stats.value ? aed(stats.book) : 'Nil', 'Present value', stats.value ? `purchase ${aed(stats.value)}${stats.extended ? ` · ${stats.extended} past life` : ''}` : 'cost × quantity', '#4F46E5', null],
-          [stats.out, 'Issued now', 'see Tools Log', '#2563EB', () => navigate('/tools-log')],
+          [stats.outUnits, 'Issued now (units)', `${stats.out} tool${stats.out === 1 ? '' : 's'} out · see Tools Log`, '#2563EB', () => navigate('/tools-log')],
           [stats.cal, 'Calibration due', 'overdue / within 30 days', '#D97706', () => setQ('')],
           [stats.repair, 'Under repair / out of service', 'not available', '#B45309', () => setCond('Under repair')],
           [session ? 'Saved' : `${stats.checked}/${tools.length}`, `Audit ${fmtMonth(month).split(' ')[0]}`, session ? `${fmtD(session.auditDate)} · ${session.auditor}` : stats.issues ? `${stats.issues} damaged / missing · pending` : `${auditPct}% checked · pending`, session ? '#16A34A' : '#DC2626', () => setAuditMode(true)],
@@ -467,7 +469,7 @@ export default function ToolsMaster() {
         : error ? <div style={{ padding: 32, textAlign: 'center', color: '#B91C1C' }}>{error}</div> : (
           <table className="data-table" style={{ fontSize: 12, minWidth: auditMode ? 1150 : 1200, width: '100%' }}>
             <thead><tr>
-              <th style={{ width: 40 }}>Sl. No</th><th>Code</th><th>Description</th><th>Make / Model no.</th><th>Serial no.</th><th style={{ textAlign: 'center' }}>Qty</th>
+              <th style={{ width: 40 }}>Sl. No</th><th>Code</th><th>Description</th><th>Make / Model no.</th><th>Serial no.</th><th style={{ textAlign: 'center' }} title="Quantity in the store now, out of the total owned (issued tools are not counted in store)">In store / Qty</th>
               {!auditMode && <><th>Purchase · life span</th><th>Calibration</th><th style={{ textAlign: 'right' }}>Cost</th></>}<th>Kept at</th><th>Status · last movement</th>
               {auditMode && <th>{`Audit ${fmtMonth(month)}`}</th>}{!auditMode && <><th>Actions</th><th title="Audit this month: green = done, orange = pending" style={{ textAlign: 'center', width: 44 }}>Audit</th></>}
             </tr></thead>
@@ -481,7 +483,10 @@ export default function ToolsMaster() {
                     <td style={{ minWidth: 170 }}><div style={{ fontWeight: 700, color: '#1E293B' }}>{t.name}</div><div style={{ fontSize: 11, color: '#94A3B8', display: 'flex', alignItems: 'center', gap: 4 }}>{t.category}{t.remarks && <span title={`Remarks: ${t.remarks}`} style={{ display: 'inline-flex', color: '#94A3B8', cursor: 'help' }}><Info size={11}/></span>}</div></td>
                     <td style={{ color: '#334155' }}>{t.make || 'Nil'}<div style={{ fontSize: 11, color: '#64748B' }}>{t.modelNo || ''}</div></td>
                     <td style={{ fontFamily: 'monospace', color: '#334155' }}>{t.serialNo || 'Nil'}</td>
-                    <td style={{ textAlign: 'center', fontWeight: 700 }}>{t.quantity} <span style={{ fontWeight: 400, color: '#94A3B8' }}>{t.unit}</span></td>
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }} title={t.issuedQty ? `${t.available} in store, ${t.issuedQty} issued (${(t.holders || []).join(', ')}) — total ${t.quantity}` : `${t.quantity} in store`}>
+                      <div style={{ fontWeight: 800, fontSize: 14, color: t.available > 0 ? '#1E293B' : '#DC2626' }}>{t.available}<span style={{ fontWeight: 500, fontSize: 11, color: '#94A3B8' }}> / {t.quantity} {t.unit}</span></div>
+                      {t.issuedQty > 0 && <div style={{ fontSize: 10, fontWeight: 700, color: '#1D4ED8' }}>{t.issuedQty} issued</div>}
+                    </td>
                     {!auditMode && <>
                     <td style={{ color: '#475569', whiteSpace: 'nowrap' }}>{fmtD(t.purchaseDate)}<div style={{ marginTop: 3 }}>{lifeCell(t)}</div></td>
                     <td style={{ whiteSpace: 'nowrap', color: cs?.c || '#475569', fontWeight: cs ? 700 : 400 }}>{t.calibrationDue ? fmtD(t.calibrationDue) : <span style={{ color: '#CBD5E1' }}>—</span>}{cs && <div style={{ fontSize: 10 }}>{cs.t}</div>}</td>
@@ -491,7 +496,7 @@ export default function ToolsMaster() {
                     <td style={{ verticalAlign: 'middle', minWidth: 150, maxWidth: 240 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span style={{ fontSize: 11, fontWeight: 800, padding: '1px 8px', borderRadius: 10, background: t.condition === 'Good' ? '#DCFCE7' : t.condition === 'Under repair' ? '#FEF3C7' : '#F1F5F9', color: COND_COLOR[t.condition] }}>{t.condition}</span>
-                        <span style={{ fontSize: 11, fontWeight: 600, color: t.issuedQty ? '#1D4ED8' : '#64748B' }}>{t.issuedQty ? `With ${(t.holders || []).join(', ')}` : 'In store'}</span>
+                        <span style={{ fontSize: 11, fontWeight: 600, color: t.issuedQty ? '#1D4ED8' : '#64748B' }}>{t.issuedQty ? (t.available > 0 ? `${t.available} in store · ${t.issuedQty} with ${(t.holders || []).join(', ')}` : `All with ${(t.holders || []).join(', ')}`) : 'In store'}</span>
                       </div>
                       {!auditMode && t.lastMove && <div style={{ marginTop: 5 }}>{lastMoveCell(t)}</div>}
                     </td>
@@ -540,7 +545,7 @@ export default function ToolsMaster() {
             {shown.length > 0 && !auditMode && (
               <tfoot><tr style={{ background: '#F8FAFC', fontWeight: 800 }}>
                 <td colSpan={5} style={{ padding: '8px 10px', color: '#475569' }}>{shown.length} tools</td>
-                <td style={{ textAlign: 'center' }}>{shown.reduce((s, t) => s + (Number(t.quantity) || 0), 0)}</td><td colSpan={2}></td>
+                <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{shown.reduce((s, t) => s + (Number(t.available) || 0), 0)} <span style={{ fontWeight: 500, color: '#94A3B8' }}>/ {shown.reduce((s, t) => s + (Number(t.quantity) || 0), 0)}</span>{shown.some(t => t.issuedQty) && <div style={{ fontSize: 10, color: '#1D4ED8' }}>{shown.reduce((s, t) => s + (Number(t.issuedQty) || 0), 0)} issued</div>}</td><td colSpan={2}></td>
                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: '#4F46E5' }}>{aed(shown.reduce((s, t) => s + (Number(t.cost) || 0) * (Number(t.quantity) || 0), 0))}<div style={{ fontSize: 10, fontWeight: 600 }}>now {aed(shown.reduce((s, t) => s + (lifeOf(t)?.bookValue ?? (Number(t.cost) || 0) * (Number(t.quantity) || 0)), 0))}</div></td><td colSpan={4}></td>
               </tr></tfoot>
             )}
