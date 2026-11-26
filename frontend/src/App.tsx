@@ -22,6 +22,7 @@ import Calibration from './pages/Calibration';
 import Safety from './pages/Safety';
 import PpeRequests from './pages/PpeRequests';
 import UserLogins from './pages/UserLogins';
+import TaskList from './pages/TaskList';
 import Manpower from './pages/Manpower';
 import Employees from './pages/Employees';
 import EmployeeProfile from './pages/EmployeeProfile';
@@ -113,6 +114,9 @@ export default function App() {
             <Route path="/safety" element={<Safety />} />
             <Route path="/safety/ppe" element={<PpeRequests />} />
             <Route path="/user-logins" element={<UserLogins />} />
+            <Route path="/tasks/manager" element={<TaskList key="m" mode="manager" />} />
+            <Route path="/tasks/engineer" element={<TaskList key="e" mode="engineer" />} />
+            <Route path="/tasks/master" element={<TaskList key="t" mode="master" />} />
             <Route path="/shutdown" element={<Placeholder title="Shutdown Planning" description="Plan and manage plant shutdowns with activity scheduling, resource planning, material requirements, safety permits, and progress tracking." />} />
             {/* Employees */}
             <Route path="/employees" element={<Employees />} />

@@ -5,6 +5,7 @@ import type { UserRole } from '../types';
 
 const ENGINEER_PAGES = [
   '/dashboard',
+  '/tasks/engineer',                                              // Task list: own / engineer tasks — complete, add
   '/contractor/entry', '/contractor/report',                      // Outsource: work entry & cost report
   '/rental/entry', '/rental/accessories', '/rental/report',       // Rental equipment: work entry, accessories, cost report
   '/purchase/rfq',                                                // Purchase: RFQ creation
@@ -23,7 +24,7 @@ const ENGINEER_PAGES = [
 const ENGINEER_VIEW_ONLY = ['/purchase/followup', '/attendance', '/org-chart'];
 
 // Only Manager and Deputy Manager
-const MANAGEMENT_PAGES = ['/activity-log', '/user-logins'];
+const MANAGEMENT_PAGES = ['/activity-log', '/user-logins', '/tasks/manager', '/tasks/master'];
 
 const matches = (list: string[], path: string) => list.some(p => path === p || path.startsWith(p + '/'));
 

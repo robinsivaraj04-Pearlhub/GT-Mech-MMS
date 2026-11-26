@@ -31,6 +31,7 @@ import materialRequestRoutes from './routes/materialRequests';
 import { toolRouter, loanRouter, damageRouter, clearanceRouter, selfAuditRouter } from './routes/tools';
 import ppeRoutes from './routes/ppe';
 import userRoutes from './routes/users';
+import taskRoutes from './routes/tasks';
 import isoRoutes from './routes/iso';
 import followupJobRoutes from './routes/followupJobs';
 import reminderRoutes from './routes/reminders';
@@ -75,6 +76,7 @@ app.use('/api/tool-loans',loanRouter);       // Tools digital log: issue / retur
 app.use('/api/tool-damage',damageRouter);    // Tool custody: damage / replacement slips
 app.use('/api/tool-clearance',clearanceRouter); // Tool custody: resignation / transfer handover
 app.use('/api/tool-self-audits',selfAuditRouter); // Tool custody: employee self-audit
+app.use('/api/tasks',taskRoutes);              // Task list: routine + manual tasks (Manager / Engineer)
 app.use('/api/users',userRoutes);              // Login management (Manager / Deputy)
 app.use('/api/ppe',ppeRoutes);                // Safety: PPE master list, monthly / project PPE requests
 app.use('/api/followup-jobs',followupJobRoutes);
