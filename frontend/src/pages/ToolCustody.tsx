@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, Fragment } from 'react';
-import { UserCheck, Search, ShieldAlert, Printer, X, Hammer, LogOut, Trash2, ChevronDown, ChevronRight, AlertTriangle, Download, PackagePlus } from 'lucide-react';
+import { UserCheck, Search, ShieldAlert, Printer, X, Hammer, LogOut, Trash2, ChevronDown, ChevronRight, AlertTriangle, Download, PackagePlus, ClipboardCheck, Undo2 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../utils/api';
@@ -48,8 +48,16 @@ const esc = (s: any) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;',
 const isPerm = (l: { handover?: string }) => l.handover === 'Permanent';
 const holderKey = (empId: string, name: string) => empId || `name:${(name || '').trim().toLowerCase()}`;
 
-type Tab = 'custody' | 'damage' | 'clearance';
-interface Holder { key: string; name: string; empId: string; loans: Loan[]; }
+interface SelfAudit {
+  id: string; auditNo: string; employeeName: string; employeeEmpId: string; month: string; auditDate: string; selfDone: boolean; submittedBy: string; submittedById: string;
+  status: 'Pending' | 'Approved' | 'Rejected'; decidedBy: string; decidedAt: string; decisionComment: string; createdAt: string;
+  items: { loanId: string; loanNo: string; toolCode: string; toolName: string; quantity: number; handover: string; status: 'OK' | 'Damaged' | 'Missing'; remarks: string; damageReportNo: string }[];
+}
+type Tab = 'custody' | 'audit' | 'damage' | 'clearance';
+interface Holder { key: string; name: string; empId: string; loans: Loan[]; designation?: string; empStatus?: string; }
+const ASTAT: Record<string, { t: string; bg: string; c: string }> = { Pending: { t: 'Waiting approval', bg: '#FEF3C7', c: '#B45309' }, Approved: { t: 'Approved', bg: '#DCFCE7', c: '#15803D' }, Rejected: { t: 'Rejected — redo', bg: '#FEE2E2', c: '#B91C1C' } };
+const AUDIT_OPTS: [string, string, string, string][] = [['OK', 'With me — good', '#15803D', '#F0FDF4'], ['Damaged', 'Damaged', '#B45309', '#FFFBEB'], ['Missing', 'Missing', '#B91C1C', '#FEF2F2']];
+const STORE_COND = ['Good', 'Needs repair', 'Damaged', 'Missing parts', 'Lost'];
 
 function printDoc(title: string, body: string) {
   const html = `<html><head><title>${esc(title)}</title><style>
@@ -69,7 +77,8 @@ export default function ToolCustody() {
   const { employees } = useEmployees();
   const activeEmps = useMemo(() => employees.filter(e => e.status !== 'resigned' && e.status !== 'not_joined').sort((a, b) => a.name.localeCompare(b.name)), [employees]);
   const empOf = (empId: string, name: string) => employees.find(e => (empId && e.empId === empId) || (!empId && nameKey(e.name) === nameKey(name)));
-  const me = () => activeEmps.find(e => nameKey(e.name) === nameKey(user?.name || ''));
+  const me = () => activeEmps.find(e => (!!user?.employeeId && e.empId === user.employeeId)) || activeEmps.find(e => nameKey(e.name) === nameKey(user?.name || ''));
+  const isMe = (h: { empId: string; name: string }) => { const m = me(); return !!m && ((!!h.empId && m.empId === h.empId) || nameKey(m.name) === nameKey(h.name)); };
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
 
@@ -77,11 +86,13 @@ export default function ToolCustody() {
   const [loans, setLoans] = useState<Loan[]>([]);
   const [damages, setDamages] = useState<Damage[]>([]);
   const [clears, setClears] = useState<Clearance[]>([]);
+  const [audits, setAudits] = useState<SelfAudit[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<Tab>('custody');
   const [q, setQ] = useState('');
-  const [permOnly, setPermOnly] = useState(false);
+  const [holdingOnly, setHoldingOnly] = useState(false);
+  const [openEmp, setOpenEmp] = useState<string | null>(null);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -92,12 +103,15 @@ export default function ToolCustody() {
   const [closeD, setCloseD] = useState<{ d: Damage; comment: string } | null>(null);
   const [clr, setClr] = useState<{ h: Holder; reason: string; lastWorkingDay: string; clearanceDate: string; receivedByName: string; inspectedByName: string; storageLocation: string; remarks: string;
     items: Record<string, { conditionIn: string; remarks: string }> } | null>(null);
+  const [sa, setSa] = useState<{ h: Holder; auditDate: string; confirm: boolean; items: Record<string, { status: string; remarks: string }> } | null>(null);
+  const [saDec, setSaDec] = useState<{ a: SelfAudit; decision: 'Approved' | 'Rejected'; comment: string } | null>(null);
+  const [ret, setRet] = useState<{ l: Loan; returnDate: string; receivedByName: string; inspectedByName: string; conditionIn: string; quantityReturned: string; storageLocation: string; inspectionRemarks: string } | null>(null);
 
   const load = async () => {
     setLoading(true); setError('');
     try {
-      const [t, l, d, c] = await Promise.all([apiFetch('/api/tools'), apiFetch('/api/tool-loans'), apiFetch('/api/tool-damage'), apiFetch('/api/tool-clearance')]);
-      setTools(t); setLoans(l); setDamages(d); setClears(c);
+      const [t, l, d, c, a] = await Promise.all([apiFetch('/api/tools'), apiFetch('/api/tool-loans'), apiFetch('/api/tool-damage'), apiFetch('/api/tool-clearance'), apiFetch('/api/tool-self-audits')]);
+      setTools(t); setLoans(l); setDamages(d); setClears(c); setAudits(a);
     } catch (e: any) { setError(e?.message || 'Could not load tool custody'); }
     finally { setLoading(false); }
   };
@@ -119,14 +133,28 @@ export default function ToolCustody() {
   const holders = useMemo(() => {
     const m = new Map<string, Holder>();
     for (const l of openLoans) {
-      const k = holderKey(l.issuedToEmpId, l.issuedToName);
-      if (!m.has(k)) m.set(k, { key: k, name: l.issuedToName, empId: l.issuedToEmpId, loans: [] });
+      const e = empOf(l.issuedToEmpId, l.issuedToName);
+      const k = e ? holderKey(e.empId, e.name) : holderKey(l.issuedToEmpId, l.issuedToName);
+      if (!m.has(k)) m.set(k, { key: k, name: e?.name || l.issuedToName, empId: e?.empId || l.issuedToEmpId, designation: e?.designation, empStatus: e?.status, loans: [] });
       m.get(k)!.loans.push(l);
     }
     return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [openLoans]);
+  }, [openLoans, employees]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Everyone from the employee profile list (active) + anyone else still holding tools (resigned, not in the list)
+  const people = useMemo(() => {
+    const m = new Map<string, Holder>(holders.map(h => [h.key, h]));
+    for (const e of activeEmps) { const k = holderKey(e.empId, e.name); if (!m.has(k)) m.set(k, { key: k, name: e.name, empId: e.empId, designation: e.designation, empStatus: e.status, loans: [] }); }
+    return [...m.values()];
+  }, [holders, activeEmps]);
+  const auditsOf = (h: { empId: string; name: string }) => audits.filter(a => holderKey(a.employeeEmpId, a.employeeName) === holderKey(h.empId, h.name) || (!a.employeeEmpId && nameKey(a.employeeName) === nameKey(h.name)));
+  const thisMonth = todayIso().slice(0, 7);
+  const auditState = (h: Holder) => {
+    const a = auditsOf(h).filter(x => x.month === thisMonth && x.status !== 'Rejected')[0];
+    if (a) return a.status === 'Approved' ? { t: `Self-audit ✓ ${fmtD(a.auditDate)}`, bg: '#DCFCE7', c: '#15803D', a } : { t: 'Self-audit waiting approval', bg: '#FEF3C7', c: '#B45309', a };
+    return h.loans.length ? { t: `Self-audit due (${new Date().toLocaleString('en-GB', { month: 'short' })})`, bg: '#FFEDD5', c: '#C2410C', a: undefined } : null;
+  };
   const damagesOf = (h: { empId: string; name: string }) => damages.filter(d => holderKey(d.employeeEmpId, d.employeeName) === holderKey(h.empId, h.name));
-  const resignedHolders = holders.filter(h => empOf(h.empId, h.name)?.status === 'resigned');
+  const resignedHolders = holders.filter(h => h.empStatus === 'resigned');
 
   const stats = useMemo(() => ({
     holders: holders.length,
@@ -135,14 +163,20 @@ export default function ToolCustody() {
     pending: damages.filter(d => d.status === 'Pending').length,
     awaitingNew: damages.filter(d => d.status === 'Approved').length,
     damagedYear: damages.filter(d => d.status !== 'Rejected' && (d.damageDate || '').startsWith(todayIso().slice(0, 4))).length,
-  }), [holders, openLoans, damages]);
+    auditPending: audits.filter(a => a.status === 'Pending').length,
+    auditDue: holders.filter(h => !audits.some(a => a.month === thisMonth && a.status !== 'Rejected' && holderKey(a.employeeEmpId, a.employeeName) === h.key)).length,
+  }), [holders, openLoans, damages, audits, thisMonth]);
 
   const shownHolders = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return holders.map(h => ({ ...h, loans: permOnly ? h.loans.filter(isPerm) : h.loans }))
-      .filter(h => h.loans.length && (!t || `${h.name} ${h.empId} ${empOf(h.empId, h.name)?.designation || ''} ${h.loans.map(l => `${l.toolCode} ${l.toolName} ${l.shift || ''}`).join(' ')}`.toLowerCase().includes(t)))
-      .sort((a, b) => Number(empOf(b.empId, b.name)?.status === 'resigned') - Number(empOf(a.empId, a.name)?.status === 'resigned') || a.name.localeCompare(b.name));
-  }, [holders, q, permOnly, employees]);   // eslint-disable-line react-hooks/exhaustive-deps
+    return people.filter(h => (!holdingOnly || h.loans.length) && (!t || `${h.name} ${h.empId} ${h.designation || ''} ${h.loans.map(l => `${l.toolCode} ${l.toolName} ${l.shift || ''}`).join(' ')}`.toLowerCase().includes(t)))
+      .sort((a, b) => Number(b.empStatus === 'resigned' && b.loans.length > 0) - Number(a.empStatus === 'resigned' && a.loans.length > 0) || Number(isMe(b)) - Number(isMe(a)) || a.name.localeCompare(b.name));
+  }, [people, q, holdingOnly]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const shownAudits = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return audits.filter(a => !t || `${a.auditNo} ${a.employeeName} ${a.employeeEmpId} ${a.items.map(i => i.toolName).join(' ')}`.toLowerCase().includes(t))
+      .sort((a, b) => Number(b.status === 'Pending') - Number(a.status === 'Pending') || b.createdAt.localeCompare(a.createdAt));
+  }, [audits, q]);
   const shownDamages = useMemo(() => {
     const t = q.trim().toLowerCase();
     const rank = (s: string) => ['Pending', 'Approved'].includes(s) ? 0 : 1;
@@ -218,6 +252,30 @@ export default function ToolCustody() {
     await apiFetch(`/api/tool-clearance/${c.id}`, { method: 'DELETE' }); setClears(x => x.filter(y => y.id !== c.id));
   });
 
+  const openSelfAudit = (h: Holder) => setSa({ h, auditDate: todayIso(), confirm: false, items: Object.fromEntries(h.loans.map(l => [l.id, { status: '', remarks: '' }])) });
+  const saveSelfAudit = () => sa && call(async () => {
+    const miss = sa.h.loans.find(l => !sa.items[l.id].status); if (miss) return alert(`Mark ${miss.toolName}: with me / damaged / missing.`);
+    const bad = sa.h.loans.find(l => sa.items[l.id].status !== 'OK' && !sa.items[l.id].remarks.trim()); if (bad) return alert(`Explain what happened to ${bad.toolName}.`);
+    if (!sa.confirm) return alert('Tick the declaration to confirm.');
+    const a = await apiFetch('/api/tool-self-audits', { method: 'POST', body: JSON.stringify({ employeeEmpId: sa.h.empId, employeeName: sa.h.name, auditDate: sa.auditDate, confirm: true,
+      items: sa.h.loans.map(l => ({ loanId: l.id, status: sa.items[l.id].status, remarks: sa.items[l.id].remarks.trim() })) }) });
+    setAudits(x => [a, ...x]); setSa(null);
+  });
+  const saveSaDecision = () => saDec && call(async () => {
+    if (saDec.decision === 'Rejected' && !saDec.comment.trim()) return alert('Give a reason.');
+    await apiFetch(`/api/tool-self-audits/${saDec.a.id}/decision`, { method: 'POST', body: JSON.stringify({ decision: saDec.decision, comment: saDec.comment.trim() }) });
+    setSaDec(null); await load();
+  });
+  const delAudit = (a: SelfAudit) => window.confirm(`Delete self-audit ${a.auditNo}?`) && call(async () => { await apiFetch(`/api/tool-self-audits/${a.id}`, { method: 'DELETE' }); setAudits(x => x.filter(y => y.id !== a.id)); });
+  const openReturn = (l: Loan) => { const m = me(); setRet({ l, returnDate: todayIso(), receivedByName: m?.name || user?.name || '', inspectedByName: m?.name || user?.name || '', conditionIn: 'Good', quantityReturned: String(l.quantity), storageLocation: tools.find(t => t.id === l.toolId)?.homeLocation || 'E&I Store', inspectionRemarks: '' }); };
+  const saveReturn = () => ret && call(async () => {
+    if (!ret.receivedByName || !ret.inspectedByName) return alert('Select who received and who inspected the tool.');
+    if (ret.conditionIn !== 'Lost' && !ret.storageLocation.trim()) return alert('Enter where the tool is kept now.');
+    if (ret.conditionIn !== 'Good' && !ret.inspectionRemarks.trim()) return alert('Describe what was found.');
+    await apiFetch(`/api/tool-loans/${ret.l.id}/return`, { method: 'POST', body: JSON.stringify({ ...ret, l: undefined, returnedByName: ret.l.issuedToName, quantityReturned: ret.conditionIn === 'Lost' ? 0 : Number(ret.quantityReturned) }) });
+    setRet(null); await load();
+  });
+
   // ── prints ──
   const printCustody = (h: Holder) => {
     const e = empOf(h.empId, h.name);
@@ -266,6 +324,10 @@ export default function ToolCustody() {
       'Clearance': c.clearanceNo, 'Employee': c.employeeName, 'Emp ID': c.employeeEmpId, 'Reason': c.reason, 'Last working day': c.lastWorkingDay, 'Handed over': c.clearanceDate,
       'Tool code': i.toolCode, 'Tool': i.toolName, 'Qty': i.quantity, 'Returned': i.quantityReturned, 'Condition': i.conditionIn, 'Remarks': i.remarks, 'Result': c.result,
     })))), 'Clearances');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(audits.flatMap(x => x.items.map(i => ({
+      'Audit': x.auditNo, 'Date': x.auditDate, 'Employee': x.employeeName, 'Emp ID': x.employeeEmpId, 'Self': x.selfDone ? 'Yes' : `by ${nameOnly(x.submittedBy)}`,
+      'Tool code': i.toolCode, 'Tool': i.toolName, 'Status': i.status, 'Remarks': i.remarks, 'Damage slip': i.damageReportNo, 'Approval': x.status, 'Decided by': nameOnly(x.decidedBy),
+    })))), 'Self-audits');
     XLSX.writeFile(wb, `Tool_Custody_${todayIso()}.xlsx`);
   };
 
@@ -301,7 +363,7 @@ export default function ToolCustody() {
   const toolOptions = (list: Tool[]) => list.map(t => <option key={t.id} value={t.id}>{t.toolCode} · {t.name}{t.make ? ` (${t.make})` : ''} — {t.available} available</option>);
   const note = (bg: string, bd: string, c: string, children: React.ReactNode) => <div style={{ marginTop: 10, fontSize: 12, padding: '8px 10px', borderRadius: 8, background: bg, border: `1px solid ${bd}`, color: c }}>{children}</div>;
 
-  const tabs: [Tab, string, number][] = [['custody', 'Employee custody', stats.holders], ['damage', 'Damage / replacement slips', damages.length], ['clearance', 'Clearances', clears.length]];
+  const tabs: [Tab, string, number][] = [['custody', 'Employee custody', people.length], ['audit', 'Self-audits', audits.length], ['damage', 'Damage / replacement slips', damages.length], ['clearance', 'Clearances', clears.length]];
   const raiseLoan = raise ? loans.find(l => l.id === raise.loanId) : undefined;
 
   return (
@@ -323,6 +385,7 @@ export default function ToolCustody() {
         {([
           ['custody', stats.holders, 'Employees holding tools', `${stats.perm + stats.temp} tools out`, '#7C3AED'],
           ['custody', stats.perm, 'Permanent (shift kit)', `${stats.temp} temporary issues`, '#4F46E5'],
+          ['audit', stats.auditPending, 'Self-audits to approve', `${stats.auditDue} employee${stats.auditDue === 1 ? '' : 's'} not audited this month`, '#7C3AED'],
           ['damage', stats.pending, 'Damage slips to approve', 'Manager / Deputy', '#D97706'],
           ['damage', stats.awaitingNew, 'Approved — new tool pending', 'issue the replacement', '#2563EB'],
           ['damage', stats.damagedYear, `Damaged / lost in ${todayIso().slice(0, 4)}`, 'approved + pending slips', '#DC2626'],
@@ -341,6 +404,16 @@ export default function ToolCustody() {
           {isManager && <span style={{ color: '#7F1D1D' }}>— use <b>Clearance</b> to take the tools back.</span>}
         </div>
       )}
+      {isManager && stats.auditPending > 0 && tab !== 'audit' && (
+        <div onClick={() => setTab('audit')} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', borderRadius: 10, background: '#F5F3FF', border: '1px solid #C4B5FD', color: '#5B21B6', fontSize: 13 }}>
+          <ClipboardCheck size={15}/> <b>{stats.auditPending}</b> self-audit{stats.auditPending > 1 ? 's' : ''} waiting for your approval — click to review
+        </div>
+      )}
+      {(() => { const m = me(); const h = m && holders.find(x => isMe(x)); const st = h && auditState(h); return h && st && !st.a ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', borderRadius: 10, background: '#FFF7ED', border: '1px solid #FDBA74', color: '#9A3412', fontSize: 13 }}>
+          <ClipboardCheck size={15}/> You hold <b>{h.loans.length}</b> tool{h.loans.length > 1 ? 's' : ''}. Your self-audit for this month is due.
+          <button onClick={() => openSelfAudit(h)} style={{ ...btn('#7C3AED', '#7C3AED', '#fff'), marginLeft: 'auto' }}><ClipboardCheck size={11}/> Do self-audit now</button>
+        </div>) : null; })()}
       {isManager && stats.pending > 0 && tab !== 'damage' && (
         <div onClick={() => setTab('damage')} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', borderRadius: 10, background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E', fontSize: 13 }}>
           <ShieldAlert size={15}/> <b>{stats.pending}</b> damage slip{stats.pending > 1 ? 's' : ''} waiting for your approval — click to review
@@ -352,11 +425,11 @@ export default function ToolCustody() {
           {tabs.map(([k, label, n]) => (
             <button key={k} onClick={() => setTab(k)} style={{ padding: '6px 14px', borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700,
               background: tab === k ? '#fff' : 'transparent', color: tab === k ? '#1E293B' : '#64748B', boxShadow: tab === k ? '0 1px 3px rgba(0,0,0,0.1)' : 'none' }}>
-              {label} <span style={{ color: k === 'damage' && stats.pending ? '#D97706' : '#94A3B8' }}>{n}</span>
+              {label} <span style={{ color: (k === 'damage' && stats.pending) || (k === 'audit' && stats.auditPending) ? '#D97706' : '#94A3B8' }}>{n}</span>
             </button>
           ))}
         </div>
-        {tab === 'custody' && <label style={{ fontSize: 12, color: '#475569', display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}><input type="checkbox" checked={permOnly} onChange={e => setPermOnly(e.target.checked)}/> Permanent (shift kit) only</label>}
+        {tab === 'custody' && <label style={{ fontSize: 12, color: '#475569', display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}><input type="checkbox" checked={holdingOnly} onChange={e => setHoldingOnly(e.target.checked)}/> Only employees holding tools</label>}
         <div style={{ position: 'relative', marginLeft: 'auto', minWidth: 260 }}>
           <Search size={13} style={{ position: 'absolute', left: 10, top: 10, color: '#94A3B8' }}/>
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search employee, tool, slip no…" style={{ ...inp, height: 34, padding: '0 10px 0 28px' }}/>
@@ -366,51 +439,107 @@ export default function ToolCustody() {
       {loading ? <div className="glass-card" style={{ padding: 32, textAlign: 'center', color: '#64748B' }}>Loading…</div>
       : error ? <div className="glass-card" style={{ padding: 32, textAlign: 'center', color: '#B91C1C' }}>{error}</div>
       : tab === 'custody' ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {shownHolders.length === 0 && <div className="glass-card" style={{ padding: 32, textAlign: 'center', color: '#94A3B8' }}>No employee is holding {permOnly ? 'permanent ' : ''}tools{q ? ' that match the search' : ''}. Issue tools from the Tools Log — choose <b>Permanent — shift custody</b>.</div>}
-          {shownHolders.map(h => {
-            const e = empOf(h.empId, h.name); const resigned = e?.status === 'resigned';
-            const dmg = damagesOf(h); const shifts = [...new Set(h.loans.map(l => l.shift).filter(Boolean))];
+        <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
+          {shownHolders.length === 0 && <div style={{ padding: 32, textAlign: 'center', color: '#94A3B8' }}>No employees{q ? ' match the search' : holdingOnly ? ' are holding tools' : ''}.</div>}
+          {shownHolders.map((h, idx) => {
+            const resigned = h.empStatus === 'resigned'; const open = openEmp === h.key; const mine = isMe(h);
+            const dmg = damagesOf(h).filter(d => d.status !== 'Rejected'); const st = auditState(h);
+            const nPerm = h.loans.filter(isPerm).length, nTemp = h.loans.length - nPerm;
+            const hist = auditsOf(h);
             return (
-              <div key={h.key} className="glass-card" style={{ padding: 0, overflow: 'hidden', border: resigned ? '1.5px solid #FCA5A5' : undefined }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', background: resigned ? '#FEF2F2' : '#F8FAFC', borderBottom: '1px solid #E5E7EB', flexWrap: 'wrap' }}>
-                  <div style={{ width: 36, height: 36, borderRadius: '50%', background: resigned ? '#FECACA' : '#EDE9FE', color: resigned ? '#B91C1C' : '#6D28D9', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>{nameOnly(h.name).replace(/^(mr|mrs|ms)\.?\s*/i, '').charAt(0).toUpperCase()}</div>
-                  <div style={{ minWidth: 200 }}>
-                    <div style={{ fontWeight: 800, color: '#1E293B', fontSize: 14 }}>{h.name} {resigned && chip('Resigned — tools pending handover', '#FEE2E2', '#B91C1C')}</div>
-                    <div style={{ fontSize: 11, color: '#64748B' }}>{[h.empId, e?.designation, shifts.length ? `Shift ${shifts.join(', ')}` : ''].filter(Boolean).join(' · ')}</div>
+              <div key={h.key} style={{ borderTop: idx ? '1px solid #EEF2F7' : 'none', background: resigned && h.loans.length ? '#FEF2F2' : open ? '#FAFAFF' : undefined }}>
+                <div onClick={() => setOpenEmp(open ? null : h.key)} style={{ display: 'grid', gridTemplateColumns: '22px 34px minmax(200px, 1.6fr) minmax(150px, 1fr) minmax(170px, 1fr) auto', alignItems: 'center', gap: 10, padding: '10px 16px', cursor: 'pointer' }}>
+                  <span style={{ color: '#94A3B8' }}>{open ? <ChevronDown size={15}/> : <ChevronRight size={15}/>}</span>
+                  <div style={{ width: 32, height: 32, borderRadius: '50%', background: h.loans.length ? (resigned ? '#FECACA' : '#EDE9FE') : '#F1F5F9', color: h.loans.length ? (resigned ? '#B91C1C' : '#6D28D9') : '#94A3B8', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 13 }}>{nameOnly(h.name).replace(/^(mr|mrs|ms)\.?\s*/i, '').charAt(0).toUpperCase()}</div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, color: '#1E293B', fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{h.name}{mine && <span style={{ color: '#7C3AED', fontWeight: 600 }}> (you)</span>}</div>
+                    <div style={{ fontSize: 11, color: '#64748B' }}>{[h.designation || (h.empId ? '' : 'Not in employee list'), h.empId].filter(Boolean).join(' · ')}{resigned && <b style={{ color: '#B91C1C' }}> · Resigned</b>}</div>
                   </div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {chip(`${h.loans.filter(isPerm).length} permanent`, '#EDE9FE', '#6D28D9')}
-                    {h.loans.some(l => !isPerm(l)) && chip(`${h.loans.filter(l => !isPerm(l)).length} temporary`, '#DBEAFE', '#1D4ED8')}
-                    {dmg.length > 0 && chip(`${dmg.filter(d => d.status !== 'Rejected').length} damage slip${dmg.length > 1 ? 's' : ''}`, '#FEE2E2', '#B91C1C')}
+                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                    {h.loans.length === 0 ? <span style={{ fontSize: 11, color: '#94A3B8' }}>No tools</span> : <>
+                      {nPerm > 0 && chip(`${nPerm} permanent`, '#EDE9FE', '#6D28D9')}
+                      {nTemp > 0 && chip(`${nTemp} temporary`, '#DBEAFE', '#1D4ED8')}
+                      {dmg.length > 0 && chip(`${dmg.length} damaged`, '#FEE2E2', '#B91C1C')}
+                    </>}
                   </div>
-                  <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-                    <button onClick={() => printCustody(h)} style={btn('#fff', '#E2E8F0', '#475569')} title="Custody acknowledgement for the employee to sign"><Printer size={11}/> Custody list</button>
-                    {isManager && <button onClick={() => openClearance(h)} style={btn(resigned ? '#DC2626' : '#fff', resigned ? '#DC2626' : '#FCA5A5', resigned ? '#fff' : '#B91C1C')} title="Employee hands back all tools (resignation / transfer)"><LogOut size={11}/> Clearance</button>}
+                  <div>{st && chip(st.t, st.bg, st.c)}</div>
+                  <div onClick={e => e.stopPropagation()} style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                    {h.loans.length > 0 && (mine || isManager) && !(st?.a) && <button onClick={() => openSelfAudit(h)} style={btn('#F5F3FF', '#C4B5FD', '#6D28D9')} title={mine ? 'Check your tools and send for approval' : 'Record the audit on behalf of the employee'}><ClipboardCheck size={11}/> {mine ? 'Self-audit' : 'Audit'}</button>}
+                    {resigned && h.loans.length > 0 && isManager && <button onClick={() => openClearance(h)} style={btn('#DC2626', '#DC2626', '#fff')}><LogOut size={11}/> Clearance</button>}
                   </div>
                 </div>
-                <table className="data-table" style={{ fontSize: 12, width: '100%', tableLayout: 'fixed' }}>
-                  <colgroup><col style={{ width: '9%' }}/><col style={{ width: '27%' }}/><col style={{ width: '6%' }}/><col style={{ width: '18%' }}/><col style={{ width: '15%' }}/><col style={{ width: '12%' }}/><col style={{ width: '13%' }}/></colgroup>
-                  <thead><tr><th>Code</th><th>Tool</th><th>Qty</th><th>Accessories</th><th>Type</th><th>Since</th><th>Action</th></tr></thead>
-                  <tbody>{h.loans.map(l => {
-                    const pend = damages.find(d => d.loanId === l.id && d.status === 'Pending');
-                    return (
-                      <tr key={l.id}>
-                        <td style={{ fontFamily: 'monospace', color: '#64748B' }}>{l.toolCode || '—'}</td>
-                        <td style={{ wordBreak: 'break-word' }}><div style={{ fontWeight: 700, color: '#1E293B' }}>{l.toolName}</div><div style={{ fontSize: 10, color: '#94A3B8' }}>{l.loanNo}{l.purpose ? ` · ${l.purpose}` : ''}</div></td>
-                        <td>{l.quantity}</td>
-                        <td style={{ wordBreak: 'break-word', color: '#475569' }}>{l.accessories || '—'}</td>
-                        <td>{isPerm(l) ? chip(`Permanent${l.shift ? ` · ${l.shift === 'General' ? 'Gen' : l.shift}` : ''}`, '#EDE9FE', '#6D28D9') : <>{chip('Temporary', '#DBEAFE', '#1D4ED8')}<div style={{ fontSize: 10, color: l.expectedReturn < todayIso() ? '#DC2626' : '#94A3B8', marginTop: 2 }}>back by {fmtD(l.expectedReturn)}</div></>}</td>
-                        <td><div>{fmtD(l.issueDate)}</div><div style={{ fontSize: 10, color: '#94A3B8' }}>{daysBetween(l.issueDate, todayIso())} days</div></td>
-                        <td>{pend ? <span style={{ fontSize: 11, color: '#B45309', fontWeight: 700 }}>{pend.reportNo} pending</span>
-                          : canWrite && <button onClick={() => openRaise(l.id)} style={btn('#FEF2F2', '#FCA5A5', '#B91C1C')}><ShieldAlert size={11}/> Damaged</button>}</td>
-                      </tr>
-                    );
-                  })}</tbody>
-                </table>
+                {open && (
+                  <div style={{ padding: '0 16px 14px 58px' }}>
+                    {h.loans.length === 0 ? <div style={{ fontSize: 12, color: '#94A3B8', padding: '6px 0' }}>No tools issued. Issue tools from the Tools Log — choose <b>Permanent — shift custody</b> for the shift kit.</div> : (
+                      <table className="data-table" style={{ fontSize: 12, width: '100%', tableLayout: 'fixed', background: '#fff', border: '1px solid #E5E7EB', borderRadius: 8 }}>
+                        <colgroup><col style={{ width: '9%' }}/><col style={{ width: '27%' }}/><col style={{ width: '5%' }}/><col style={{ width: '17%' }}/><col style={{ width: '14%' }}/><col style={{ width: '11%' }}/><col style={{ width: '17%' }}/></colgroup>
+                        <thead><tr><th>Code</th><th>Tool</th><th>Qty</th><th>Accessories</th><th>Type</th><th>Since</th><th>Action</th></tr></thead>
+                        <tbody>{h.loans.map(l => {
+                          const pend = damages.find(d => d.loanId === l.id && d.status === 'Pending');
+                          return (
+                            <tr key={l.id}>
+                              <td style={{ fontFamily: 'monospace', color: '#64748B' }}>{l.toolCode || '—'}</td>
+                              <td style={{ wordBreak: 'break-word' }}><div style={{ fontWeight: 700, color: '#1E293B' }}>{l.toolName}</div><div style={{ fontSize: 10, color: '#94A3B8' }}>{l.loanNo}{l.purpose ? ` · ${l.purpose}` : ''}</div></td>
+                              <td>{l.quantity}</td>
+                              <td style={{ wordBreak: 'break-word', color: '#475569' }}>{l.accessories || '—'}</td>
+                              <td>{isPerm(l) ? chip(`Permanent${l.shift ? ` · ${l.shift === 'General' ? 'Gen' : l.shift}` : ''}`, '#EDE9FE', '#6D28D9') : <>{chip('Temporary', '#DBEAFE', '#1D4ED8')}<div style={{ fontSize: 10, color: l.expectedReturn < todayIso() ? '#DC2626' : '#94A3B8', marginTop: 2 }}>back by {fmtD(l.expectedReturn)}</div></>}</td>
+                              <td><div>{fmtD(l.issueDate)}</div><div style={{ fontSize: 10, color: '#94A3B8' }}>{daysBetween(l.issueDate, todayIso())} days</div></td>
+                              <td><div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                                {canWrite && !pend && <button onClick={() => openReturn(l)} style={btn('#F0FDF4', '#86EFAC', '#15803D')} title="Tool handed back to the store"><Undo2 size={11}/> Return</button>}
+                                {pend ? <span style={{ fontSize: 11, color: '#B45309', fontWeight: 700 }}>{pend.reportNo} pending</span>
+                                  : canWrite && <button onClick={() => openRaise(l.id)} style={btn('#FEF2F2', '#FCA5A5', '#B91C1C')}><ShieldAlert size={11}/> Damaged</button>}
+                              </div></td>
+                            </tr>
+                          );
+                        })}</tbody>
+                      </table>
+                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                      <div style={{ fontSize: 11, color: '#64748B' }}>
+                        <b>Self-audits:</b> {hist.length ? hist.slice(0, 4).map(a => `${a.auditNo} ${fmtD(a.auditDate)} — ${ASTAT[a.status].t}`).join(' · ') : 'none yet'}
+                      </div>
+                      <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                        {h.loans.length > 0 && <button onClick={() => printCustody(h)} style={btn('#fff', '#E2E8F0', '#475569')} title="Custody acknowledgement for the employee to sign"><Printer size={11}/> Custody list</button>}
+                        {h.loans.length > 0 && isManager && !resigned && <button onClick={() => openClearance(h)} style={btn('#fff', '#FCA5A5', '#B91C1C')} title="Employee hands back all tools (resignation / transfer)"><LogOut size={11}/> Clearance</button>}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })}
+        </div>
+      ) : tab === 'audit' ? (
+        <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
+          <table className="data-table" style={{ fontSize: 12, minWidth: 1000, width: '100%', tableLayout: 'fixed' }}>
+            <colgroup><col style={{ width: '11%' }}/><col style={{ width: '17%' }}/><col style={{ width: '36%' }}/><col style={{ width: '12%' }}/><col style={{ width: '13%' }}/><col style={{ width: '11%' }}/></colgroup>
+            <thead><tr><th>Audit / date</th><th>Employee</th><th>Tools checked</th><th>Status</th><th>Decision</th><th>Actions</th></tr></thead>
+            <tbody>
+              {shownAudits.map(a => {
+                const s2 = ASTAT[a.status]; const bad = a.items.filter(i => i.status !== 'OK');
+                return (
+                  <tr key={a.id} style={{ background: a.status === 'Pending' ? '#FFFBEB' : undefined }}>
+                    <td><div style={{ fontWeight: 800, color: '#7C3AED', fontFamily: 'monospace' }}>{a.auditNo}</div><div style={{ fontSize: 11, color: '#94A3B8' }}>{fmtD(a.auditDate)}</div></td>
+                    <td><div style={{ fontWeight: 700 }}>{a.employeeName}</div><div style={{ fontSize: 11, color: '#64748B' }}>{[a.employeeEmpId, a.selfDone ? 'self-audit' : `recorded by ${nameOnly(a.submittedBy)}`].filter(Boolean).join(' · ')}</div></td>
+                    <td style={{ wordBreak: 'break-word' }}>
+                      <div style={{ fontSize: 11, color: '#15803D', fontWeight: 700 }}>{a.items.length - bad.length} of {a.items.length} with the employee, good</div>
+                      {bad.map((i, n) => <div key={n} style={{ fontSize: 11, color: i.status === 'Missing' ? '#B91C1C' : '#B45309' }}><b>{i.status}:</b> {i.toolCode} {i.toolName} — {i.remarks}{i.damageReportNo ? <span style={{ color: '#64748B' }}> → slip {i.damageReportNo}</span> : ''}</div>)}
+                    </td>
+                    <td><span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 12, fontSize: 11, fontWeight: 700, background: s2.bg, color: s2.c }}>{s2.t}</span></td>
+                    <td style={{ wordBreak: 'break-word' }}>{a.decidedBy ? <><div>{nameOnly(a.decidedBy)}</div>{a.decisionComment && <div style={{ fontSize: 11, color: '#94A3B8', fontStyle: 'italic' }}>“{a.decisionComment}”</div>}</> : <span style={{ color: '#B45309' }}>Manager / Deputy</span>}</td>
+                    <td><div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                      {a.status === 'Pending' && isManager && <>
+                        <button onClick={() => setSaDec({ a, decision: 'Approved', comment: '' })} style={btn('#F0FDF4', '#86EFAC', '#15803D')}>✓ Approve</button>
+                        <button onClick={() => setSaDec({ a, decision: 'Rejected', comment: '' })} style={btn('#FEF2F2', '#FCA5A5', '#B91C1C')}>✕ Reject</button>
+                      </>}
+                      {(isManager || (a.status === 'Pending' && !!user && (a.submittedBy || '').includes(`(${user.email})`))) && <button title="Delete" onClick={() => delAudit(a)} style={{ ...iconBtn, color: '#DC2626', borderColor: '#FECACA' }}><Trash2 size={12}/></button>}
+                    </div></td>
+                  </tr>
+                );
+              })}
+              {shownAudits.length === 0 && <tr><td colSpan={6} style={{ padding: 32, textAlign: 'center', color: '#94A3B8' }}>No self-audits yet. Each employee opens their name in <b>Employee custody</b> and clicks <b>Self-audit</b> once a month.</td></tr>}
+            </tbody>
+          </table>
         </div>
       ) : tab === 'damage' ? (
         <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
@@ -547,6 +676,49 @@ export default function ToolCustody() {
       {closeD && modal(() => setCloseD(null), 460, `Close ${closeD.d.reportNo} without replacement`, `${closeD.d.toolName} · ${closeD.d.employeeName}`, <>
         <label><span style={lbl}>Reason *</span><input style={inp} autoFocus value={closeD.comment} onChange={e => setCloseD(c => c && { ...c, comment: e.target.value })} placeholder="e.g. Repaired tool given back / not needed in this shift"/></label>
       </>, saveClose, 'Close slip')}
+
+      {/* Self-audit */}
+      {sa && modal(() => setSa(null), 720, `Tool self-audit — ${sa.h.name}`, isMe(sa.h) ? 'Check every tool issued to you and mark it. It goes to the Manager / Deputy Manager for approval.' : 'Recorded on behalf of the employee — check every tool in front of them.', <>
+        <label style={{ display: 'inline-block', width: 200 }}><span style={lbl}>Audit date</span><input style={inp} type="date" max={todayIso()} value={sa.auditDate} onChange={e => setSa(x => x && { ...x, auditDate: e.target.value })}/></label>
+        <table className="data-table" style={{ fontSize: 12, width: '100%', marginTop: 12, tableLayout: 'fixed' }}>
+          <colgroup><col style={{ width: '34%' }}/><col style={{ width: '38%' }}/><col style={{ width: '28%' }}/></colgroup>
+          <thead><tr><th>Tool</th><th>Status *</th><th>Remarks</th></tr></thead>
+          <tbody>{sa.h.loans.map(l => {
+            const it = sa.items[l.id]; const set = (k: 'status' | 'remarks', v: string) => setSa(x => x && { ...x, items: { ...x.items, [l.id]: { ...x.items[l.id], [k]: v } } });
+            return <tr key={l.id}>
+              <td style={{ wordBreak: 'break-word' }}><div style={{ fontWeight: 700 }}>{l.toolCode} · {l.toolName}{l.quantity > 1 ? ` × ${l.quantity}` : ''}</div><div style={{ fontSize: 10, color: '#94A3B8' }}>{l.accessories ? `with ${l.accessories}` : isPerm(l) ? 'Permanent' : 'Temporary'}</div></td>
+              <td><div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>{AUDIT_OPTS.map(([k, t, c, bg]) => (
+                <button key={k} type="button" onClick={() => set('status', k)} style={{ padding: '4px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer', border: `1.5px solid ${it.status === k ? c : '#E2E8F0'}`, background: it.status === k ? bg : '#fff', color: it.status === k ? c : '#64748B' }}>{it.status === k ? '● ' : ''}{t}</button>
+              ))}</div></td>
+              <td><input style={{ ...inp, padding: '6px 8px' }} value={it.remarks} onChange={e => set('remarks', e.target.value)} placeholder={it.status && it.status !== 'OK' ? 'what happened? *' : 'optional'}/></td>
+            </tr>;
+          })}</tbody>
+        </table>
+        <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginTop: 12, fontSize: 12, color: '#334155', cursor: 'pointer' }}>
+          <input type="checkbox" checked={sa.confirm} onChange={e => setSa(x => x && { ...x, confirm: e.target.checked })} style={{ marginTop: 2 }}/>
+          <span>I confirm I have physically checked the tools above on {fmtD(sa.auditDate)} and the status is correct.</span>
+        </label>
+        {sa.h.loans.some(l => ['Damaged', 'Missing'].includes(sa.items[l.id].status)) && note('#FFFBEB', '#FCD34D', '#92400E', 'Damaged / missing tools become damage slips when the Manager approves this audit — the new tool is given from there.')}
+      </>, saveSelfAudit, 'Send for approval', '#7C3AED')}
+
+      {saDec && modal(() => setSaDec(null), 520, `${saDec.decision === 'Approved' ? 'Approve' : 'Reject'} ${saDec.a.auditNo}`, `${saDec.a.employeeName} · ${saDec.a.items.length} tools · ${fmtD(saDec.a.auditDate)}`, <>
+        {saDec.a.items.map((i, n) => <div key={n} style={{ fontSize: 12, padding: '3px 0', color: i.status === 'OK' ? '#334155' : i.status === 'Missing' ? '#B91C1C' : '#B45309' }}><b>{i.status === 'OK' ? '✓' : i.status}</b> {i.toolCode} {i.toolName}{i.remarks ? ` — ${i.remarks}` : ''}</div>)}
+        <label style={{ display: 'block', marginTop: 12 }}><span style={lbl}>{saDec.decision === 'Rejected' ? 'Reason *' : 'Comment'}</span><input style={inp} autoFocus value={saDec.comment} onChange={e => setSaDec(x => x && { ...x, comment: e.target.value })} placeholder={saDec.decision === 'Rejected' ? 'e.g. Megger not seen during check — redo the audit' : 'optional'}/></label>
+        {saDec.decision === 'Approved' && saDec.a.items.some(i => i.status !== 'OK') && note('#FFFBEB', '#FCD34D', '#92400E', 'A damage slip is raised for each damaged / missing tool (Damage / replacement slips tab).')}
+      </>, saveSaDecision, saDec.decision === 'Approved' ? 'Approve' : 'Reject', saDec.decision === 'Approved' ? '#16A34A' : '#DC2626')}
+
+      {/* Return */}
+      {ret && modal(() => setRet(null), 600, `Return — ${ret.l.toolName}`, `${ret.l.loanNo} · with ${ret.l.issuedToName} since ${fmtD(ret.l.issueDate)}${ret.l.accessories ? ` · check: ${ret.l.accessories}` : ''}`, <>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <label><span style={lbl}>Return date</span><input style={inp} type="date" min={ret.l.issueDate} max={todayIso()} value={ret.returnDate} onChange={e => setRet(r => r && { ...r, returnDate: e.target.value })}/></label>
+          <label><span style={lbl}>Condition found *</span><select style={{ ...inp, color: COND_COLOR[ret.conditionIn], fontWeight: 700 }} value={ret.conditionIn} onChange={e => setRet(r => r && { ...r, conditionIn: e.target.value })}>{STORE_COND.map(c => <option key={c}>{c}</option>)}</select></label>
+          <label><span style={lbl}>Received by *</span>{empSelect(ret.receivedByName, v => setRet(r => r && { ...r, receivedByName: v }))}</label>
+          <label><span style={lbl}>Inspected by *</span>{empSelect(ret.inspectedByName, v => setRet(r => r && { ...r, inspectedByName: v }))}</label>
+          {ret.l.quantity > 1 && ret.conditionIn !== 'Lost' && <label><span style={lbl}>Quantity returned (of {ret.l.quantity})</span><input style={inp} type="number" min={1} max={ret.l.quantity} value={ret.quantityReturned} onChange={e => setRet(r => r && { ...r, quantityReturned: e.target.value })}/></label>}
+          {ret.conditionIn !== 'Lost' && <label><span style={lbl}>Kept at *</span><input style={inp} list="ret-places" value={ret.storageLocation} onChange={e => setRet(r => r && { ...r, storageLocation: e.target.value })}/><datalist id="ret-places">{TOOL_STORE_PLACES.map(p => <option key={p} value={p}/>)}</datalist></label>}
+          <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Inspection remarks {ret.conditionIn !== 'Good' ? '*' : ''}</span><input style={inp} value={ret.inspectionRemarks} onChange={e => setRet(r => r && { ...r, inspectionRemarks: e.target.value })} placeholder={ret.conditionIn === 'Good' ? 'e.g. Checked, working, all accessories received' : 'What was found / missing?'}/></label>
+        </div>
+      </>, saveReturn, ret.conditionIn === 'Lost' ? 'Record as lost' : 'Record return', ret.conditionIn === 'Lost' ? '#DC2626' : '#16A34A')}
 
       {/* Clearance */}
       {clr && modal(() => setClr(null), 760, `Tool clearance — ${clr.h.name}`, 'Every tool the employee holds must be handed back and inspected. A clearance certificate is printed at the end.', <>
