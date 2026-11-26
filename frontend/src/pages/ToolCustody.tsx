@@ -110,13 +110,8 @@ export default function ToolCustody() {
   const load = async () => {
     setLoading(true); setError('');
     // Each list loads on its own: one failed request (e.g. server restarting → 502) must not blank the page.
-    // A 502/503/504 is retried a few times — Render may be waking up or redeploying.
-    const get = async (url: string) => {
-      for (let i = 0; ; i++) {
-        try { return await apiFetch(url); }
-        catch (e: any) { if (i >= 3 || !/\b50[234]\b/.test(String(e?.message || ''))) throw e; await new Promise(r => setTimeout(r, 2500 * (i + 1))); }
-      }
-    };
+    // (apiFetch itself waits and retries 502/503/504 while Render wakes up or redeploys)
+    const get = (url: string) => apiFetch(url);
     const parts: [string, string, (v: any) => void][] = [['/api/tools', 'Tools Master', setTools], ['/api/tool-loans', 'tool issues', setLoans], ['/api/tool-damage', 'damage slips', setDamages],
       ['/api/tool-clearance', 'clearances', setClears], ['/api/tool-self-audits', 'self-audits', setAudits]];
     const res = await Promise.allSettled(parts.map(([u]) => get(u)));
