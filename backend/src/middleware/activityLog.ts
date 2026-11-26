@@ -81,6 +81,7 @@ export async function logActivity(entry: { userId?: string; role?: string; userN
 // Records every successful change (POST / PUT / PATCH / DELETE) under /api
 export async function recordActivity(req: Request, res: Response, next: NextFunction) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  if (req.path.startsWith('/users')) return next();   // login management writes its own, clearer log lines (and never the password)
   const user = (req as any).user;
   const path = req.path, body = req.body;
   const before = req.method === 'DELETE' ? await findRecord(path) : null;   // keep its name for the log

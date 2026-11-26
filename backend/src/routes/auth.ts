@@ -8,7 +8,7 @@ const router = Router();
 const JWT_EXPIRES = '12h';
 
 // name/email ride along so the activity log can say who made a change
-const sign = (u: IUser) => jwt.sign({ id: String(u._id), role: u.role, name: u.name, email: u.email }, jwtSecret(), { expiresIn: JWT_EXPIRES });
+const sign = (u: IUser) => jwt.sign({ id: String(u._id), role: u.role, name: u.name, email: u.email, v: u.tokenVersion || 0 }, jwtSecret(), { expiresIn: JWT_EXPIRES });
 const publicUser = (u: IUser) => ({
   id: String(u._id), name: u.name, email: u.email, role: u.role,
   department: u.department, employeeId: u.employeeId, shift: u.shift, phone: u.phone,
@@ -46,6 +46,7 @@ router.post('/login', async (req: Request, res: Response) => {
       return res.status(401).json({ message: 'Invalid email or password' });
     }
     failures.delete(key);
+    try { user.lastLoginAt = new Date(); await user.save(); } catch { /* not critical */ }
     logActivity({ userId: String(user._id), role: user.role, userName: `${user.name} (${user.email})`, module: 'Login & Users', action: 'Login', path: '/api/auth/login', method: 'POST' });
     res.json({ token: sign(user), user: publicUser(user) });
   } catch {

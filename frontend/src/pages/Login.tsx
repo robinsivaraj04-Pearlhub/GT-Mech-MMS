@@ -292,14 +292,14 @@ export default function Login() {
                 {/* Email */}
                 <div>
                   <label style={{ fontSize: 12, color: '#94a3b8', display: 'block', marginBottom: 6, fontWeight: 500 }}>
-                    Email Address
+                    Login ID or Email
                   </label>
                   <div style={{ position: 'relative' }}>
                     <Mail size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: '#475569' }} />
                     <input
-                      type="email" value={email} onChange={e => setEmail(e.target.value)}
+                      type="text" value={email} onChange={e => setEmail(e.target.value.trim())}
                       className="input-dark" style={{ paddingLeft: 36 }}
-                      placeholder="Enter your email" required autoComplete="username"
+                      placeholder="e.g. gt-74 or your email" required autoComplete="username" autoCapitalize="none"
                     />
                   </div>
                 </div>

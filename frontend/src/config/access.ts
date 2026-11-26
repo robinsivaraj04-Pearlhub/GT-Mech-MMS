@@ -23,7 +23,7 @@ const ENGINEER_PAGES = [
 const ENGINEER_VIEW_ONLY = ['/purchase/followup', '/attendance', '/org-chart'];
 
 // Only Manager and Deputy Manager
-const MANAGEMENT_PAGES = ['/activity-log'];
+const MANAGEMENT_PAGES = ['/activity-log', '/user-logins'];
 
 const matches = (list: string[], path: string) => list.some(p => path === p || path.startsWith(p + '/'));
 
