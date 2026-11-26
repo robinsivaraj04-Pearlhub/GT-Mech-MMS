@@ -64,3 +64,27 @@ const ToolClearanceSchema = new Schema({
 
 export const ToolDamage = mongoose.model('ToolDamage', ToolDamageSchema);
 export const ToolClearance = mongoose.model('ToolClearance', ToolClearanceSchema);
+
+// Self-audit: the employee confirms every tool they hold (with me / damaged / missing); Manager / Deputy approve.
+const SelfAuditItemSchema = new Schema({
+  loanId: String, loanNo: String, toolCode: String, toolName: String, quantity: Number, handover: String,
+  status: { type: String, default: 'OK' },          // OK / Damaged / Missing
+  remarks: { type: String, default: '' },
+  damageReportNo: { type: String, default: '' },    // slip raised from this line on approval
+}, { _id: false });
+const ToolSelfAuditSchema = new Schema({
+  auditNo:         { type: String, default: '' },             // SA-2026-001
+  employeeName:    { type: String, required: true },
+  employeeEmpId:   { type: String, default: '' },
+  month:           { type: String, default: '' },             // YYYY-MM
+  auditDate:       { type: String, default: '' },
+  items:           { type: [SelfAuditItemSchema], default: [] },
+  selfDone:        { type: Boolean, default: true },          // false = recorded by the Manager on the employee's behalf
+  submittedBy:     { type: String, default: '' },
+  submittedById:   { type: String, default: '' },
+  status:          { type: String, enum: ['Pending', 'Approved', 'Rejected'], default: 'Pending' },
+  decidedBy:       { type: String, default: '' },
+  decidedAt:       { type: Date },
+  decisionComment: { type: String, default: '' },
+}, { timestamps: true });
+export const ToolSelfAudit = mongoose.model('ToolSelfAudit', ToolSelfAuditSchema);

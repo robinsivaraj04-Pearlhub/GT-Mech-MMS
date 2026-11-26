@@ -2,7 +2,7 @@ import { Router, Request } from 'express';
 import Tool from '../models/Tool';
 import ToolLoan from '../models/ToolLoan';
 import ToolAudit, { ToolAuditSession } from '../models/ToolAudit';
-import { ToolDamage, ToolClearance } from '../models/ToolCustody';
+import { ToolDamage, ToolClearance, ToolSelfAudit } from '../models/ToolCustody';
 import User from '../models/User';
 
 // ── /api/tools — tool register, /api/tool-loans — issue / return log ──
@@ -10,6 +10,7 @@ export const toolRouter = Router();
 export const loanRouter = Router();
 export const damageRouter = Router();      // /api/tool-damage — damage / replacement slips
 export const clearanceRouter = Router();   // /api/tool-clearance — resignation / transfer handover
+export const selfAuditRouter = Router();   // /api/tool-self-audits — employee self-audit of tools held
 
 const out = (d: any) => { const o = d?.toObject ? d.toObject() : d; return { ...o, id: String(o._id) }; };
 const isManager = (req: Request) => ['manager', 'deputy_manager'].includes((req as any).user?.role);
@@ -652,4 +653,86 @@ clearanceRouter.delete('/:id', async (req, res) => {
   const doc = await ToolClearance.findByIdAndDelete(req.params.id);
   if (!doc) return res.status(404).json({ message: 'Not found' });
   res.json({ message: 'Deleted (the tool returns stay recorded in the Tools Log)' });
+});
+
+// ─── Self-audit: the employee checks every tool they hold; Manager / Deputy approve ───
+const nkey = (s: string) => String(s || '').toLowerCase().replace(/^\s*(mr|mrs|ms|miss|dr)\b\.?/, '').replace(/[^a-z]/g, '');
+async function isSelf(req: Request, empId: string, name: string): Promise<boolean> {
+  const u = (req as any).user || {};
+  let x: any = null; try { x = await User.findById(u.id); } catch { /* token only */ }
+  const myEmp = String(x?.employeeId || ''), myName = String(x?.name || u.name || '');
+  return (!!empId && !!myEmp && myEmp === empId) || (!!myName && nkey(myName) === nkey(name));
+}
+
+selfAuditRouter.get('/', async (_req, res) => {
+  res.json((await ToolSelfAudit.find().sort({ createdAt: -1 }).lean()).map(out));
+});
+
+selfAuditRouter.post('/', async (req, res) => {
+  const b = req.body || {};
+  const empId = String(b.employeeEmpId || ''), name = String(b.employeeName || '').trim();
+  if (!name) return res.status(400).json({ message: 'Select the employee' });
+  const self = await isSelf(req, empId, name);
+  if (!self && !isManager(req)) return res.status(403).json({ message: 'You can only audit the tools issued to you' });
+  const auditDate = /^\d{4}-\d{2}-\d{2}$/.test(String(b.auditDate || '')) ? String(b.auditDate) : today();
+  const month = auditDate.slice(0, 7);
+  const dup: any = (await ToolSelfAudit.find({ month, status: { $in: ['Pending', 'Approved'] } }).lean() as any[]).find(a => holderMatch({ issuedToType: 'Employee', issuedToEmpId: a.employeeEmpId, issuedToName: a.employeeName }, empId, name));
+  if (dup) return res.status(400).json({ message: `Self-audit for ${month} is already ${dup.status === 'Pending' ? 'waiting for approval' : 'approved'} (${dup.auditNo})` });
+  const open = (await ToolLoan.find({ status: 'Issued' }).lean() as any[]).filter(l => holderMatch(l, empId, name));
+  if (!open.length) return res.status(400).json({ message: `${name} has no tools to audit` });
+  const items: any[] = Array.isArray(b.items) ? b.items : [];
+  const items2: any[] = [];
+  for (const l of open) {
+    const i = items.find(x => x?.loanId === String(l._id));
+    if (!i || !['OK', 'Damaged', 'Missing'].includes(i.status)) return res.status(400).json({ message: `Mark ${l.toolName}: with me / damaged / missing` });
+    if (i.status !== 'OK' && !String(i.remarks || '').trim()) return res.status(400).json({ message: `Explain what happened to ${l.toolName}` });
+    items2.push({ loanId: String(l._id), loanNo: l.loanNo, toolCode: l.toolCode, toolName: l.toolName, quantity: l.quantity, handover: l.handover || 'Temporary', status: i.status, remarks: String(i.remarks || '').trim() });
+  }
+  if (!b.confirm) return res.status(400).json({ message: 'Tick the declaration to confirm the audit' });
+  const by = await who(req);
+  const doc = await ToolSelfAudit.create({ auditNo: await nextNo(ToolSelfAudit, 'auditNo', 'SA'), employeeName: name, employeeEmpId: empId, month, auditDate, items: items2,
+    selfDone: self, submittedBy: by, submittedById: (req as any).user?.id || '', status: 'Pending' });
+  res.status(201).json(out(doc));
+});
+
+// Approve / reject — Manager & Deputy only. Approving raises damage slips for lines marked damaged / missing.
+selfAuditRouter.post('/:id/decision', async (req, res) => {
+  if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can approve self-audits' });
+  const a: any = await ToolSelfAudit.findById(req.params.id).lean();
+  if (!a) return res.status(404).json({ message: 'Self-audit not found' });
+  if (a.status !== 'Pending') return res.status(400).json({ message: `Already ${String(a.status).toLowerCase()}` });
+  const decision = String(req.body?.decision || ''), comment = String(req.body?.comment || '').trim();
+  if (!['Approved', 'Rejected'].includes(decision)) return res.status(400).json({ message: 'Decision must be Approved or Rejected' });
+  if (decision === 'Rejected' && !comment) return res.status(400).json({ message: 'Give a reason for rejecting (the employee will redo the audit)' });
+  const by = await who(req);
+  const items = a.items.map((i: any) => ({ ...i }));
+  if (decision === 'Approved') {
+    for (const i of items) {
+      if (i.status === 'OK') continue;
+      const loan: any = await ToolLoan.findById(i.loanId).lean();
+      if (!loan || loan.status !== 'Issued') continue;
+      const open: any = await ToolDamage.findOne({ loanId: i.loanId, status: 'Pending' }).lean();
+      if (open) { i.damageReportNo = open.reportNo; continue; }
+      const cause = i.status === 'Missing' ? 'Lost / stolen' : 'Other';
+      const slip: any = await ToolDamage.create({
+        reportNo: await nextNo(ToolDamage, 'reportNo', 'TD'), loanId: i.loanId, loanNo: loan.loanNo, toolId: loan.toolId, toolCode: loan.toolCode, toolName: loan.toolName,
+        quantity: loan.quantity, employeeName: loan.issuedToName, employeeEmpId: loan.issuedToEmpId, damageDate: a.auditDate, cause,
+        description: `${i.status} at self-audit ${a.auditNo}: ${i.remarks}`, replacementNeeded: i.status !== 'Missing', status: 'Pending', raisedBy: by, raisedById: (req as any).user?.id || '',
+        history: [{ action: 'Damage reported', by, at: new Date(), comment: `from self-audit ${a.auditNo}` }],
+      });
+      i.damageReportNo = slip.reportNo;
+      await ToolLoan.findByIdAndUpdate(i.loanId, { $push: { history: { action: 'Damage reported', by, at: new Date(), comment: `slip ${slip.reportNo} from self-audit ${a.auditNo}` } } });
+    }
+  }
+  const doc = await ToolSelfAudit.findByIdAndUpdate(req.params.id, { $set: { status: decision, decidedBy: by, decidedAt: new Date(), decisionComment: comment, items } }, { new: true });
+  res.json(out(doc));
+});
+
+selfAuditRouter.delete('/:id', async (req, res) => {
+  const a: any = await ToolSelfAudit.findById(req.params.id).lean();
+  if (!a) return res.status(404).json({ message: 'Not found' });
+  const own = a.status === 'Pending' && a.submittedById && a.submittedById === (req as any).user?.id;
+  if (!own && !isManager(req)) return res.status(403).json({ message: 'Only the Manager / Deputy, or the person who submitted a pending audit, can delete it' });
+  await ToolSelfAudit.findByIdAndDelete(req.params.id);
+  res.json({ message: 'Deleted' });
 });
