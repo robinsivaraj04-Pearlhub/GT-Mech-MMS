@@ -1,6 +1,6 @@
 import { Router, Request } from 'express';
 import nodemailer from 'nodemailer';
-import { PpeItem, PpeRequest } from '../models/Ppe';
+import { PpeItem, PpeRequest, PpeSetting, PpeIndividual } from '../models/Ppe';
 import User from '../models/User';
 
 // /api/ppe — PPE master list, monthly / project PPE requests to the Safety team
@@ -143,7 +143,7 @@ router.post('/requests/:id/send', managerOnly, async (req, res) => {
   if (!to.length || ![...to, ...cc].every(okMail)) return res.status(400).json({ message: 'Enter valid e-mail address(es) for the Safety team' });
   const pdf = String(b.pdfBase64 || '').replace(/^data:application\/pdf;[^,]*,/, '');
   if (pdf.length < 100) return res.status(400).json({ message: 'PDF missing' });
-  if (!process.env.MAIL_USER || !process.env.MAIL_PASS) return res.status(503).json({ code: 'NO_MAIL', message: 'E-mail is not set up on the server (MAIL_USER / MAIL_PASS). Download the PDF and send it from your own e-mail, then use “Mark as sent”.' });
+  if (!process.env.MAIL_USER || !process.env.MAIL_PASS) return res.status(422).json({ code: 'NO_MAIL', message: 'E-mail is not set up on the server (MAIL_USER / MAIL_PASS). Download the PDF and send it from your own e-mail, then use “Mark as sent”.' });
   const by = await who(req);
   const name = by.replace(/\s*\(.*\)$/, '');
   const replyTo = (by.match(/\(([^)]+@[^)]+)\)/) || [])[1];
@@ -163,6 +163,92 @@ router.post('/requests/:id/send', managerOnly, async (req, res) => {
   const doc = await PpeRequest.findByIdAndUpdate(req.params.id, { $set: { status: r.status === 'Received' ? 'Received' : 'Sent', sentAt: new Date(), sentTo: to.join(', '), sentCc: cc.join(', ') },
     $push: { history: { action: 'E-mailed to Safety', by, at: new Date(), comment: `to ${to.join(', ')}${cc.length ? ` cc ${cc.join(', ')}` : ''}` } } }, { new: true });
   res.json(out(doc));
+});
+
+// ── standard monthly quantities (master for every month) ──
+router.get('/standard', async (_req, res) => {
+  const s: any = await PpeSetting.findOne({ key: 'monthlyStandard' }).lean();
+  res.json(s ? { lines: s.value?.lines || [], updatedBy: s.updatedBy, updatedAt: s.updatedAt } : { lines: [] });
+});
+router.put('/standard', managerOnly, async (req, res) => {
+  const lines = Array.isArray(req.body?.lines) ? req.body.lines.map((l: any) => ({
+    empId: String(l.empId || ''), empName: String(l.empName || ''), shoeSize: String(l.shoeSize || ''), coverallSize: String(l.coverallSize || ''), gloveSize: String(l.gloveSize || ''),
+    qty: Object.fromEntries(Object.entries(l.qty || {}).filter(([, q]) => Number(q) > 0).map(([k, q]) => [k, Math.floor(Number(q))])),
+  })) : null;
+  if (!lines) return res.status(400).json({ message: 'Nothing to save' });
+  const by = await who(req);
+  const cur: any = await PpeSetting.findOne({ key: 'monthlyStandard' }).lean();
+  if (cur) await PpeSetting.findByIdAndUpdate(String(cur._id), { $set: { value: { lines }, updatedBy: by } });
+  else await PpeSetting.create({ key: 'monthlyStandard', value: { lines }, updatedBy: by });
+  res.json({ lines, updatedBy: by, updatedAt: new Date() });
+});
+
+// ── individual / additional PPE requests ──
+const nkey = (s: string) => String(s || '').toLowerCase().replace(/^\s*(mr|mrs|ms|miss|dr)\b\.?/, '').replace(/[^a-z]/g, '');
+async function isSelf(req: Request, empId: string, name: string): Promise<boolean> {
+  const u = (req as any).user || {};
+  let x: any = null; try { x = await User.findById(u.id); } catch { /* token only */ }
+  const myEmp = String(x?.employeeId || ''), myName = String(x?.name || u.name || '');
+  return (!!empId && !!myEmp && myEmp === empId) || (!!myName && nkey(myName) === nkey(name));
+}
+const REASONS = ['Damaged', 'Lost', 'Worn out', 'Size change', 'New joiner', 'Special job', 'Visitor / guest', 'Other'];
+router.get('/individual', async (_req, res) => {
+  res.json((await PpeIndividual.find().sort({ createdAt: -1 }).lean()).map(out));
+});
+router.post('/individual', async (req, res) => {
+  const b = req.body || {};
+  const useType = b.useType === 'General' ? 'General' : 'Personal';
+  const empName = String(b.empName || '').trim(), empId = String(b.empId || '');
+  if (!empName) return res.status(400).json({ message: 'Select who the PPE is for' });
+  if (!isManager(req) && !(await isSelf(req, empId, empName))) return res.status(403).json({ message: 'You can raise a PPE request only for yourself (the Manager can raise for others)' });
+  if (!REASONS.includes(String(b.reason))) return res.status(400).json({ message: 'Select the reason' });
+  if (['Other', 'Special job', 'Damaged', 'Lost'].includes(b.reason) && !String(b.details || '').trim()) return res.status(400).json({ message: 'Explain the reason in the details' });
+  const items = (Array.isArray(b.items) ? b.items : []).map((i: any) => ({ itemId: String(i.itemId || ''), name: String(i.name || '').trim(), unit: String(i.unit || 'Nos'), qty: Math.floor(Number(i.qty) || 0), size: String(i.size || ''), special: !i.itemId }))
+    .filter((i: any) => i.name && i.qty > 0);
+  if (!items.length) return res.status(400).json({ message: 'Add at least one PPE item with quantity' });
+  const year = new Date().getFullYear();
+  const rows: any[] = await PpeIndividual.find({ reqNo: new RegExp(`^PR-${year}-`) }).lean();
+  const reqNo = `PR-${year}-${String(Math.max(0, ...rows.map(r => parseInt(String(r.reqNo).split('-')[2]) || 0)) + 1).padStart(3, '0')}`;
+  const by = await who(req);
+  const doc = await PpeIndividual.create({ reqNo, empId, empName, designation: String(b.designation || ''), useType, reason: b.reason, details: String(b.details || '').trim(), neededBy: String(b.neededBy || ''),
+    items, status: 'Pending', raisedBy: by, raisedById: (req as any).user?.id || '', history: [{ action: 'Requested', by, at: new Date(), comment: `${useType} use — ${b.reason}` }] });
+  res.status(201).json(out(doc));
+});
+// Approve (quantities may be changed) / reject — Manager & Deputy
+router.post('/individual/:id/decision', managerOnly, async (req, res) => {
+  const r: any = await PpeIndividual.findById(req.params.id).lean();
+  if (!r) return res.status(404).json({ message: 'Request not found' });
+  if (r.status !== 'Pending') return res.status(400).json({ message: `Already ${String(r.status).toLowerCase()}` });
+  const decision = String(req.body?.decision || ''), comment = String(req.body?.comment || '').trim();
+  if (!['Approved', 'Rejected'].includes(decision)) return res.status(400).json({ message: 'Decision must be Approved or Rejected' });
+  if (decision === 'Rejected' && !comment) return res.status(400).json({ message: 'Give a reason for rejecting' });
+  let items = r.items;
+  if (decision === 'Approved' && Array.isArray(req.body?.items)) {
+    items = r.items.map((i: any, n: number) => ({ ...i, qty: Math.max(0, Math.floor(Number(req.body.items[n]?.qty ?? i.qty) || 0)) }));
+    if (!items.some((i: any) => i.qty > 0)) return res.status(400).json({ message: 'All quantities are 0 — reject instead' });
+  }
+  const by = await who(req);
+  const doc = await PpeIndividual.findByIdAndUpdate(req.params.id, { $set: { status: decision, decidedBy: by, decidedAt: new Date(), decisionComment: comment, items },
+    $push: { history: { action: decision, by, at: new Date(), comment } } }, { new: true });
+  res.json(out(doc));
+});
+router.post('/individual/:id/handover', managerOnly, async (req, res) => {
+  const r: any = await PpeIndividual.findById(req.params.id).lean();
+  if (!r) return res.status(404).json({ message: 'Request not found' });
+  if (r.status !== 'Approved') return res.status(400).json({ message: r.status === 'Pending' ? 'Approve it first' : `Request is ${String(r.status).toLowerCase()}` });
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.date || '')) ? String(req.body.date) : new Date().toISOString().slice(0, 10);
+  const by = await who(req);
+  const doc = await PpeIndividual.findByIdAndUpdate(req.params.id, { $set: { status: 'Handed over', handedOverAt: date, handedOverBy: String(req.body?.handedOverBy || by.replace(/\s*\(.*\)$/, '')), receivedBy: String(req.body?.receivedBy || r.empName) },
+    $push: { history: { action: 'Handed over', by, at: new Date(), comment: `on ${date} to ${req.body?.receivedBy || r.empName}` } } }, { new: true });
+  res.json(out(doc));
+});
+router.delete('/individual/:id', async (req, res) => {
+  const r: any = await PpeIndividual.findById(req.params.id).lean();
+  if (!r) return res.status(404).json({ message: 'Request not found' });
+  const own = r.status === 'Pending' && r.raisedById && r.raisedById === (req as any).user?.id;
+  if (!own && !isManager(req)) return res.status(403).json({ message: 'Only the Manager / Deputy, or the person who raised a pending request, can delete it' });
+  await PpeIndividual.findByIdAndDelete(req.params.id);
+  res.json({ message: 'Deleted' });
 });
 
 export default router;

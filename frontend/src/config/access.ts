@@ -15,6 +15,7 @@ const ENGINEER_PAGES = [
   '/tools-master',                                                // Tools master list + monthly audit
   '/tool-custody',                                                // Tool custody: holders, damage slips (approval / clearance manager-only)
   '/spare-parts', '/spare-consumption',                           // Spare inventory (add / edit / issue) + consumption
+  '/safety/ppe',                                                  // PPE: raise own PPE request; monthly / project / approval are Manager / Deputy only
   '/attendance',                                                  // Employee attendance — view only
   '/org-chart',                                                   // Org Chart + team summary — view only
   '/notifications', '/settings',                                  // own notifications, change password

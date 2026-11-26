@@ -73,7 +73,7 @@ export async function buildPpePdf(r: PpeRequest, requestedBy: string): Promise<j
     autoTable(doc, {
       startY: y, margin: { left: M, right: M },
       head: [safeRows([['#', 'Employee', 'ID', 'Sizes', ...used.map(it => short(it.name)), 'Remarks']])[0]],
-      body: safeRows(lines.map((l, i) => [i + 1, l.empName, l.empId, [l.shoeSize && `Shoe ${l.shoeSize}`, l.coverallSize && `Cov ${l.coverallSize}`, l.gloveSize && `Glv ${l.gloveSize}`].filter(Boolean).join(' · '),
+      body: safeRows(lines.map((l, i) => [i + 1, l.empName, l.empId === 'GENERAL' ? 'Stock' : l.empId, [l.shoeSize && `Shoe ${l.shoeSize}`, l.coverallSize && `Cov ${l.coverallSize}`, l.gloveSize && `Glv ${l.gloveSize}`].filter(Boolean).join(' · '),
         ...used.map(it => Number(l.qty?.[it.itemId]) || ''), l.remarks || ''])),
       foot: [['', 'Total', '', '', ...used.map(it => total(it.itemId)), '']],
       headStyles: { ...head, fontSize: used.length > 10 ? 6.5 : 7.5, halign: 'center', valign: 'middle' }, footStyles: { fillColor: [241, 245, 249], textColor: 30, fontStyle: 'bold', halign: 'center' },
