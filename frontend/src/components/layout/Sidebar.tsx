@@ -6,7 +6,7 @@ import {
   TrendingUp, Calendar, Bell, ChevronRight,
   Cpu, FlaskConical, HardDrive, Activity, FileText, DollarSign,
   GraduationCap, Building, Gauge, Menu, X, Network, CalendarCheck,
-  Briefcase, Truck, Fuel, ShoppingCart, Hammer, UserCheck, HardHat,
+  Briefcase, Truck, Fuel, ShoppingCart, Hammer, UserCheck, HardHat, KeyRound,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { canSeePage } from '../../config/access';
@@ -72,6 +72,7 @@ const navItems: NavItem[] = [
       { label: `${DEPT_ABBR} Team Summary`,  path: '/org-chart/summary', icon: <BarChart3 size={14} />     },
       { label: 'Shift & Skills',    path: '/manpower',          icon: <Calendar size={14} />      },
       { label: 'Training',          path: '/training',          icon: <GraduationCap size={14} /> },
+      { label: 'User Logins',       path: '/user-logins',       icon: <KeyRound size={14} />      },
     ],
   },
   {

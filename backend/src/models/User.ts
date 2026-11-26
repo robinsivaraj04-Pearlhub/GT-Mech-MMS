@@ -13,6 +13,10 @@ export interface IUser extends Document {
   avatar?: string;
   isActive: boolean;
   mustChangePassword: boolean;
+  lastLoginAt?: Date;
+  holdReason?: string;
+  sessionsValidAfter?: Date;
+  tokenVersion?: number;
   comparePassword(candidate: string): Promise<boolean>;
 }
 
@@ -29,6 +33,10 @@ const UserSchema = new Schema<IUser>({
   isActive: { type: Boolean, default: true },
   // Set on accounts created with an initial password; cleared when the user changes it
   mustChangePassword: { type: Boolean, default: false },
+  lastLoginAt: { type: Date },
+  holdReason: { type: String, default: '' },            // why the login is on hold
+  sessionsValidAfter: { type: Date },                   // when the sessions were last ended (password reset / hold)
+  tokenVersion: { type: Number, default: 0 },           // +1 on password reset / hold → older login tokens stop working
 }, { timestamps: true });
 
 // Mongoose 9 no longer passes `next` to pre hooks — an async hook just resolves.
