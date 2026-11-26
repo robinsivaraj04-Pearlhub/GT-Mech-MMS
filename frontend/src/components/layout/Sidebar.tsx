@@ -6,7 +6,7 @@ import {
   TrendingUp, Calendar, Bell, ChevronRight,
   Cpu, FlaskConical, HardDrive, Activity, FileText, DollarSign,
   GraduationCap, Building, Gauge, Menu, X, Network, CalendarCheck,
-  Briefcase, Truck, Fuel, ShoppingCart, Hammer,
+  Briefcase, Truck, Fuel, ShoppingCart, Hammer, UserCheck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { canSeePage } from '../../config/access';
@@ -28,6 +28,7 @@ const navItems: NavItem[] = [
       { label: 'Material Request', path: '/material-requests', icon: <ClipboardList size={14} /> },
       { label: 'Tools Log',        path: '/tools-log',         icon: <Hammer size={14} /> },
       { label: 'Tools Master',     path: '/tools-master',      icon: <Package size={14} /> },
+      { label: 'Tool Custody',     path: '/tool-custody',      icon: <UserCheck size={14} /> },
     ],
   },
   {

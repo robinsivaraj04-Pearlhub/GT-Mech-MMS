@@ -28,7 +28,13 @@ const ToolLoanSchema = new Schema({
   purpose:         { type: String, default: '' },
   workLocation:    { type: String, default: '' },
   issueDate:       { type: String, default: '' },             // YYYY-MM-DD
-  expectedReturn:  { type: String, default: '' },             // YYYY-MM-DD
+  expectedReturn:  { type: String, default: '' },             // YYYY-MM-DD (blank for permanent custody)
+  // Temporary = for a job, comes back by expectedReturn. Permanent = kept by the employee for shift work until damaged / replaced / resignation.
+  handover:        { type: String, enum: ['Temporary', 'Permanent'], default: 'Temporary' },
+  shift:           { type: String, default: '' },             // A / B / C / General (permanent custody)
+  damageReportNo:  { type: String, default: '' },             // closed through a damage slip (TD-…)
+  replacesLoanNo:  { type: String, default: '' },             // this issue replaces a damaged tool (TI-…)
+  clearanceNo:     { type: String, default: '' },             // returned through a resignation / transfer clearance (TC-…)
   status:          { type: String, enum: ['Pending', 'Rejected', 'Issued', 'Returned', 'Lost', 'Consumed'], default: 'Issued' },   // Consumed = one-time use item, used up (not returned)   // Pending = engineer's request waiting for Manager / Deputy
   approvedBy:      { type: String, default: '' },
   approvedAt:      { type: Date },

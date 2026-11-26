@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState, Fragment } from 'react';
-import { Hammer, Boxes, Search, ChevronDown, ChevronRight, Edit2, Trash2, X, Undo2, CalendarPlus, MessageCircle, Printer, Download, AlertTriangle, PackageCheck, Copy, CheckCheck } from 'lucide-react';
+import { Hammer, Boxes, Search, ChevronDown, ChevronRight, Edit2, Trash2, X, Undo2, CalendarPlus, MessageCircle, Printer, Download, AlertTriangle, PackageCheck, Copy, CheckCheck, UserCheck, ShieldAlert } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { TOOL_STORE_PLACES as STORE_PLACES, type Tool } from '../config/tools';
+import { TOOL_STORE_PLACES as STORE_PLACES, SHIFTS, type Tool } from '../config/tools';
 
 // Tools digital log: who has which tool, when it is due back, and the return inspection
 // (received by, inspected by, condition, where it is kept now). Tools come from the Tools Master.
@@ -14,7 +14,7 @@ interface LoanHistory { action: string; by: string; at: string; comment: string;
 interface Loan {
   id: string; loanNo: string; toolId: string; toolCode: string; toolName: string; quantity: number; accessories: string; conditionOut: string;
   issuedByName: string; issuedByEmpId: string; issuedToType: string; issuedToName: string; issuedToEmpId: string; issuedToCompany: string; issuedToPhone: string;
-  purpose: string; workLocation: string; issueDate: string; expectedReturn: string; status: 'Pending' | 'Rejected' | 'Issued' | 'Returned' | 'Lost' | 'Consumed'; consumedDate?: string; consumedRemarks?: string; consumedBy?: string; approvedBy?: string; approvedAt?: string; decisionComment?: string;
+  purpose: string; workLocation: string; issueDate: string; expectedReturn: string; handover?: 'Temporary' | 'Permanent'; shift?: string; damageReportNo?: string; replacesLoanNo?: string; clearanceNo?: string; status: 'Pending' | 'Rejected' | 'Issued' | 'Returned' | 'Lost' | 'Consumed'; consumedDate?: string; consumedRemarks?: string; consumedBy?: string; approvedBy?: string; approvedAt?: string; decisionComment?: string;
   returnDate: string; returnedByName: string; receivedByName: string; inspectedByName: string; quantityReturned: number; conditionIn: string;
   inspectionRemarks: string; storageLocation: string; recordedBy: string; recordedById: string; history: LoanHistory[]; createdAt: string;
 }
@@ -34,10 +34,12 @@ const nameOnly = (s: string) => (s || '').replace(/\s*\(.*\)$/, '');
 const nameKey = (s: string) => (s || '').toLowerCase().replace(/^\s*(mr|mrs|ms|miss|dr)\b\.?/, '').replace(/[^a-z]/g, '');
 const BLANKV = /^(nil|n\/a|none|--|—|-|na)$/i;
 const esc = (s: any) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]);
-const isOverdue = (l: Loan) => l.status === 'Issued' && !!l.expectedReturn && l.expectedReturn < todayIso();
+const isPerm = (l: { handover?: string }) => l.handover === 'Permanent';
+const isOverdue = (l: Loan) => l.status === 'Issued' && !isPerm(l) && !!l.expectedReturn && l.expectedReturn < todayIso();
+
 
 const BLANK_ISSUE = { toolId: '', toolName: '', quantity: '1', accessories: '', conditionOut: 'Good', issuedByName: '', issuedByEmpId: '', issuedToType: 'Employee',
-  issuedToName: '', issuedToEmpId: '', issuedToCompany: '', issuedToPhone: '', purpose: '', workLocation: '', issueDate: '', expectedReturn: '' };
+  issuedToName: '', issuedToEmpId: '', issuedToCompany: '', issuedToPhone: '', purpose: '', workLocation: '', issueDate: '', expectedReturn: '', handover: 'Temporary', shift: '' };
 const BLANK_RETURN = { returnDate: '', returnedByName: '', receivedByName: '', inspectedByName: '', quantityReturned: '1', conditionIn: 'Good', inspectionRemarks: '', storageLocation: '' };
 
 type Tab = 'pending' | 'out' | 'overdue' | 'returned' | 'consumed' | 'all';
@@ -122,7 +124,8 @@ export default function ToolsLog() {
     if (!issueEditId && !issue.toolId && !issue.toolName.trim()) return alert('Select the tool (or type its name if it is not in the register).');
     if (!issue.issuedToName.trim()) return alert('Enter who the tool is given to.');
     if (!issue.issuedByName.trim()) return alert('Select who is giving the tool.');
-    if (!issue.expectedReturn) return alert('Enter the expected return date.');
+    if (issue.handover !== 'Permanent' && !issue.expectedReturn) return alert('Enter the expected return date.');
+    if (issue.handover === 'Permanent' && issue.issuedToType !== 'Employee') return alert('Permanent custody is only for employees.');
     if (issue.issuedToType !== 'Employee' && !issue.issuedToPhone.trim() && !window.confirm('No phone number — reminders cannot be sent by WhatsApp. Continue?')) return;
     setSaving(true);
     try {
@@ -203,7 +206,7 @@ export default function ToolsLog() {
       <h2>Tool Issue Slip — ${esc(l.loanNo)}</h2><div class="sub">E&amp;I Department · printed ${fmtDT(new Date().toISOString())}</div>
       <div class="sec">Tool</div><table>${row('Tool', `${l.toolCode ? l.toolCode + ' · ' : ''}${l.toolName}`)}${row('Quantity', l.quantity)}${row('Accessories', l.accessories)}${row('Condition when issued', l.conditionOut)}</table>
       <div class="sec">Issue</div><table>${row('Given to', `${l.issuedToName}${l.issuedToEmpId ? ` (${l.issuedToEmpId})` : ''}`)}${row('Type / company', [l.issuedToType, l.issuedToCompany].filter(Boolean).join(' · '))}${row('Phone', l.issuedToPhone)}
-        ${row('Given by', l.issuedByName)}${row('Purpose', l.purpose)}${row('Work location', l.workLocation)}${row('Issue date', fmtD(l.issueDate))}${row('Return by', fmtD(l.expectedReturn))}</table>
+        ${row('Given by', l.issuedByName)}${row('Purpose', l.purpose)}${row('Work location', l.workLocation)}${row('Issue date', fmtD(l.issueDate))}${isPerm(l) ? row('Handover', `Permanent custody${l.shift ? ` — shift ${l.shift}` : ''} (keep until damaged / replaced / clearance)`) : row('Return by', fmtD(l.expectedReturn))}</table>
       <div class="sec">Return &amp; inspection</div><table>${row('Return date', back ? fmtD(l.returnDate) : '')}${row('Returned by', back ? l.returnedByName : '')}${row('Received by', back ? l.receivedByName : '')}
         ${row('Inspected by', back ? l.inspectedByName : '')}${row('Condition / qty returned', back ? `${l.conditionIn} · ${l.quantityReturned} of ${l.quantity}` : '')}${row('Remarks', back ? l.inspectionRemarks : '')}${row('Kept at', back ? l.storageLocation : '')}</table>
       <div class="sig"><div>Given by</div><div>Received by (taker)</div><div>Returned — received by</div><div>Inspected by</div></div>
@@ -216,7 +219,7 @@ export default function ToolsLog() {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(loans.map(l => ({
       'Ref': l.loanNo, 'Tool code': l.toolCode, 'Tool': l.toolName, 'Qty': l.quantity, 'Accessories': l.accessories, 'Given to': l.issuedToName, 'Type': l.issuedToType,
       'Company / dept': l.issuedToCompany, 'Phone': l.issuedToPhone, 'Given by': l.issuedByName, 'Purpose': l.purpose, 'Location': l.workLocation,
-      'Issue date': l.issueDate, 'Due back': l.expectedReturn, 'Status': isOverdue(l) ? 'Overdue' : l.status, 'Days out': daysBetween(l.issueDate, l.status === 'Issued' ? todayIso() : (l.returnDate || todayIso())),
+      'Issue date': l.issueDate, 'Handover': l.handover || 'Temporary', 'Shift': l.shift || '', 'Due back': isPerm(l) ? 'Permanent' : l.expectedReturn, 'Status': isOverdue(l) ? 'Overdue' : l.status, 'Days out': daysBetween(l.issueDate, l.status === 'Issued' ? todayIso() : (l.returnDate || todayIso())),
       'Return date': l.returnDate, 'Returned by': l.returnedByName, 'Received by': l.receivedByName, 'Inspected by': l.inspectedByName,
       'Qty returned': l.status === 'Issued' ? '' : l.quantityReturned, 'Condition': l.conditionIn, 'Inspection remarks': l.inspectionRemarks, 'Kept at': l.storageLocation, 'Used up on': l.consumedDate || '', 'Used remarks': l.consumedRemarks || '',
     }))), 'Issue log');
@@ -265,6 +268,11 @@ export default function ToolsLog() {
   const dueCell = (l: Loan) => {
     if (l.status === 'Pending' || l.status === 'Rejected') return <div style={{ color: '#475569' }}>{fmtD(l.expectedReturn)}</div>;
     if (l.status === 'Consumed') return <div style={{ color: '#94A3B8' }}>not returnable</div>;
+    if (isPerm(l) && l.status === 'Issued') return <>
+      <div style={{ fontWeight: 700, color: '#7C3AED' }}>Permanent</div>
+      <div style={{ fontSize: 10, color: '#64748B' }}>{l.shift ? `Shift ${l.shift} · ` : ''}held {daysBetween(l.issueDate, todayIso())}d</div>
+    </>;
+    if (isPerm(l)) return <div style={{ color: '#7C3AED' }}>Permanent{l.clearanceNo ? <div style={{ fontSize: 10, color: '#94A3B8' }}>clearance {l.clearanceNo}</div> : l.damageReportNo ? <div style={{ fontSize: 10, color: '#94A3B8' }}>damage slip {l.damageReportNo}</div> : null}</div>;
     if (l.status !== 'Issued') {
       const late = l.expectedReturn && l.returnDate ? daysBetween(l.expectedReturn, l.returnDate) : 0;
       return <><div style={{ color: '#475569' }}>{fmtD(l.expectedReturn)}</div>{late > 0 && <div style={{ fontSize: 10, color: '#B45309', fontWeight: 700 }}>returned {late}d late</div>}</>;
@@ -278,7 +286,7 @@ export default function ToolsLog() {
   };
   const statusChip = (l: Loan) => {
     const s = l.status === 'Pending' ? { t: 'Waiting approval', bg: '#FEF3C7', c: '#B45309' } : l.status === 'Rejected' ? { t: 'Rejected', bg: '#F1F5F9', c: '#64748B' }
-      : isOverdue(l) ? { t: 'Overdue', bg: '#FEE2E2', c: '#B91C1C' } : l.status === 'Issued' ? { t: 'With taker', bg: '#DBEAFE', c: '#1D4ED8' } : l.status === 'Lost' ? { t: 'Lost', bg: '#FEE2E2', c: '#7F1D1D' } : l.status === 'Consumed' ? { t: 'Used up', bg: '#EDE9FE', c: '#6D28D9' } : { t: 'Returned', bg: '#DCFCE7', c: '#15803D' };
+      : isOverdue(l) ? { t: 'Overdue', bg: '#FEE2E2', c: '#B91C1C' } : l.status === 'Issued' ? (isPerm(l) ? { t: 'In custody', bg: '#EDE9FE', c: '#6D28D9' } : { t: 'With taker', bg: '#DBEAFE', c: '#1D4ED8' }) : l.status === 'Lost' ? { t: 'Lost', bg: '#FEE2E2', c: '#7F1D1D' } : l.status === 'Consumed' ? { t: 'Used up', bg: '#EDE9FE', c: '#6D28D9' } : { t: 'Returned', bg: '#DCFCE7', c: '#15803D' };
     return <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 12, fontSize: 11, fontWeight: 700, background: s.bg, color: s.c, whiteSpace: l.status === 'Pending' ? 'normal' : 'nowrap', lineHeight: 1.3 }}>{s.t}</span>;
   };
 
@@ -296,6 +304,7 @@ export default function ToolsLog() {
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn-secondary" onClick={exportXlsx} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Download size={14}/> Excel</button>
           <button className="btn-secondary" onClick={() => navigate('/tools-master')} title="All department tools: add, edit, audit" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Boxes size={14}/> Tools Master</button>
+          <button className="btn-secondary" onClick={() => navigate('/tool-custody')} title="Tools each employee holds, damage slips, resignation clearance" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><UserCheck size={14}/> Tool Custody</button>
           {canWrite && <button className="btn-primary" onClick={() => openIssue()} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Hammer size={14}/> {isManager ? 'Issue tool' : 'Request tool issue'}</button>}
         </div>
       </div>
@@ -397,9 +406,10 @@ export default function ToolsLog() {
                         <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                           {l.status === 'Issued' && canWrite && <>
                             <button onClick={() => openReturn(l)} style={btn('#F0FDF4', '#86EFAC', '#15803D')}><Undo2 size={11}/> Return</button>
-                            <button title="One-time use — used up, will not come back" onClick={() => setUsed({ loan: l, date: todayIso(), remarks: '' })} style={btn('#F5F3FF', '#C4B5FD', '#6D28D9')}><CheckCheck size={11}/> Used</button>
-                            <button title="Extend the return date" onClick={() => setExt({ loan: l, date: addDays(l.expectedReturn > todayIso() ? l.expectedReturn : todayIso(), 1), comment: '' })} style={btn('#FFFBEB', '#FCD34D', '#B45309')}><CalendarPlus size={11}/> Extend</button>
-                            <button title="Send a reminder" onClick={() => setRemind(l)} style={btn(over ? '#FEF2F2' : '#fff', over ? '#FCA5A5' : '#E2E8F0', over ? '#B91C1C' : '#475569')}><MessageCircle size={11}/> Remind</button>
+                            <button title="Raise a damage / replacement slip (needs Manager / Deputy approval)" onClick={() => navigate(`/tool-custody?damage=${l.id}`)} style={btn('#FEF2F2', '#FCA5A5', '#B91C1C')}><ShieldAlert size={11}/> Damaged</button>
+                            {!isPerm(l) && <button title="One-time use — used up, will not come back" onClick={() => setUsed({ loan: l, date: todayIso(), remarks: '' })} style={btn('#F5F3FF', '#C4B5FD', '#6D28D9')}><CheckCheck size={11}/> Used</button>}
+                            {!isPerm(l) && <><button title="Extend the return date" onClick={() => setExt({ loan: l, date: addDays(l.expectedReturn > todayIso() ? l.expectedReturn : todayIso(), 1), comment: '' })} style={btn('#FFFBEB', '#FCD34D', '#B45309')}><CalendarPlus size={11}/> Extend</button>
+                            <button title="Send a reminder" onClick={() => setRemind(l)} style={btn(over ? '#FEF2F2' : '#fff', over ? '#FCA5A5' : '#E2E8F0', over ? '#B91C1C' : '#475569')}><MessageCircle size={11}/> Remind</button></>}
                           </>}
                           {l.status === 'Pending' && isManager && <>
                             <button onClick={() => decideLoan(l, 'Approved')} style={btn('#F0FDF4', '#86EFAC', '#15803D')}>✓ Approve</button>
@@ -407,7 +417,7 @@ export default function ToolsLog() {
                           </>}
                           {l.status === 'Pending' && !isManager && mine && <button title="Cancel my request" onClick={() => removeLoan(l, true)} style={btn('#fff', '#E2E8F0', '#64748B')}>Cancel</button>}
                           {l.status !== 'Pending' && l.status !== 'Rejected' && <button title="Print slip (for signatures)" onClick={() => printSlip(l)} style={iconBtn}><Printer size={12}/></button>}
-                          {(l.status === 'Issued' || l.status === 'Pending') && canWrite && canEdit && <button title="Edit" onClick={() => { setIssueEditId(l.id); setIssue({ toolId: l.toolId, toolName: l.toolName, quantity: String(l.quantity), accessories: l.accessories, conditionOut: l.conditionOut, issuedByName: l.issuedByName, issuedByEmpId: l.issuedByEmpId, issuedToType: l.issuedToType, issuedToName: l.issuedToName, issuedToEmpId: l.issuedToEmpId, issuedToCompany: l.issuedToCompany, issuedToPhone: l.issuedToPhone, purpose: l.purpose, workLocation: l.workLocation, issueDate: l.issueDate, expectedReturn: l.expectedReturn }); }} style={iconBtn}><Edit2 size={12}/></button>}
+                          {(l.status === 'Issued' || l.status === 'Pending') && canWrite && canEdit && <button title="Edit" onClick={() => { setIssueEditId(l.id); setIssue({ toolId: l.toolId, toolName: l.toolName, quantity: String(l.quantity), accessories: l.accessories, conditionOut: l.conditionOut, issuedByName: l.issuedByName, issuedByEmpId: l.issuedByEmpId, issuedToType: l.issuedToType, issuedToName: l.issuedToName, issuedToEmpId: l.issuedToEmpId, issuedToCompany: l.issuedToCompany, issuedToPhone: l.issuedToPhone, purpose: l.purpose, workLocation: l.workLocation, issueDate: l.issueDate, expectedReturn: l.expectedReturn, handover: l.handover || 'Temporary', shift: l.shift || '' }); }} style={iconBtn}><Edit2 size={12}/></button>}
                           {isManager && <button title="Delete" onClick={() => removeLoan(l)} style={{ ...iconBtn, color: '#DC2626', borderColor: '#FECACA' }}><Trash2 size={12}/></button>}
                         </div>
                       </td>
@@ -433,7 +443,7 @@ export default function ToolsLog() {
 
       {/* Issue tool */}
       {issue && modal(() => setIssue(null), 680, <>
-        {modalHead(issueEditId ? 'Edit issue record' : 'Issue tool', () => setIssue(null), 'Record every tool handed over — the person, the purpose and when it must come back.')}
+        {modalHead(issueEditId ? 'Edit issue record' : 'Issue tool', () => setIssue(null), issue.handover === 'Permanent' ? 'Permanent shift custody — the employee keeps the tool until it is damaged / replaced or they leave (clearance).' : 'Record every tool handed over — the person, the purpose and when it must come back.')}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           {sec('Tool', '#EA580C')}
           {issueEditId ? (
@@ -456,7 +466,7 @@ export default function ToolsLog() {
 
           {sec('Given to', '#2563EB')}
           <label><span style={lbl}>Type</span>
-            <select style={inp} value={issue.issuedToType} onChange={e => setIssue(f => f && { ...f, issuedToType: e.target.value, issuedToName: '', issuedToEmpId: '', issuedToPhone: '', issuedToCompany: '' })}>{TAKER_TYPES.map(t => <option key={t}>{t}</option>)}</select></label>
+            <select style={inp} value={issue.issuedToType} onChange={e => setIssue(f => f && { ...f, issuedToType: e.target.value, issuedToName: '', issuedToEmpId: '', issuedToPhone: '', issuedToCompany: '', ...(e.target.value !== 'Employee' && f.handover === 'Permanent' ? { handover: 'Temporary', shift: '', expectedReturn: addDays(f.issueDate || todayIso(), 1) } : {}) })}>{TAKER_TYPES.map(t => <option key={t}>{t}</option>)}</select></label>
           {issue.issuedToType === 'Employee' ? (
             <label><span style={lbl}>Employee *</span>
               <select style={inp} value={issue.issuedToEmpId || (issue.issuedToName ? `name:${issue.issuedToName}` : '')} onChange={e => { const emp = empById(e.target.value); setIssue(f => f && { ...f, issuedToEmpId: emp?.empId || '', issuedToName: emp?.name || '', issuedToPhone: phoneOf(emp), issuedToCompany: emp?.department || '' }); }}>
@@ -471,16 +481,29 @@ export default function ToolsLog() {
           <label><span style={lbl}>Mobile (for WhatsApp reminder)</span><input style={inp} value={issue.issuedToPhone} onChange={e => setI('issuedToPhone', e.target.value)} placeholder="+971 5x xxx xxxx"/></label>
 
           {sec('Handover', '#16A34A')}
+          <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8 }}>
+            {([['Temporary', 'Temporary — for a job', 'comes back by a return date'], ['Permanent', 'Permanent — shift custody', 'kept by the employee until damaged / replaced / clearance']] as const).map(([k, t, sub]) => {
+              const on = (issue.handover || 'Temporary') === k; const dis = k === 'Permanent' && issue.issuedToType !== 'Employee';
+              return <button key={k} type="button" disabled={dis} title={dis ? 'Only for employees' : ''} onClick={() => setIssue(f => f && { ...f, handover: k, shift: k === 'Permanent' ? (f.shift || 'General') : '', expectedReturn: k === 'Permanent' ? '' : (f.expectedReturn || addDays(f.issueDate || todayIso(), 1)) })}
+                style={{ flex: 1, textAlign: 'left', padding: '8px 12px', borderRadius: 9, cursor: dis ? 'not-allowed' : 'pointer', opacity: dis ? 0.5 : 1, border: `1.5px solid ${on ? (k === 'Permanent' ? '#7C3AED' : '#2563EB') : '#E2E8F0'}`, background: on ? (k === 'Permanent' ? '#F5F3FF' : '#EFF6FF') : '#fff' }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: on ? (k === 'Permanent' ? '#6D28D9' : '#1D4ED8') : '#334155' }}>{t}</div>
+                <div style={{ fontSize: 11, color: '#64748B' }}>{sub}</div>
+              </button>;
+            })}
+          </div>
           <label><span style={lbl}>Given by *</span>{empSelect(issue.issuedByName, v => setIssue(f => f && { ...f, issuedByName: v, issuedByEmpId: activeEmps.find(e => e.name === v)?.empId || '' }))}</label>
           <label><span style={lbl}>Work location</span><select style={inp} value={issue.workLocation} onChange={e => setI('workLocation', e.target.value)}><option value="">Select area</option>{AREAS.map(a => <option key={a}>{a}</option>)}</select></label>
-          <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Purpose</span><input style={inp} value={issue.purpose} onChange={e => setI('purpose', e.target.value)} placeholder="e.g. Lehr fan motor insulation test"/></label>
+          <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Purpose</span><input style={inp} value={issue.purpose} onChange={e => setI('purpose', e.target.value)} placeholder={issue.handover === 'Permanent' ? 'e.g. Personal tool kit for shift maintenance' : 'e.g. Lehr fan motor insulation test'}/></label>
           <label><span style={lbl}>Issue date</span><input style={inp} type="date" max={todayIso()} value={issue.issueDate} onChange={e => setI('issueDate', e.target.value)}/></label>
-          <label><span style={lbl}>Return by *</span><input style={inp} type="date" min={issue.issueDate} value={issue.expectedReturn} onChange={e => setI('expectedReturn', e.target.value)}/>
+          {issue.handover === 'Permanent' ? (
+            <label><span style={lbl}>Shift</span><select style={inp} value={issue.shift} onChange={e => setI('shift', e.target.value)}>{SHIFTS.map(x => <option key={x} value={x}>{x === 'General' ? 'General shift' : `Shift ${x}`}</option>)}</select>
+              <div style={{ fontSize: 10, color: '#7C3AED', marginTop: 4 }}>No return date — shown under the employee in Tool Custody.</div></label>
+          ) : <label><span style={lbl}>Return by *</span><input style={inp} type="date" min={issue.issueDate} value={issue.expectedReturn} onChange={e => setI('expectedReturn', e.target.value)}/>
             <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
               {[['Same day', 0], ['+1 day', 1], ['+3 days', 3], ['+1 week', 7]].map(([t, n]) => (
                 <button key={t as string} type="button" onClick={() => setI('expectedReturn', addDays(issue.issueDate || todayIso(), n as number))} style={{ fontSize: 10, padding: '2px 6px', borderRadius: 5, border: '1px solid #E2E8F0', background: '#F8FAFC', cursor: 'pointer', color: '#475569' }}>{t}</button>
               ))}
-            </div></label>
+            </div></label>}
         </div>
         {!isManager && !issueEditId && <div style={{ marginTop: 12, fontSize: 12, padding: '8px 10px', borderRadius: 8, background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E' }}>This request goes to the Manager / Deputy Manager for approval. Hand over the tool after it is approved.</div>}
         {footer(() => setIssue(null), saveIssue, issueEditId ? 'Save changes' : isManager ? 'Issue tool' : 'Send for approval')}

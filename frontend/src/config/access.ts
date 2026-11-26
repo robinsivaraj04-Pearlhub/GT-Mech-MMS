@@ -13,6 +13,7 @@ const ENGINEER_PAGES = [
   '/material-requests',                                           // Material Request: raise; approval is Manager / Deputy only
   '/tools-log',                                                   // Tools log: issue / return / inspect tools
   '/tools-master',                                                // Tools master list + monthly audit
+  '/tool-custody',                                                // Tool custody: holders, damage slips (approval / clearance manager-only)
   '/spare-parts', '/spare-consumption',                           // Spare inventory (add / edit / issue) + consumption
   '/attendance',                                                  // Employee attendance — view only
   '/org-chart',                                                   // Org Chart + team summary — view only
