@@ -16,6 +16,69 @@ const QUOTES = [
 ];
 const AREAS: [typeof Zap, string][] = [[Zap, 'Electrical'], [Gauge, 'Instrumentation'], [Cpu, 'Automation'], [Wrench, 'Maintenance'], [HardHat, 'Safety'], [BarChart3, 'Analytics']];
 
+// ── Animated layer on top of the photo (same 1536×864 frame as the photo, so it lines up at any screen size):
+// sun, sunbeams onto the solar panels, light sweep on the panels, energy flowing from the panels into the plant, wind turbines.
+function PhotoFx() {
+  const turbine = (x: number, y: number, h: number, dur: string) => (
+    <g transform={`translate(${x} ${y})`} opacity=".92">
+      <path d={`M-2.2 0 L2.2 0 L1.2 ${-h} L-1.2 ${-h} Z`} fill="#F8FAFC"/>
+      <g transform={`translate(0 ${-h})`}>
+        <g><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur={dur} repeatCount="indefinite"/>
+          {[0, 120, 240].map(a => <path key={a} transform={`rotate(${a})`} d={`M0 0 C 4 ${-h * .14}, 3.5 ${-h * .36}, 0 ${-h * .48} C -2 ${-h * .36}, -3 ${-h * .14}, 0 0 Z`} fill="#fff"/>)}
+        </g>
+        <circle r="3" fill="#E2E8F0"/>
+      </g>
+    </g>
+  );
+  const flow = 'M 330 712 C 420 690, 470 680, 520 668 S 600 650, 640 640';
+  const flow2 = 'M 640 640 C 760 630, 860 640, 980 650 S 1180 640, 1290 600';
+  return (
+    <svg className="lg-fx" viewBox="0 0 1536 864" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <radialGradient id="fxSun" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#FFFBEB" stopOpacity="1"/><stop offset=".18" stopColor="#FEF3C7" stopOpacity=".95"/><stop offset=".42" stopColor="#FDE68A" stopOpacity=".45"/><stop offset="1" stopColor="#FDE68A" stopOpacity="0"/></radialGradient>
+        <linearGradient id="fxBeam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#FEF9C3" stopOpacity=".55"/><stop offset="1" stopColor="#FEF9C3" stopOpacity="0"/></linearGradient>
+        <linearGradient id="fxSweep" x1="0" y1="0" x2="1" y2=".3">
+          <stop offset="0" stopColor="#fff" stopOpacity="0"/><stop offset=".5" stopColor="#fff" stopOpacity=".75"/><stop offset="1" stopColor="#fff" stopOpacity="0"/>
+        </linearGradient>
+        <clipPath id="fxPanels"><path d="M0 664 L390 682 L652 752 L180 820 L0 836 Z"/></clipPath>
+        <filter id="fxGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      </defs>
+      {/* sun + slowly turning rays */}
+      <circle cx="770" cy="130" r="230" fill="url(#fxSun)"><animate attributeName="r" values="215;245;215" dur="6s" repeatCount="indefinite"/></circle>
+      <g transform="translate(770 130)" opacity=".32">
+        <g><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="60s" repeatCount="indefinite"/>
+          {Array.from({ length: 16 }, (_, i) => <path key={i} transform={`rotate(${i * 22.5})`} d="M -3.5 -66 L 0 -150 L 3.5 -66 Z" fill="#FEF9C3"/>)}
+        </g>
+      </g>
+      <circle cx="770" cy="130" r="54" fill="#FFFBEB"/>
+      {/* sunbeams falling on the solar panels */}
+      {[[0, 1], [1, 1.3], [2, .8]].map(([k, o]) => (
+        <path key={k} d={`M ${748 + k * 18} 160 L ${80 + k * 150} 700 L ${200 + k * 150} 760 Z`} fill="url(#fxBeam)" opacity={.35 * o}>
+          <animate attributeName="opacity" values={`${.15 * o};${.45 * o};${.15 * o}`} dur={`${4 + k}s`} repeatCount="indefinite"/>
+        </path>
+      ))}
+      {/* light sweep across the panels */}
+      <g clipPath="url(#fxPanels)">
+        <rect x="-300" y="640" width="260" height="220" fill="url(#fxSweep)" transform="skewX(-25)">
+          <animate attributeName="x" values="-300;900" dur="4.5s" repeatCount="indefinite"/>
+        </rect>
+      </g>
+      {/* solar power → plant → grid */}
+      <path d={flow} stroke="#FDE047" strokeOpacity=".55" strokeWidth="2.5" fill="none" strokeDasharray="4 8"/>
+      <path d={flow2} stroke="#FDE047" strokeOpacity=".35" strokeWidth="2" fill="none" strokeDasharray="4 10"/>
+      {[0, .7, 1.4].map(d => <circle key={d} r="5.5" fill="#FDE047" filter="url(#fxGlow)"><animateMotion dur="2.1s" begin={`${d}s`} repeatCount="indefinite" path={flow}/></circle>)}
+      {[0, 1.2, 2.4].map(d => <circle key={d} r="4" fill="#FEF08A" filter="url(#fxGlow)"><animateMotion dur="3.6s" begin={`${d}s`} repeatCount="indefinite" path={flow2}/></circle>)}
+      <circle cx="640" cy="640" r="9" fill="none" stroke="#FDE047" strokeWidth="2.5"><animate attributeName="r" values="6;18;6" dur="2.1s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;0;1" dur="2.1s" repeatCount="indefinite"/></circle>
+      <g transform="translate(370 726)">
+        <rect x="-4" y="-17" width="168" height="26" rx="13" fill="#0F172A" fillOpacity=".55"/>
+        <text x="80" y="1" textAnchor="middle" fontSize="12.5" fontWeight="700" fill="#FEF9C3" fontFamily="Inter, Arial, sans-serif">☀ Solar power → plant ⚡</text>
+      </g>
+      {/* wind turbines on the horizon */}
+      {turbine(838, 586, 118, '6s')}{turbine(896, 590, 96, '4.8s')}{turbine(948, 596, 78, '5.6s')}
+    </svg>
+  );
+}
+
 // ── Future-of-maintenance illustrations (original SVG, animated) ──
 const RobotArm = () => (
   <svg viewBox="0 0 120 100" width="100%" height="100%" aria-hidden="true">
@@ -114,6 +177,7 @@ export default function Login() {
         .lg-wrap { min-height: 100vh; display: flex; position: relative; font-family: Inter, system-ui, sans-serif; background: #3B82F6 url(/login-bg.jpg) center / cover no-repeat; }
         .lg-wrap::before { content: ''; position: absolute; inset: 0; pointer-events: none;
           background: linear-gradient(90deg, rgba(23,64,175,.78) 0%, rgba(29,78,216,.55) 32%, rgba(37,99,235,.18) 52%, rgba(255,255,255,0) 62%, rgba(255,255,255,.18) 100%); }
+        .lg-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
         .lg-hero { flex: 1 1 58%; position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; }
         .lg-copy { position: relative; z-index: 2; padding: 44px 56px 0; color: #fff; }
         .lg-live { display: flex; gap: 14px; flex-wrap: wrap; padding: 26px 56px 0; position: relative; z-index: 2; }
@@ -159,7 +223,7 @@ export default function Login() {
         @media (max-width: 900px) {
           .lg-wrap { flex-direction: column; }
           .lg-wrap { background: #F1F5F9; overflow-x: hidden; }
-          .lg-wrap::before { display: none; }
+          .lg-wrap::before { display: none; } .lg-fx { display: none; }
           .lg-hero { min-height: 340px; flex: 0 0 auto; background: linear-gradient(180deg, rgba(23,64,175,.72) 0%, rgba(29,78,216,.3) 55%, rgba(241,245,249,0) 80%, #F1F5F9 100%), url(/login-bg-sm.jpg) 30% center / cover no-repeat; }
           .lg-portal-co { white-space: normal; }
           .lg-copy { padding: 24px 20px 0; } .lg-copy h1 { font-size: 26px !important; } .lg-hide-sm { display: none !important; }
@@ -169,6 +233,7 @@ export default function Login() {
       `}</style>
 
       <div className="lg-wrap">
+        <PhotoFx/>
         {/* LEFT — sunrise over the plant */}
         <div className="lg-hero">
           <div className="lg-copy">
