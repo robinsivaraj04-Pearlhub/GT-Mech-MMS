@@ -40,7 +40,17 @@ export const STANDARD_PPE = [
 
 // ── master list ──
 const ITEM_FIELDS = ['name', 'category', 'spec', 'unit', 'sized', 'sizeType', 'qtyPerIssue', 'everyMonths', 'projectQty', 'projectPer', 'active', 'sortOrder', 'remarks'];
+// One-time fix: cotton / cut-resistant gloves from the first standard list asked for a glove size — they are free size
+async function freeSizeGlovesOnce() {
+  if (await PpeSetting.findOne({ key: 'fix-free-size-gloves' }).lean()) return;
+  for (const name of ['General work gloves — cotton / knitted', 'Cut-resistant gloves']) {
+    const it: any = await PpeItem.findOne({ name, sizeType: 'glove' }).lean();
+    if (it) await PpeItem.findByIdAndUpdate(String(it._id), { $set: { sizeType: '', sized: false } });
+  }
+  await PpeSetting.create({ key: 'fix-free-size-gloves', value: true });
+}
 router.get('/items', async (_req, res) => {
+  try { await freeSizeGlovesOnce(); } catch { /* not critical */ }
   res.json((await PpeItem.find().sort({ sortOrder: 1, name: 1 }).lean()).map(out));
 });
 router.post('/items/standard', managerOnly, async (_req, res) => {
