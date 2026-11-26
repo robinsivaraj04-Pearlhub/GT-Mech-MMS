@@ -6,7 +6,7 @@ import {
   TrendingUp, Calendar, Bell, ChevronRight,
   Cpu, FlaskConical, HardDrive, Activity, FileText, DollarSign,
   GraduationCap, Building, Gauge, Menu, X, Network, CalendarCheck,
-  Briefcase, Truck, Fuel, ShoppingCart, Hammer, UserCheck, HardHat, KeyRound,
+  Briefcase, Truck, Fuel, ShoppingCart, Hammer, UserCheck, HardHat, KeyRound, ListTodo, Repeat,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { canSeePage } from '../../config/access';
@@ -21,6 +21,14 @@ interface NavItem {
 
 const navItems: NavItem[] = [
   { label: 'Dashboard',    icon: <LayoutDashboard size={16} />, path: '/dashboard' },
+  {
+    label: 'Task List',    icon: <ListTodo size={16} />,
+    children: [
+      { label: 'Manager Tasks',  path: '/tasks/manager',  icon: <ClipboardList size={14} /> },
+      { label: 'Engineer Tasks', path: '/tasks/engineer', icon: <ListTodo size={14} /> },
+      { label: 'Task Master',    path: '/tasks/master',   icon: <Repeat size={14} /> },
+    ],
+  },
   {
     label: 'Maintenance',  icon: <Wrench size={16} />,
     children: [
