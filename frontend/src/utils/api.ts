@@ -14,7 +14,7 @@ export async function apiFetch(path:string,opts:RequestInit={}):Promise<any>{
   const headers=new Headers(opts.headers||{});
   if(!(opts.body instanceof FormData)&&!headers.has('Content-Type'))headers.set('Content-Type','application/json');
   const res=await fetch(path,{...opts,headers,signal:controller.signal});clearTimeout(timeout);
-  if((res.status===503||res.status===429)&&attempt<4){if(!wakeToastId)wakeToastId=toast.loading('Server is starting up, please wait…',{duration:60000});await new Promise(r=>setTimeout(r,res.status===429?delays[attempt]*2:delays[attempt]));continue;}
+  if((res.status===502||res.status===503||res.status===504||res.status===429)&&attempt<4){if(!wakeToastId)wakeToastId=toast.loading('Server is starting up, please wait…',{duration:60000});await new Promise(r=>setTimeout(r,res.status===429?delays[attempt]*2:delays[attempt]));continue;}
   if(wakeToastId){toast.dismiss(wakeToastId);wakeToastId=null;}
   if(!res.ok){const e=await res.json().catch(()=>({message:res.statusText}));throw new Error(e.message||('Request failed ('+res.status+')'));}
   return res.json();

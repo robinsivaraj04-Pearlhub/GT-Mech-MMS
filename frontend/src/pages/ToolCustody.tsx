@@ -109,11 +109,21 @@ export default function ToolCustody() {
 
   const load = async () => {
     setLoading(true); setError('');
-    try {
-      const [t, l, d, c, a] = await Promise.all([apiFetch('/api/tools'), apiFetch('/api/tool-loans'), apiFetch('/api/tool-damage'), apiFetch('/api/tool-clearance'), apiFetch('/api/tool-self-audits')]);
-      setTools(t); setLoans(l); setDamages(d); setClears(c); setAudits(a);
-    } catch (e: any) { setError(e?.message || 'Could not load tool custody'); }
-    finally { setLoading(false); }
+    // Each list loads on its own: one failed request (e.g. server restarting → 502) must not blank the page.
+    // A 502/503/504 is retried a few times — Render may be waking up or redeploying.
+    const get = async (url: string) => {
+      for (let i = 0; ; i++) {
+        try { return await apiFetch(url); }
+        catch (e: any) { if (i >= 3 || !/\b50[234]\b/.test(String(e?.message || ''))) throw e; await new Promise(r => setTimeout(r, 2500 * (i + 1))); }
+      }
+    };
+    const parts: [string, string, (v: any) => void][] = [['/api/tools', 'Tools Master', setTools], ['/api/tool-loans', 'tool issues', setLoans], ['/api/tool-damage', 'damage slips', setDamages],
+      ['/api/tool-clearance', 'clearances', setClears], ['/api/tool-self-audits', 'self-audits', setAudits]];
+    const res = await Promise.allSettled(parts.map(([u]) => get(u)));
+    const failed: string[] = [];
+    res.forEach((r, i) => { if (r.status === 'fulfilled') parts[i][2](Array.isArray(r.value) ? r.value : []); else failed.push(parts[i][1]); });
+    if (failed.length) setError(failed.length === parts.length ? 'Could not reach the server — it may be starting up. Wait a moment and press Retry.' : `Could not load: ${failed.join(', ')}. The rest is shown — press Retry.`);
+    setLoading(false);
   };
   useEffect(() => { load(); }, []);
 
@@ -398,6 +408,12 @@ export default function ToolCustody() {
         ))}
       </div>
 
+      {error && !loading && (loans.length > 0 || tools.length > 0) && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', borderRadius: 10, background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E', fontSize: 13 }}>
+          <AlertTriangle size={15}/> {error}
+          <button className="btn-secondary" onClick={load} style={{ fontSize: 12, marginLeft: 'auto', padding: '4px 12px' }}>Retry</button>
+        </div>
+      )}
       {resignedHolders.length > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', borderRadius: 10, background: '#FEF2F2', border: '1px solid #FECACA', color: '#B91C1C', fontSize: 13, flexWrap: 'wrap' }}>
           <AlertTriangle size={15}/> <b>Resigned but still holding tools:</b> {resignedHolders.map(h => `${h.name} (${h.loans.length})`).join(', ')}
@@ -437,7 +453,7 @@ export default function ToolCustody() {
       </div>
 
       {loading ? <div className="glass-card" style={{ padding: 32, textAlign: 'center', color: '#64748B' }}>Loading…</div>
-      : error ? <div className="glass-card" style={{ padding: 32, textAlign: 'center', color: '#B91C1C' }}>{error}</div>
+      : error && !loans.length && !tools.length ? <div className="glass-card" style={{ padding: 32, textAlign: 'center', color: '#B91C1C' }}>{error}<div style={{ marginTop: 12 }}><button className="btn-secondary" onClick={load} style={{ fontSize: 13 }}>Retry</button></div></div>
       : tab === 'custody' ? (
         <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
           {shownHolders.length === 0 && <div style={{ padding: 32, textAlign: 'center', color: '#94A3B8' }}>No employees{q ? ' match the search' : holdingOnly ? ' are holding tools' : ''}.</div>}
