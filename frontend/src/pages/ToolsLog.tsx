@@ -42,7 +42,7 @@ const BLANK_ISSUE = { toolId: '', toolName: '', quantity: '1', accessories: '', 
   issuedToName: '', issuedToEmpId: '', issuedToCompany: '', issuedToPhone: '', purpose: '', workLocation: '', issueDate: '', expectedReturn: '', handover: 'Temporary', shift: '' };
 const BLANK_RETURN = { returnDate: '', returnedByName: '', receivedByName: '', inspectedByName: '', quantityReturned: '1', conditionIn: 'Good', inspectionRemarks: '', storageLocation: '' };
 
-type Tab = 'pending' | 'out' | 'overdue' | 'returned' | 'consumed' | 'all';
+type Tab = 'pending' | 'out' | 'permanent' | 'overdue' | 'returned' | 'consumed' | 'all';
 
 export default function ToolsLog() {
   const { user } = useAuth();
@@ -93,7 +93,9 @@ export default function ToolsLog() {
   const month = todayIso().slice(0, 7);
   const stats = useMemo(() => ({
     tools: tools.length, units: tools.reduce((t, x) => t + (Number(x.quantity) || 0), 0),
-    out: loans.filter(l => l.status === 'Issued').length,
+    out: loans.filter(l => l.status === 'Issued' && !isPerm(l)).length,          // returnable (temporary) only
+    perm: loans.filter(l => l.status === 'Issued' && isPerm(l)).length,           // permanent shift custody
+    permPeople: new Set(loans.filter(l => l.status === 'Issued' && isPerm(l)).map(l => l.issuedToEmpId || l.issuedToName)).size,
     pending: loans.filter(l => l.status === 'Pending').length,
     overdue: loans.filter(isOverdue).length,
     returnedMonth: loans.filter(l => l.status === 'Returned' && (l.returnDate || '').startsWith(month)).length,
@@ -102,9 +104,9 @@ export default function ToolsLog() {
 
   const shownLoans = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return loans.filter(l => (tab === 'all' || (tab === 'out' && l.status === 'Issued') || (tab === 'overdue' && isOverdue(l)) || (tab === 'returned' && (l.status === 'Returned' || l.status === 'Lost')) || (tab === 'consumed' && l.status === 'Consumed') || (tab === 'pending' && l.status === 'Pending'))
+    return loans.filter(l => (tab === 'all' || (tab === 'out' && l.status === 'Issued' && !isPerm(l)) || (tab === 'permanent' && l.status === 'Issued' && isPerm(l)) || (tab === 'overdue' && isOverdue(l)) || (tab === 'returned' && (l.status === 'Returned' || l.status === 'Lost')) || (tab === 'consumed' && l.status === 'Consumed') || (tab === 'pending' && l.status === 'Pending'))
       && (!t || `${l.loanNo} ${l.toolCode} ${l.toolName} ${l.issuedToName} ${l.issuedToCompany} ${l.issuedByName} ${l.purpose} ${l.workLocation} ${l.storageLocation} ${l.inspectedByName} ${l.receivedByName} ${l.consumedRemarks || ''}`.toLowerCase().includes(t)))
-      .sort((a, b) => tab === 'returned' ? (b.returnDate || '').localeCompare(a.returnDate || '') : tab === 'consumed' ? (b.consumedDate || '').localeCompare(a.consumedDate || '')
+      .sort((a, b) => tab === 'permanent' ? (a.issuedToName || '').localeCompare(b.issuedToName || '') || (a.toolName || '').localeCompare(b.toolName || '') : tab === 'returned' ? (b.returnDate || '').localeCompare(a.returnDate || '') : tab === 'consumed' ? (b.consumedDate || '').localeCompare(a.consumedDate || '')
         : a.status !== b.status ? ((a.status === 'Pending' ? -2 : a.status === 'Issued' ? -1 : 0) - (b.status === 'Pending' ? -2 : b.status === 'Issued' ? -1 : 0))
         : a.status === 'Issued' ? (a.expectedReturn || '').localeCompare(b.expectedReturn || '') : (b.issueDate || '').localeCompare(a.issueDate || ''));
   }, [loans, tab, q]);
@@ -131,7 +133,7 @@ export default function ToolsLog() {
     try {
       const body = JSON.stringify({ ...issue, quantity: Number(issue.quantity) || 1 });
       if (issueEditId) replaceLoan(await apiFetch(`/api/tool-loans/${issueEditId}`, { method: 'PUT', body }));
-      else { const l = await apiFetch('/api/tool-loans', { method: 'POST', body }); setLoans(ls => [l, ...ls]); setTab(l.status === 'Pending' ? 'pending' : 'out'); }
+      else { const l = await apiFetch('/api/tool-loans', { method: 'POST', body }); setLoans(ls => [l, ...ls]); setTab(l.status === 'Pending' ? 'pending' : isPerm(l) ? 'permanent' : 'out'); }
       await reloadTools(); setIssue(null); setIssueEditId(null);
     } catch (e: any) { alert(e?.message || 'Could not save'); }
     finally { setSaving(false); }
@@ -223,6 +225,10 @@ export default function ToolsLog() {
       'Return date': l.returnDate, 'Returned by': l.returnedByName, 'Received by': l.receivedByName, 'Inspected by': l.inspectedByName,
       'Qty returned': l.status === 'Issued' ? '' : l.quantityReturned, 'Condition': l.conditionIn, 'Inspection remarks': l.inspectionRemarks, 'Kept at': l.storageLocation, 'Used up on': l.consumedDate || '', 'Used remarks': l.consumedRemarks || '',
     }))), 'Issue log');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(loans.filter(l => l.status === 'Issued' && isPerm(l)).sort((a, b) => (a.issuedToName || '').localeCompare(b.issuedToName || '')).map(l => ({
+      'Employee': l.issuedToName, 'Emp ID': l.issuedToEmpId, 'Shift': l.shift || '', 'Tool code': l.toolCode, 'Tool': l.toolName, 'Qty': l.quantity, 'Accessories': l.accessories,
+      'Issued on': l.issueDate, 'Held (days)': daysBetween(l.issueDate, todayIso()), 'Given by': l.issuedByName, 'Ref': l.loanNo,
+    }))), 'Permanent custody');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tools.map(t => ({
       'Code': t.toolCode, 'Tool': t.name, 'Category': t.category, 'Make': t.make, 'Serial no.': t.serialNo, 'Qty': t.quantity, 'Unit': t.unit, 'Out now': t.issuedQty,
       'Available': t.available, 'With': (t.holders || []).join(', '), 'Kept at': t.homeLocation, 'Condition': t.condition, 'Calibration due': t.calibrationDue, 'Remarks': t.remarks,
@@ -290,7 +296,7 @@ export default function ToolsLog() {
     return <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 12, fontSize: 11, fontWeight: 700, background: s.bg, color: s.c, whiteSpace: l.status === 'Pending' ? 'normal' : 'nowrap', lineHeight: 1.3 }}>{s.t}</span>;
   };
 
-  const tabs: [Tab, string, number][] = [['pending', 'Waiting approval', stats.pending], ['out', 'Out now', stats.out], ['overdue', 'Overdue', stats.overdue], ['returned', 'Returned', loans.filter(l => l.status === 'Returned' || l.status === 'Lost').length], ['consumed', 'Consumed', loans.filter(l => l.status === 'Consumed').length], ['all', 'All records', loans.length]];
+  const tabs: [Tab, string, number][] = [['pending', 'Waiting approval', stats.pending], ['out', 'Out now (returnable)', stats.out], ['permanent', 'Permanent custody', stats.perm], ['overdue', 'Overdue', stats.overdue], ['returned', 'Returned', loans.filter(l => l.status === 'Returned' || l.status === 'Lost').length], ['consumed', 'Consumed', loans.filter(l => l.status === 'Consumed').length], ['all', 'All records', loans.length]];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -313,7 +319,8 @@ export default function ToolsLog() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
         {([
           ['master', stats.tools, 'Tools in master list', `${stats.units} units`, '#4F46E5'],
-          ['out', stats.out, 'Out now', 'with someone', '#2563EB'],
+          ['out', stats.out, 'Out now — returnable', 'must come back', '#2563EB'],
+          ['permanent', stats.perm, 'Permanent custody', `with ${stats.permPeople} employee${stats.permPeople === 1 ? '' : 's'} · shift kit`, '#7C3AED'],
           ['overdue', stats.overdue, 'Overdue', 'not returned on time', '#DC2626'],
           ['returned', stats.returnedMonth, 'Returned this month', 'inspected & stored', '#16A34A'],
           ['master', stats.problem, 'Lost / under repair', 'needs attention', '#B45309'],
@@ -353,6 +360,12 @@ export default function ToolsLog() {
         </div>
       </div>
 
+      {tab === 'permanent' && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', borderRadius: 10, background: '#F5F3FF', border: '1px solid #DDD6FE', color: '#5B21B6', fontSize: 13, flexWrap: 'wrap' }}>
+          <UserCheck size={15}/> Permanent shift kit — kept by the employee until damaged / replaced or they leave. No return date. Sorted by employee.
+          <button onClick={() => navigate('/tool-custody')} style={{ marginLeft: 'auto', border: 'none', background: 'none', color: '#6D28D9', fontWeight: 700, cursor: 'pointer', fontSize: 12 }}>Employee-wise view in Tool Custody ›</button>
+        </div>
+      )}
       {/* Tables */}
       <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
         {loading ? <div style={{ padding: 32, textAlign: 'center', color: '#64748B' }}>Loading…</div>
@@ -435,7 +448,7 @@ export default function ToolsLog() {
                   </Fragment>
                 );
               })}
-              {shownLoans.length === 0 && <tr><td colSpan={9} style={{ padding: 32, textAlign: 'center', color: '#94A3B8' }}>{tab === 'overdue' ? 'No overdue tools. 👍' : tab === 'out' ? 'No tools are out right now.' : 'No records here.'}</td></tr>}
+              {shownLoans.length === 0 && <tr><td colSpan={9} style={{ padding: 32, textAlign: 'center', color: '#94A3B8' }}>{tab === 'overdue' ? 'No overdue tools. 👍' : tab === 'out' ? 'No returnable tools are out right now.' : tab === 'permanent' ? 'No tools in permanent custody.' : 'No records here.'}</td></tr>}
             </tbody>
           </table>
         )}
