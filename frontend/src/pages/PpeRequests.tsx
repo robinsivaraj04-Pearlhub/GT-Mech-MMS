@@ -119,6 +119,10 @@ export default function PpeRequests() {
     active.forEach(i => { if (!base.some(b => b.itemId === i.id)) base.push({ itemId: i.id, name: i.name, category: i.category, spec: i.spec, unit: i.unit }); });
     return hideZero ? base.filter(c => draft.lines.some(l => Number(l.qty?.[c.itemId]) > 0)) : base;
   }, [draft, active, hideZero]);
+  // size boxes appear only when that employee gets a shoe / coverall / glove item this month
+  const SIZE_KEYS: [('shoeSize' | 'coverallSize' | 'gloveSize'), string, string][] = [['shoeSize', 'shoe', 'Shoe'], ['coverallSize', 'coverall', 'Coverall'], ['gloveSize', 'glove', 'Glove']];
+  const needsSize = (l: PpeLine, t: string) => items.some(i => i.sizeType === t && Number(l.qty?.[i.id]) > 0);
+  const showSizeCol = !!draft && draft.lines.some(l => SIZE_KEYS.some(([, t]) => needsSize(l, t)));
   const setCell = (empId: string, itemId: string, v: string) => { setDraft(d => d && { ...d, lines: d.lines.map(l => l.empId === empId ? { ...l, qty: { ...l.qty, [itemId]: Math.max(0, Math.floor(Number(v) || 0)) } } : l) }); setDirty(true); };
   const setLine = (empId: string, k: 'shoeSize' | 'coverallSize' | 'gloveSize' | 'remarks', v: string) => { setDraft(d => d && { ...d, lines: d.lines.map(l => l.empId === empId ? { ...l, [k]: v } : l) }); setDirty(true); };
   const applySuggest = () => { if (!draft) return; if (!window.confirm('Fill quantities for items that are due (replacement interval reached)? Quantities you typed stay unless they are 0.')) return;
@@ -157,7 +161,7 @@ export default function PpeRequests() {
 
   // ── PDF / send ──
   const me = nameOnly(user?.name || '');
-  const pdfOf = async (r: PpeRequest) => buildPpePdf(r, `${me}${user?.role === 'deputy_manager' ? ' (Deputy Manager)' : user?.role === 'manager' ? ' (Manager)' : ''}`);
+  const pdfOf = async (r: PpeRequest) => buildPpePdf(r, `${me}${user?.role === 'deputy_manager' ? ' (Deputy Manager)' : user?.role === 'manager' ? ' (Manager)' : ''}`, Object.fromEntries(items.map(i => [i.id, i.sizeType || ''])));
   const downloadPdf = async (r: PpeRequest) => { (await pdfOf(r)).save(ppeFileName(r)); };
   const [send, setSend] = useState<{ r: PpeRequest; to: string; cc: string; subject: string; message: string; noMail?: string } | null>(null);
   const subjectOf = (r: PpeRequest) => r.type === 'Monthly' ? `PPE request — ${monthLabel(r.month)} — ${DEPT_NAME} Department (${r.requestNo})` : `PPE request — ${r.project?.name} — ${DEPT_NAME} Department (${r.requestNo})`;
@@ -370,7 +374,7 @@ export default function PpeRequests() {
               <table style={{ borderCollapse: 'separate', borderSpacing: 0, fontSize: 12 }}>
                 <thead><tr>
                   <th style={{ position: 'sticky', top: 0, left: 0, zIndex: 3, background: '#F1F5F9', padding: '8px 10px', textAlign: 'left', minWidth: 210, borderBottom: '1px solid #E2E8F0' }}>Employee</th>
-                  <th style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F1F5F9', padding: '8px 6px', minWidth: 150, borderBottom: '1px solid #E2E8F0', fontSize: 11 }}>Sizes (shoe · coverall · glove)</th>
+                  {showSizeCol && <th style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F1F5F9', padding: '8px 6px', minWidth: 120, borderBottom: '1px solid #E2E8F0', fontSize: 11 }}>Sizes</th>}
                   {cols.map(c => <th key={c.itemId} title={`${c.name}\n${c.spec}`} style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F1F5F9', padding: '6px 4px', width: 70, minWidth: 70, maxWidth: 78, borderBottom: '1px solid #E2E8F0', fontSize: 10, fontWeight: 700, color: '#334155', lineHeight: 1.2, verticalAlign: 'bottom' }}>
                     {c.name.replace(/\s*\(.*\)$/, '')}<div style={{ color: '#94A3B8', fontWeight: 500 }}>{c.unit}</div></th>)}
                   <th style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F1F5F9', padding: '8px 6px', minWidth: 160, borderBottom: '1px solid #E2E8F0', textAlign: 'left' }}>Remarks</th>
@@ -379,9 +383,11 @@ export default function PpeRequests() {
                   <tr key={l.empId} style={{ background: gen ? '#F0FDF4' : undefined }}>
                     <td style={{ position: 'sticky', left: 0, zIndex: 1, background: gen ? '#F0FDF4' : '#fff', padding: '6px 10px', borderBottom: '1px solid #F1F5F9', borderTop: gen ? '2px solid #86EFAC' : undefined }}>
                       <div style={{ fontWeight: 700, color: gen ? '#15803D' : '#1E293B' }}>{l.empName}</div><div style={{ fontSize: 10, color: '#94A3B8' }}>{gen ? 'for visitors / emergency spare' : `${l.designation} · ${l.empId}`}</div></td>
-                    <td style={{ padding: '4px 6px', borderBottom: '1px solid #F1F5F9', whiteSpace: 'nowrap', borderTop: gen ? '2px solid #86EFAC' : undefined }}>
-                      {gen ? <span style={{ fontSize: 10, color: '#94A3B8' }}>mixed sizes — see remarks</span> : (['shoeSize', 'coverallSize', 'gloveSize'] as const).map((k, i) => <input key={k} disabled={!isManager} value={l[k]} onChange={e => setLine(l.empId, k, e.target.value)} placeholder={['42', 'L', '9'][i]} style={{ ...cellIn, width: 40, marginRight: 3 }}/>)}
-                    </td>
+                    {showSizeCol && <td style={{ padding: '4px 6px', borderBottom: '1px solid #F1F5F9', whiteSpace: 'nowrap', borderTop: gen ? '2px solid #86EFAC' : undefined }}>
+                      {gen ? <span style={{ fontSize: 10, color: '#94A3B8' }}>see remarks</span> : SIZE_KEYS.filter(([, t]) => needsSize(l, t)).map(([k, , lab]) => (
+                        <label key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, marginRight: 4, fontSize: 10, color: '#64748B' }}>{lab}
+                          <input disabled={!isManager} value={l[k]} onChange={e => setLine(l.empId, k, e.target.value)} style={{ ...cellIn, width: 38, borderColor: l[k] ? '#93C5FD' : '#FCA5A5' }} title={`${lab} size`}/></label>))}
+                    </td>}
                     {cols.map(c => {
                       const it = active.find(a => a.id === c.itemId); const v = Number(l.qty?.[c.itemId]) || 0;
                       const due = it ? suggestQty(l.empId, it) > 0 : false; const last = lastGiven.get(`${l.empId}|${c.itemId}`);
@@ -394,7 +400,7 @@ export default function PpeRequests() {
                 ); })}</tbody>
                 <tfoot><tr>
                   <td style={{ position: 'sticky', left: 0, bottom: 0, zIndex: 3, background: '#E0E7FF', padding: '8px 10px', fontWeight: 800 }}>Total</td>
-                  <td style={{ position: 'sticky', bottom: 0, background: '#E0E7FF' }}></td>
+                  {showSizeCol && <td style={{ position: 'sticky', bottom: 0, background: '#E0E7FF' }}></td>}
                   {cols.map(c => <td key={c.itemId} style={{ position: 'sticky', bottom: 0, background: '#E0E7FF', textAlign: 'center', fontWeight: 800, color: '#1E3A8A' }}>{totalOf(draft, c.itemId) || ''}</td>)}
                   <td style={{ position: 'sticky', bottom: 0, background: '#E0E7FF' }}></td>
                 </tr></tfoot>
