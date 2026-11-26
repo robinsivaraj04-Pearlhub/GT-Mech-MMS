@@ -6,6 +6,7 @@ import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
 import { TOOL_STORE_PLACES, type Tool } from '../config/tools';
+import { byHierarchy } from '../utils/designationRank';
 
 // Tool custody: which tools each employee holds (permanent shift kit + temporary issues),
 // damage / replacement slips (approved by Manager / Deputy) and clearance when an employee resigns or leaves.
@@ -149,7 +150,9 @@ export default function ToolCustody() {
   const people = useMemo(() => {
     const m = new Map<string, Holder>(holders.map(h => [h.key, h]));
     for (const e of activeEmps) { const k = holderKey(e.empId, e.name); if (!m.has(k)) m.set(k, { key: k, name: e.name, empId: e.empId, designation: e.designation, empStatus: e.status, loans: [] }); }
-    return [...m.values()];
+    // same order as the employee profile list (hierarchy, then experience); people not in the active list (resigned / outside) at the end
+    const pos = new Map([...activeEmps].sort(byHierarchy).map((e, i) => [holderKey(e.empId, e.name), i]));
+    return [...m.values()].sort((a, b) => (pos.get(a.key) ?? 1e6) - (pos.get(b.key) ?? 1e6) || a.name.localeCompare(b.name));
   }, [holders, activeEmps]);
   const auditsOf = (h: { empId: string; name: string }) => audits.filter(a => holderKey(a.employeeEmpId, a.employeeName) === holderKey(h.empId, h.name) || (!a.employeeEmpId && nameKey(a.employeeName) === nameKey(h.name)));
   const thisMonth = todayIso().slice(0, 7);
@@ -174,8 +177,7 @@ export default function ToolCustody() {
 
   const shownHolders = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return people.filter(h => (!holdingOnly || h.loans.length) && (!t || `${h.name} ${h.empId} ${h.designation || ''} ${h.loans.map(l => `${l.toolCode} ${l.toolName} ${l.shift || ''}`).join(' ')}`.toLowerCase().includes(t)))
-      .sort((a, b) => Number(b.empStatus === 'resigned' && b.loans.length > 0) - Number(a.empStatus === 'resigned' && a.loans.length > 0) || Number(isMe(b)) - Number(isMe(a)) || a.name.localeCompare(b.name));
+    return people.filter(h => (!holdingOnly || h.loans.length) && (!t || `${h.name} ${h.empId} ${h.designation || ''} ${h.loans.map(l => `${l.toolCode} ${l.toolName} ${l.shift || ''}`).join(' ')}`.toLowerCase().includes(t)));   // keeps the hierarchy order of `people`
   }, [people, q, holdingOnly]);   // eslint-disable-line react-hooks/exhaustive-deps
   const shownAudits = useMemo(() => {
     const t = q.trim().toLowerCase();

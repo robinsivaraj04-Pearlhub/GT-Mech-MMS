@@ -1,4 +1,5 @@
 ﻿import { useState, useEffect } from 'react';
+import { byHierarchy } from '../utils/designationRank';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -218,20 +219,6 @@ export default function Employees() {
 
   const depts = Array.from(new Set(employees.map(e => e.department)));
   const nationalities = Array.from(new Set(employees.map(e => e.nationality)));
-  // Designation sort rank — lower number = higher in list
-  function designationRank(d: string): number {
-    const s = d.toLowerCase();
-    if (s.includes('manager') && !s.includes('deputy') && !s.includes('asst')) return 0;
-    if (s.includes('deputy'))          return 1;
-    if (s.includes('automation'))      return 2;
-    if (s.includes('general') && s.includes('shift')) return 3;
-    if (s.includes('shift'))           return 4;
-    if (s.includes('junior'))          return 5;
-    if (s.includes('team'))            return 6;
-    if (s.includes('it') || s.includes('system')) return 7;
-    return 8;
-  }
-
   const filtered = employees
     .filter(e => {
       if (e.status === 'resigned') return false;
@@ -244,12 +231,7 @@ export default function Employees() {
       const matchNat    = filterNat === 'all' || e.nationality === filterNat;
       return matchSearch && matchDept && matchStatus && matchNat;
     })
-    .sort((a, b) => {
-      const rankDiff = designationRank(a.designation) - designationRank(b.designation);
-      if (rankDiff !== 0) return rankDiff;
-      // Same designation level → sort by experience descending
-      return (b.yearsOfExperience ?? 0) - (a.yearsOfExperience ?? 0);
-    });
+    .sort(byHierarchy);   // designation level, then experience (more first)
 
   const activeEmployees = employees.filter(e => e.status === 'active' || e.status === 'on_leave');
 
