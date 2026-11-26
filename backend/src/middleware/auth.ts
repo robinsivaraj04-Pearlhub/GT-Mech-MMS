@@ -49,7 +49,7 @@ export function authorize(...roles: string[]) {
 export function readOnlyForGuests(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
   // exception: any login may submit the self-audit of the tools issued to them (the route checks it is their own)
-  const ownToolAudit = req.method === 'POST' && req.path === '/tool-self-audits';
+  const ownToolAudit = req.method === 'POST' && (req.path === '/tool-self-audits' || req.path === '/ppe/individual');
   if (user?.role === 'guest' && !ownToolAudit && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
     return res.status(403).json({ message: 'Guest accounts are read-only.' });
   }
@@ -72,6 +72,7 @@ const ENGINEER_WRITE_PREFIXES = [
   '/tool-loans',           // Tools log: issue / return / extend
   '/tool-damage',          // Tool custody: raise damage slips (approval is manager-only in the route)
   '/tool-self-audits',     // Tool custody: self-audit of own tools (approval is manager-only in the route)
+  '/ppe/individual',       // Safety PPE: raise own additional PPE request (approval / hand-over manager-only in the route)
   '/spare-parts',          // Spare inventory: add / edit (delete is manager-only in the route)
   '/spare-issues',         // Spare issue slips / consumption, returns
 ];

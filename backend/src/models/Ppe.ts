@@ -43,3 +43,34 @@ const PpeRequestSchema = new Schema({
 
 export const PpeItem = mongoose.model('PpeItem', PpeItemSchema);
 export const PpeRequest = mongoose.model('PpeRequest', PpeRequestSchema);
+
+// Standard monthly quantities per employee (+ general stock) — the starting point for every month
+export const PpeSetting = mongoose.model('PpeSetting', new Schema({
+  key:   { type: String, required: true, unique: true },
+  value: { type: Schema.Types.Mixed, default: null },
+  updatedBy: { type: String, default: '' },
+}, { timestamps: true }));
+
+// Individual / additional PPE request raised by an employee (or for general use); Manager approves and hands over
+const PpeIndividualSchema = new Schema({
+  reqNo:       { type: String, default: '' },          // PR-2026-001
+  empId:       { type: String, default: '' },
+  empName:     { type: String, required: true },
+  designation: { type: String, default: '' },
+  useType:     { type: String, enum: ['Personal', 'General'], default: 'Personal' },
+  reason:      { type: String, default: '' },          // Damaged / Lost / Worn out / New joiner / Special job / Visitor / Other
+  details:     { type: String, default: '' },
+  neededBy:    { type: String, default: '' },
+  items:       { type: [{ itemId: String, name: String, unit: String, qty: Number, size: String, special: Boolean, _id: false }], default: [] },
+  status:      { type: String, enum: ['Pending', 'Approved', 'Rejected', 'Handed over'], default: 'Pending' },
+  decidedBy:   { type: String, default: '' },
+  decidedAt:   { type: Date },
+  decisionComment: { type: String, default: '' },
+  handedOverAt:    { type: String, default: '' },      // YYYY-MM-DD
+  handedOverBy:    { type: String, default: '' },
+  receivedBy:      { type: String, default: '' },
+  raisedBy:    { type: String, default: '' },
+  raisedById:  { type: String, default: '' },
+  history:     { type: [HistorySchema], default: [] },
+}, { timestamps: true });
+export const PpeIndividual = mongoose.model('PpeIndividual', PpeIndividualSchema);

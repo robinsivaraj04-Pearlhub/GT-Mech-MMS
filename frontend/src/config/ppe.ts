@@ -29,3 +29,14 @@ export const projectQtyOf = (it: { projectQty: number; projectPer: string }, man
   Math.ceil((Number(it.projectQty) || 0) * (Number(manpower) || 0) * periodsFor(it.projectPer, days));
 export const ruleText = (qty: number, per: string, unit: string) => per === 'none' || !qty ? '—' : `${qty} ${unit.toLowerCase()} ${PROJECT_PER.find(p => p[0] === per)?.[1] || ''}`;
 export const everyText = (n: number) => !n ? 'on request' : n === 1 ? 'every month' : n === 12 ? 'every year' : n === 24 ? 'every 2 years' : `every ${n} months`;
+
+export const GENERAL_ID = 'GENERAL';
+export const GENERAL_LINE = { empId: GENERAL_ID, empName: 'General stock (visitors / spare)', designation: 'Safety stock' };
+export const PPE_REASONS = ['Damaged', 'Lost', 'Worn out', 'Size change', 'New joiner', 'Special job', 'Visitor / guest', 'Other'];
+export const REASON_NEEDS_DETAILS = ['Other', 'Special job', 'Damaged', 'Lost'];
+export interface PpeIndividual {
+  id: string; reqNo: string; empId: string; empName: string; designation: string; useType: 'Personal' | 'General'; reason: string; details: string; neededBy: string;
+  items: { itemId: string; name: string; unit: string; qty: number; size: string; special: boolean }[];
+  status: 'Pending' | 'Approved' | 'Rejected' | 'Handed over'; decidedBy: string; decidedAt?: string; decisionComment: string;
+  handedOverAt: string; handedOverBy: string; receivedBy: string; raisedBy: string; raisedById: string; history: { action: string; by: string; at: string; comment: string }[]; createdAt: string;
+}

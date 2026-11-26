@@ -1,18 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
-import { HardHat, CalendarDays, Briefcase, ListChecks, History, FileDown, Send, Save, Wand2, Copy, Plus, Trash2, X, CheckCircle2, Mail } from 'lucide-react';
+import { HardHat, CalendarDays, Briefcase, ListChecks, History, FileDown, Send, Save, Wand2, Copy, Plus, Trash2, X, CheckCircle2, Mail, BarChart3, UserPlus, BookmarkCheck, Download } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
 import { byHierarchy } from '../utils/designationRank';
 import { DEPT_NAME } from '../config/dept';
 import { PPE_CATEGORIES, PPE_UNITS, PROJECT_PER, SIZE_TYPES, monthLabel, monthsBetween, projectDays, projectQtyOf, ruleText, everyText,
-  type PpeItem, type PpeLine, type PpeProjLine, type PpeRequest } from '../config/ppe';
+  GENERAL_ID, GENERAL_LINE, PPE_REASONS, REASON_NEEDS_DETAILS, type PpeItem, type PpeLine, type PpeProjLine, type PpeRequest, type PpeIndividual } from '../config/ppe';
 import { buildPpePdf, ppeFileName } from '../utils/ppePDF';
 
 // Safety → PPE Requests: PPE master list for E&I, monthly PPE per employee, project PPE (manpower × duration),
 // PDF + e-mail to the Safety team.
 
-type Tab = 'monthly' | 'project' | 'master' | 'history';
+type Tab = 'monthly' | 'individual' | 'project' | 'report' | 'master' | 'history';
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const todayIso = () => iso(new Date());
 const thisMonth = () => todayIso().slice(0, 7);
@@ -33,16 +34,23 @@ export default function PpeRequests() {
   const { employees } = useEmployees();
   const staff = useMemo(() => employees.filter(e => e.status !== 'resigned' && e.status !== 'not_joined').sort(byHierarchy), [employees]);
 
-  const [tab, setTab] = useState<Tab>('monthly');
+  const [tab, setTab] = useState<Tab>(isManager ? 'monthly' : 'individual');
+  const nk = (s: string) => (s || '').toLowerCase().replace(/^\s*(mr|mrs|ms|miss|dr)\b\.?/, '').replace(/[^a-z]/g, '');
+  const meEmp = staff.find(e => !!user?.employeeId && e.empId === user.employeeId) || staff.find(e => nk(e.name) === nk(user?.name || ''));
   const [items, setItems] = useState<PpeItem[]>([]);
   const [reqs, setReqs] = useState<PpeRequest[]>([]);
+  const [indiv, setIndiv] = useState<PpeIndividual[]>([]);
+  const [standard, setStandard] = useState<{ lines: { empId: string; shoeSize: string; coverallSize: string; gloveSize: string; qty: Record<string, number> }[]; updatedBy?: string; updatedAt?: string }>({ lines: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
   const load = async () => {
     setLoading(true); setError('');
-    try { const [i, r] = await Promise.all([apiFetch('/api/ppe/items'), apiFetch('/api/ppe/requests')]); setItems(i); setReqs(r); }
+    try {
+      const [i, r, n, st] = await Promise.all([apiFetch('/api/ppe/items'), apiFetch('/api/ppe/requests'), apiFetch('/api/ppe/individual').catch(() => []), apiFetch('/api/ppe/standard').catch(() => ({ lines: [] }))]);
+      setItems(i); setReqs(r); setIndiv(n); setStandard(st);
+    }
     catch (e: any) { setError(e?.message || 'Could not load PPE data'); }
     finally { setLoading(false); }
   };
@@ -66,34 +74,41 @@ export default function PpeRequests() {
   }, [reqs, month]);
   const prevLine = (empId: string) => { const p = reqs.filter(r => r.type === 'Monthly' && r.month < month).sort((a, b) => b.month.localeCompare(a.month)); for (const r of p) { const l = r.lines.find(x => x.empId === empId); if (l) return l; } return undefined; };
   const suggestQty = (empId: string, it: PpeItem) => {
-    if (!it.everyMonths) return 0;
+    if (!it.everyMonths || empId === GENERAL_ID) return 0;
     const last = lastGiven.get(`${empId}|${it.id}`);
     if (!last) return it.everyMonths === 1 ? it.qtyPerIssue : 0;   // never given in MMS: only monthly consumables
     return monthsBetween(last, month) >= it.everyMonths ? it.qtyPerIssue : 0;
   };
-  const buildLines = (mode: 'suggest' | 'copy' | 'blank'): PpeLine[] => {
+  const people = useMemo(() => [...staff.map(e => ({ empId: e.empId, empName: e.name, designation: e.designation || '' })), GENERAL_LINE], [staff]);
+  const buildLines = (mode: 'standard' | 'suggest' | 'copy' | 'blank'): PpeLine[] => {
     const prev = reqs.filter(r => r.type === 'Monthly' && r.month < month).sort((a, b) => b.month.localeCompare(a.month))[0];
-    return staff.map(e => {
-      const pl = prevLine(e.empId);
+    return people.map(e => {
+      const pl = prevLine(e.empId); const sl = standard.lines.find(l => l.empId === e.empId);
       const qty: Record<string, number> = {};
       active.forEach(it => {
-        const v = mode === 'suggest' ? suggestQty(e.empId, it) : mode === 'copy' ? Number(prev?.lines.find(l => l.empId === e.empId)?.qty?.[it.id]) || 0 : 0;
+        const v = mode === 'standard' ? Number(sl?.qty?.[it.id]) || 0 : mode === 'suggest' ? suggestQty(e.empId, it) : mode === 'copy' ? Number(prev?.lines.find(l => l.empId === e.empId)?.qty?.[it.id]) || 0 : 0;
         if (v) qty[it.id] = v;
       });
-      return { empId: e.empId, empName: e.name, designation: e.designation || '', shoeSize: pl?.shoeSize || '', coverallSize: pl?.coverallSize || '', gloveSize: pl?.gloveSize || '', qty, remarks: '' };
+      return { ...e, shoeSize: pl?.shoeSize || sl?.shoeSize || '', coverallSize: pl?.coverallSize || sl?.coverallSize || '', gloveSize: pl?.gloveSize || sl?.gloveSize || '', qty, remarks: '' };
     });
   };
+  const loadStandardInto = () => { if (!draft) return; if (!window.confirm('Replace all quantities with the standard monthly quantities?')) return;
+    setDraft(d => d && { ...d, lines: d.lines.map(l => { const sl = standard.lines.find(x => x.empId === l.empId); return { ...l, qty: Object.fromEntries(Object.entries(sl?.qty || {}).filter(([id]) => active.some(a => a.id === id))) }; }) }); setDirty(true); };
+  const saveAsStandard = () => draft && window.confirm('Save these quantities (and sizes) as the standard monthly quantities? Every new month can start from them.') && call(async () => {
+    setStandard(await apiFetch('/api/ppe/standard', { method: 'PUT', body: JSON.stringify({ lines: draft.lines.map(l => ({ empId: l.empId, empName: l.empName, shoeSize: l.shoeSize, coverallSize: l.coverallSize, gloveSize: l.gloveSize, qty: l.qty })) }) }));
+    alert('Saved as the standard monthly quantities.');
+  });
   const snapItems = () => active.map(i => ({ itemId: i.id, name: i.name, category: i.category, spec: i.spec, unit: i.unit }));
   useEffect(() => {
     if (loading) return;
     if (saved) {
       // add employees who joined since it was saved
-      const missing = staff.filter(e => !saved.lines.some(l => l.empId === e.empId)).map(e => ({ empId: e.empId, empName: e.name, designation: e.designation || '', shoeSize: '', coverallSize: '', gloveSize: '', qty: {}, remarks: '' }));
+      const missing = people.filter(e => !saved.lines.some(l => l.empId === e.empId)).map(e => ({ ...e, shoeSize: '', coverallSize: '', gloveSize: '', qty: {}, remarks: '' }));
       setDraft({ ...saved, lines: [...saved.lines, ...missing] });
     } else setDraft(null);
     setDirty(false);
   }, [loading, month, saved?.id, saved?.updatedAt, saved?.status, saved?.sentAt]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const startMonth = (mode: 'suggest' | 'copy' | 'blank') => {
+  const startMonth = (mode: 'standard' | 'suggest' | 'copy' | 'blank') => {
     setDraft({ id: '', requestNo: '(new)', type: 'Monthly', month, items: snapItems(), lines: buildLines(mode), projLines: [], notes: '', status: 'Draft', sentTo: '', sentCc: '', receivedAt: '', createdBy: '', history: [], createdAt: '', updatedAt: '' });
     setDirty(true);
   };
@@ -187,6 +202,83 @@ export default function PpeRequests() {
   const delItem = (it: PpeItem) => window.confirm(`Delete "${it.name}" from the PPE master list? (Old requests keep their copy.)`) && call(async () => { await apiFetch(`/api/ppe/items/${it.id}`, { method: 'DELETE' }); setItems(x => x.filter(y => y.id !== it.id)); });
   const loadStandard = () => call(async () => { const r = await apiFetch('/api/ppe/items/standard', { method: 'POST' }); setItems(r.items); alert(r.added ? `${r.added} standard E&I PPE items added.` : 'All standard items are already in the list.'); });
 
+  // ── Individual / additional PPE requests ──
+  const canRaise = !!user;
+  const [ifilter, setIfilter] = useState<'all' | 'Pending' | 'Approved' | 'Handed over' | 'Rejected'>('all');
+  type IRow = { itemId: string; name: string; unit: string; qty: number; size: string };
+  const [raise, setRaise] = useState<{ empId: string; empName: string; designation: string; useType: 'Personal' | 'General'; reason: string; details: string; neededBy: string; items: IRow[] } | null>(null);
+  const [idec, setIdec] = useState<{ r: PpeIndividual; decision: 'Approved' | 'Rejected'; comment: string; qty: number[] } | null>(null);
+  const [hand, setHand] = useState<{ r: PpeIndividual; date: string; receivedBy: string } | null>(null);
+  const shownIndiv = useMemo(() => indiv.filter(r => (isManager || (meEmp ? (r.empId === meEmp.empId || nk(r.empName) === nk(meEmp.name)) : r.raisedBy.includes(`(${user?.email})`)) || r.raisedBy.includes(`(${user?.email})`))
+    && (ifilter === 'all' || r.status === ifilter)), [indiv, ifilter, isManager, meEmp, user]);
+  const openRaise = () => {
+    const m = meEmp;
+    setRaise({ empId: isManager ? '' : m?.empId || '', empName: isManager ? '' : m?.name || '', designation: isManager ? '' : m?.designation || '', useType: 'Personal', reason: '', details: '', neededBy: '', items: [{ itemId: '', name: '', unit: 'Nos', qty: 1, size: '' }] });
+  };
+  const setRI = (n: number, patch: Partial<IRow>) => setRaise(r => r && { ...r, items: r.items.map((x, i) => i === n ? { ...x, ...patch } : x) });
+  const saveRaise = () => raise && call(async () => {
+    if (!raise.empName) return alert(isManager ? 'Select who the PPE is for.' : 'Your login is not linked to an employee profile — ask the Manager to raise it for you.');
+    if (!raise.reason) return alert('Select the reason.');
+    if (REASON_NEEDS_DETAILS.includes(raise.reason) && !raise.details.trim()) return alert('Explain the reason in the details.');
+    const its = raise.items.filter(i => i.name.trim() && i.qty > 0).map(i => ({ ...i, itemId: i.itemId === '__special' ? '' : i.itemId }));   // special = not in the master list
+    if (!its.length) return alert('Add at least one PPE item with quantity.');
+    const r = await apiFetch('/api/ppe/individual', { method: 'POST', body: JSON.stringify({ ...raise, items: its }) });
+    setIndiv(x => [r, ...x]); setRaise(null); setTab('individual');
+  });
+  const saveIdec = () => idec && call(async () => {
+    if (idec.decision === 'Rejected' && !idec.comment.trim()) return alert('Give a reason.');
+    const r = await apiFetch(`/api/ppe/individual/${idec.r.id}/decision`, { method: 'POST', body: JSON.stringify({ decision: idec.decision, comment: idec.comment.trim(), items: idec.qty.map(q => ({ qty: q })) }) });
+    setIndiv(x => x.map(y => y.id === r.id ? r : y)); setIdec(null);
+  });
+  const saveHand = () => hand && call(async () => {
+    const r = await apiFetch(`/api/ppe/individual/${hand.r.id}/handover`, { method: 'POST', body: JSON.stringify({ date: hand.date, receivedBy: hand.receivedBy }) });
+    setIndiv(x => x.map(y => y.id === r.id ? r : y)); setHand(null); printIssue(r);
+  });
+  const delIndiv = (r: PpeIndividual) => window.confirm(`Delete ${r.reqNo}?`) && call(async () => { await apiFetch(`/api/ppe/individual/${r.id}`, { method: 'DELETE' }); setIndiv(x => x.filter(y => y.id !== r.id)); });
+  const esc = (v: any) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]);
+  const printIssue = (r: PpeIndividual) => {
+    const w = window.open('', '_blank'); if (!w) return;
+    w.document.write(`<html><head><title>${esc(r.reqNo)}</title><style>body{font-family:Arial,sans-serif;font-size:11pt;margin:24px}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:1px solid #999;padding:6px 8px;text-align:left}th{background:#f1f5f9}.sig{display:flex;gap:16px;margin-top:44px}.sig div{flex:1;border-top:1px solid #333;padding-top:4px;text-align:center;font-size:10pt}</style></head><body>
+      <img src="${window.location.origin}/logo.svg" style="height:40px" onerror="this.style.display='none'"/><h2>PPE Issue Slip — ${esc(r.reqNo)}</h2>
+      <table><tr><th>Issued to</th><td>${esc(r.empName)}${r.empId && r.empId !== GENERAL_ID ? ` (${esc(r.empId)})` : ''} · ${esc(r.designation)}</td></tr><tr><th>Use</th><td>${esc(r.useType)} use — ${esc(r.reason)}${r.details ? `: ${esc(r.details)}` : ''}</td></tr>
+      <tr><th>Approved by</th><td>${esc(nameOnly(r.decidedBy))}</td></tr><tr><th>Handed over</th><td>${esc(fmtD(r.handedOverAt))} by ${esc(r.handedOverBy)} to ${esc(r.receivedBy)}</td></tr></table>
+      <table><tr><th>#</th><th>PPE item</th><th>Size</th><th>Qty</th></tr>${r.items.filter(i => i.qty > 0).map((i, n) => `<tr><td>${n + 1}</td><td>${esc(i.name)}${i.special ? ' (special)' : ''}</td><td>${esc(i.size)}</td><td>${i.qty} ${esc(i.unit)}</td></tr>`).join('')}</table>
+      <div class="sig"><div>Received by</div><div>Handed over by</div><div>Manager</div></div><script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`);
+    w.document.close();
+  };
+
+  // ── Report: PPE given per employee (monthly requests + handed-over individual requests) ──
+  const [rp, setRp] = useState<{ kind: 'month' | 'year'; month: string; year: string; drafts: boolean }>({ kind: 'month', month: thisMonth(), year: thisMonth().slice(0, 4), drafts: false });
+  const report = useMemo(() => {
+    const inP = (d: string) => rp.kind === 'month' ? d.slice(0, 7) === rp.month : d.slice(0, 4) === rp.year;
+    const cells = new Map<string, Map<string, number>>(); const colInfo = new Map<string, { name: string; unit: string }>(); const detail: any[] = [];
+    const add = (row: string, col: string, name: string, unit: string, q: number, d: any) => {
+      if (!q) return; if (!cells.has(row)) cells.set(row, new Map()); const m = cells.get(row)!; m.set(col, (m.get(col) || 0) + q);
+      if (!colInfo.has(col)) colInfo.set(col, { name, unit }); detail.push({ ...d, item: name, unit, qty: q });
+    };
+    reqs.filter(r => r.type === 'Monthly' && inP(r.month + '-01') && (rp.drafts || r.status !== 'Draft')).forEach(r => r.lines.forEach(l => Object.entries(l.qty || {}).forEach(([id, q]) => {
+      const it = r.items.find(i => i.itemId === id) || items.find(i => i.id === id);
+      add(l.empId, id, it?.name || '?', it?.unit || '', Number(q) || 0, { date: monthLabel(r.month), source: `Monthly ${r.requestNo}${r.status === 'Draft' ? ' (draft)' : ''}`, emp: l.empName, empId: l.empId === GENERAL_ID ? '' : l.empId, use: l.empId === GENERAL_ID ? 'General stock' : 'Monthly', reason: '' });
+    })));
+    indiv.filter(r => r.status === 'Handed over' && inP(r.handedOverAt || '')).forEach(r => r.items.forEach(i => {
+      const row = r.useType === 'General' ? GENERAL_ID : (r.empId || `name:${r.empName}`);
+      add(row, i.itemId || `special:${i.name.toLowerCase()}`, i.name, i.unit, Number(i.qty) || 0, { date: fmtD(r.handedOverAt), source: `Request ${r.reqNo}`, emp: r.empName, empId: r.empId, use: `${r.useType} — ${r.reason}`, reason: r.details });
+    }));
+    const order = [...items.map(i => i.id)];
+    const cols = [...colInfo.keys()].sort((a, b) => (order.indexOf(a) < 0 ? 999 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 999 : order.indexOf(b)));
+    const rows = [...people.map(p => ({ key: p.empId, name: p.empName, sub: p.empId === GENERAL_ID ? 'visitors / spare / general use' : `${p.designation} · ${p.empId}` })),
+      ...[...cells.keys()].filter(k => !people.some(p => p.empId === k)).map(k => ({ key: k, name: detail.find(d => (d.empId || `name:${d.emp}`) === k || d.empId === k)?.emp || k.replace(/^name:/, ''), sub: 'not in current employee list' }))];
+    return { cells, cols, colInfo, rows, detail };
+  }, [rp, reqs, indiv, items, people]);
+  const exportReport = () => {
+    const label = rp.kind === 'month' ? monthLabel(rp.month) : rp.year;
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(report.rows.filter(r => report.cells.has(r.key)).map(r => ({ Employee: r.name, 'ID / designation': r.sub,
+      ...Object.fromEntries(report.cols.map(c => [`${report.colInfo.get(c)!.name} (${report.colInfo.get(c)!.unit})`, report.cells.get(r.key)?.get(c) || ''])) }))), 'Summary');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(report.detail.map(d => ({ Date: d.date, Source: d.source, Employee: d.emp, 'Emp ID': d.empId, Use: d.use, Item: d.item, Qty: d.qty, Unit: d.unit, Details: d.reason }))), 'Details');
+    XLSX.writeFile(wb, `PPE_given_${label.replace(/\s+/g, '_')}.xlsx`);
+  };
+
   // ── styles ──
   const inp: React.CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '7px 9px', fontSize: 13, border: '1px solid #CBD5E1', borderRadius: 8, background: '#fff', color: '#1E293B' };
   const lbl: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: '#475569', marginBottom: 4, display: 'block' };
@@ -213,7 +305,9 @@ export default function PpeRequests() {
     </div>
   );
 
-  const tabs: [Tab, string, React.ReactNode][] = [['monthly', 'Monthly PPE (employees)', <CalendarDays size={14}/>], ['project', 'Project PPE', <Briefcase size={14}/>], ['master', 'PPE master list', <ListChecks size={14}/>], ['history', 'Requests sent', <History size={14}/>]];
+  const pendingN = indiv.filter(r => r.status === 'Pending').length;
+  const tabs: [Tab, string, React.ReactNode][] = [['monthly', 'Monthly PPE (employees)', <CalendarDays size={14}/>], ['individual', `Employee PPE requests${isManager && pendingN ? ` (${pendingN})` : ''}`, <UserPlus size={14}/>], ['project', 'Project PPE', <Briefcase size={14}/>],
+    ['report', 'Report', <BarChart3 size={14}/>], ['master', 'PPE master list', <ListChecks size={14}/>], ['history', 'Requests sent', <History size={14}/>]];
   const projects = reqs.filter(r => r.type === 'Project');
 
   return (
@@ -235,7 +329,7 @@ export default function PpeRequests() {
 
       {loading ? <div className="glass-card" style={{ padding: 32, textAlign: 'center', color: '#64748B' }}>Loading…</div>
       : error ? <div className="glass-card" style={{ padding: 32, textAlign: 'center', color: '#B91C1C' }}>{error}<div style={{ marginTop: 10 }}><button className="btn-secondary" onClick={load}>Retry</button></div></div>
-      : items.length === 0 && tab !== 'master' ? (
+      : items.length === 0 && !['master', 'individual'].includes(tab) ? (
         <div className="glass-card" style={{ padding: 32, textAlign: 'center', color: '#475569' }}>
           <div style={{ fontWeight: 700, marginBottom: 6 }}>First create the PPE master list</div>
           <div style={{ fontSize: 13, color: '#64748B', marginBottom: 12 }}>The list of PPE the E&amp;I team needs, how many and how often. Monthly and project requests are built from it.</div>
@@ -257,15 +351,18 @@ export default function PpeRequests() {
             <div style={{ padding: 28, textAlign: 'center' }}>
               <div style={{ color: '#475569', marginBottom: 12 }}>No PPE request for <b>{monthLabel(month)}</b> yet.</div>
               {isManager ? <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-                <button onClick={() => startMonth('suggest')} style={btn('#2563EB', '#2563EB', '#fff')}><Wand2 size={13}/> Create — fill items that are due</button>
+                {standard.lines.length > 0 && <button onClick={() => startMonth('standard')} style={btn('#2563EB', '#2563EB', '#fff')}><BookmarkCheck size={13}/> Create from standard quantities</button>}
+                <button onClick={() => startMonth('suggest')} style={standard.lines.length ? btn('#fff', '#E2E8F0', '#334155') : btn('#2563EB', '#2563EB', '#fff')}><Wand2 size={13}/> Create — fill items that are due</button>
                 <button onClick={() => startMonth('copy')} style={btn('#fff', '#E2E8F0', '#334155')}><Copy size={13}/> Copy last month</button>
                 <button onClick={() => startMonth('blank')} style={btn('#fff', '#E2E8F0', '#334155')}>Blank</button>
               </div> : <div style={{ fontSize: 12, color: '#94A3B8' }}>The Manager / Deputy Manager prepares it.</div>}
-              <div style={{ fontSize: 11, color: '#94A3B8', marginTop: 10 }}>“Due” uses each item's replacement interval and when the employee last got it in an earlier month.</div>
+              <div style={{ fontSize: 11, color: '#94A3B8', marginTop: 10 }}>{standard.lines.length ? `Standard quantities saved${standard.updatedBy ? ` by ${nameOnly(standard.updatedBy)}` : ''}${standard.updatedAt ? ` on ${fmtD(standard.updatedAt)}` : ''}. ` : 'Tip: after filling a month, click “Save as standard” — next months start from it. '}“Due” uses each item's replacement interval and when the employee last got it.</div>
             </div>
           ) : (<>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '8px 16px', flexWrap: 'wrap', background: '#F8FAFC', borderBottom: '1px solid #E5E7EB' }}>
               {isManager && <button onClick={applySuggest} style={btn('#fff', '#E2E8F0', '#334155')}><Wand2 size={12}/> Fill due items</button>}
+              {isManager && standard.lines.length > 0 && <button onClick={loadStandardInto} style={btn('#fff', '#E2E8F0', '#334155')}><BookmarkCheck size={12}/> Load standard</button>}
+              {isManager && <button onClick={saveAsStandard} title="Keep these quantities as the master for every month" style={btn('#F5F3FF', '#C4B5FD', '#6D28D9')}><Save size={12}/> Save as standard</button>}
               <label style={{ fontSize: 12, color: '#475569', display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}><input type="checkbox" checked={hideZero} onChange={e => setHideZero(e.target.checked)}/> Hide items with no quantity</label>
               <span style={{ fontSize: 11, color: '#94A3B8' }}>Yellow cell = due this month · hover a cell to see when it was last given</span>
             </div>
@@ -278,12 +375,12 @@ export default function PpeRequests() {
                     {c.name.replace(/\s*\(.*\)$/, '')}<div style={{ color: '#94A3B8', fontWeight: 500 }}>{c.unit}</div></th>)}
                   <th style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F1F5F9', padding: '8px 6px', minWidth: 160, borderBottom: '1px solid #E2E8F0', textAlign: 'left' }}>Remarks</th>
                 </tr></thead>
-                <tbody>{draft.lines.map(l => (
-                  <tr key={l.empId}>
-                    <td style={{ position: 'sticky', left: 0, zIndex: 1, background: '#fff', padding: '6px 10px', borderBottom: '1px solid #F1F5F9' }}>
-                      <div style={{ fontWeight: 700, color: '#1E293B' }}>{l.empName}</div><div style={{ fontSize: 10, color: '#94A3B8' }}>{l.designation} · {l.empId}</div></td>
-                    <td style={{ padding: '4px 6px', borderBottom: '1px solid #F1F5F9', whiteSpace: 'nowrap' }}>
-                      {(['shoeSize', 'coverallSize', 'gloveSize'] as const).map((k, i) => <input key={k} disabled={!isManager} value={l[k]} onChange={e => setLine(l.empId, k, e.target.value)} placeholder={['42', 'L', '9'][i]} style={{ ...cellIn, width: 40, marginRight: 3 }}/>)}
+                <tbody>{[...draft.lines].sort((a, b) => Number(a.empId === GENERAL_ID) - Number(b.empId === GENERAL_ID)).map(l => { const gen = l.empId === GENERAL_ID; return (
+                  <tr key={l.empId} style={{ background: gen ? '#F0FDF4' : undefined }}>
+                    <td style={{ position: 'sticky', left: 0, zIndex: 1, background: gen ? '#F0FDF4' : '#fff', padding: '6px 10px', borderBottom: '1px solid #F1F5F9', borderTop: gen ? '2px solid #86EFAC' : undefined }}>
+                      <div style={{ fontWeight: 700, color: gen ? '#15803D' : '#1E293B' }}>{l.empName}</div><div style={{ fontSize: 10, color: '#94A3B8' }}>{gen ? 'for visitors / emergency spare' : `${l.designation} · ${l.empId}`}</div></td>
+                    <td style={{ padding: '4px 6px', borderBottom: '1px solid #F1F5F9', whiteSpace: 'nowrap', borderTop: gen ? '2px solid #86EFAC' : undefined }}>
+                      {gen ? <span style={{ fontSize: 10, color: '#94A3B8' }}>mixed sizes — see remarks</span> : (['shoeSize', 'coverallSize', 'gloveSize'] as const).map((k, i) => <input key={k} disabled={!isManager} value={l[k]} onChange={e => setLine(l.empId, k, e.target.value)} placeholder={['42', 'L', '9'][i]} style={{ ...cellIn, width: 40, marginRight: 3 }}/>)}
                     </td>
                     {cols.map(c => {
                       const it = active.find(a => a.id === c.itemId); const v = Number(l.qty?.[c.itemId]) || 0;
@@ -292,9 +389,9 @@ export default function PpeRequests() {
                         <input disabled={!isManager} type="number" min={0} value={v || ''} onChange={e => setCell(l.empId, c.itemId, e.target.value)} title={`${c.name}${last ? ` — last given ${monthLabel(last)}` : ' — not given in MMS before'}${it ? ` · ${everyText(it.everyMonths)}` : ''}`}
                           style={{ ...cellIn, fontWeight: v ? 800 : 400, color: v ? '#1E293B' : '#94A3B8', borderColor: v ? '#93C5FD' : '#E2E8F0' }}/></td>;
                     })}
-                    <td style={{ padding: '3px 6px', borderBottom: '1px solid #F1F5F9' }}><input disabled={!isManager} value={l.remarks} onChange={e => setLine(l.empId, 'remarks', e.target.value)} style={{ ...cellIn, width: 150, textAlign: 'left', padding: '4px 6px' }}/></td>
+                    <td style={{ padding: '3px 6px', borderBottom: '1px solid #F1F5F9' }}><input disabled={!isManager} value={l.remarks} onChange={e => setLine(l.empId, 'remarks', e.target.value)} placeholder={gen ? 'e.g. shoes 2×42, 2×43' : ''} style={{ ...cellIn, width: 150, textAlign: 'left', padding: '4px 6px' }}/></td>
                   </tr>
-                ))}</tbody>
+                ); })}</tbody>
                 <tfoot><tr>
                   <td style={{ position: 'sticky', left: 0, bottom: 0, zIndex: 3, background: '#E0E7FF', padding: '8px 10px', fontWeight: 800 }}>Total</td>
                   <td style={{ position: 'sticky', bottom: 0, background: '#E0E7FF' }}></td>
@@ -307,6 +404,77 @@ export default function PpeRequests() {
               <label><span style={lbl}>Notes for Safety</span><input disabled={!isManager} style={inp} value={draft.notes} onChange={e => { setDraft(d => d && { ...d, notes: e.target.value }); setDirty(true); }} placeholder="e.g. 2 new joiners included; summer — extra cooling towels"/></label>
             </div>
           </>)}
+        </div>
+      )
+      : tab === 'individual' ? (
+        <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid #E5E7EB', flexWrap: 'wrap' }}>
+            <div style={{ fontWeight: 800, color: '#1E293B' }}>{isManager ? 'Additional / special PPE requests' : 'My PPE requests'}</div>
+            <div style={{ display: 'flex', gap: 3, background: '#F1F5F9', padding: 3, borderRadius: 8 }}>
+              {(['all', 'Pending', 'Approved', 'Handed over', 'Rejected'] as const).map(k => <button key={k} onClick={() => setIfilter(k)} style={{ padding: '4px 10px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 11, fontWeight: 700, background: ifilter === k ? '#fff' : 'transparent', color: ifilter === k ? '#1E293B' : '#64748B' }}>{k === 'all' ? 'All' : k}{k === 'Pending' && pendingN ? ` ${pendingN}` : ''}</button>)}
+            </div>
+            {canRaise && <button onClick={openRaise} style={{ ...btn('#2563EB', '#2563EB', '#fff'), marginLeft: 'auto' }}><Plus size={13}/> Raise PPE request</button>}
+          </div>
+          <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 1050, tableLayout: 'fixed' }}>
+            <colgroup><col style={{ width: '10%' }}/><col style={{ width: '16%' }}/><col style={{ width: '24%' }}/><col style={{ width: '18%' }}/><col style={{ width: '10%' }}/><col style={{ width: '12%' }}/><col style={{ width: '10%' }}/></colgroup>
+            <thead><tr><th>Ref / date</th><th>For</th><th>PPE items</th><th>Reason</th><th>Status</th><th>Decision · hand-over</th><th>Actions</th></tr></thead>
+            <tbody>
+              {shownIndiv.map(r => { const sc: Record<string, [string, string]> = { Pending: ['#FEF3C7', '#B45309'], Approved: ['#DBEAFE', '#1D4ED8'], 'Handed over': ['#DCFCE7', '#15803D'], Rejected: ['#FEE2E2', '#B91C1C'] };
+                const mine = !!user && r.raisedBy.includes(`(${user.email})`); return (
+                <tr key={r.id} style={{ background: r.status === 'Pending' ? '#FFFBEB' : undefined }}>
+                  <td><div style={{ fontWeight: 800, color: '#D97706', fontFamily: 'monospace' }}>{r.reqNo}</div><div style={{ fontSize: 11, color: '#94A3B8' }}>{fmtD(r.createdAt)}{r.neededBy ? ` · need by ${fmtD(r.neededBy)}` : ''}</div></td>
+                  <td style={{ wordBreak: 'break-word' }}><div style={{ fontWeight: 700 }}>{r.empName}</div><div style={{ fontSize: 11, color: '#64748B' }}>{r.designation}{r.empId && r.empId !== GENERAL_ID ? ` · ${r.empId}` : ''}</div>
+                    <span style={{ display: 'inline-block', marginTop: 2, padding: '1px 7px', borderRadius: 8, fontSize: 10, fontWeight: 700, background: r.useType === 'General' ? '#DCFCE7' : '#EDE9FE', color: r.useType === 'General' ? '#15803D' : '#6D28D9' }}>{r.useType} use</span></td>
+                  <td style={{ wordBreak: 'break-word' }}>{r.items.map((i, n) => <div key={n} style={{ color: i.qty ? '#334155' : '#CBD5E1' }}><b>{i.qty}</b> {i.unit.toLowerCase()} · {i.name}{i.size ? ` (size ${i.size})` : ''}{i.special && <span style={{ fontSize: 10, color: '#D97706', fontWeight: 700 }}> SPECIAL</span>}</div>)}</td>
+                  <td style={{ wordBreak: 'break-word' }}><div style={{ fontWeight: 700 }}>{r.reason}</div>{r.details && <div style={{ fontSize: 11, color: '#64748B' }}>{r.details}</div>}<div style={{ fontSize: 10, color: '#94A3B8' }}>raised by {nameOnly(r.raisedBy)}</div></td>
+                  <td><span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 12, fontSize: 11, fontWeight: 700, background: sc[r.status][0], color: sc[r.status][1] }}>{r.status}</span></td>
+                  <td style={{ fontSize: 11, color: '#475569', wordBreak: 'break-word' }}>{r.decidedBy ? <>{nameOnly(r.decidedBy)}{r.decisionComment && <div style={{ fontStyle: 'italic', color: '#94A3B8' }}>“{r.decisionComment}”</div>}</> : '—'}{r.handedOverAt && <div style={{ color: '#15803D' }}>given {fmtD(r.handedOverAt)} to {r.receivedBy}</div>}</td>
+                  <td><div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                    {isManager && r.status === 'Pending' && <><button onClick={() => setIdec({ r, decision: 'Approved', comment: '', qty: r.items.map(i => i.qty) })} style={{ ...btn('#F0FDF4', '#86EFAC', '#15803D'), padding: '4px 8px', fontSize: 11 }}>✓ Approve</button>
+                      <button onClick={() => setIdec({ r, decision: 'Rejected', comment: '', qty: [] })} style={{ ...btn('#FEF2F2', '#FCA5A5', '#B91C1C'), padding: '4px 8px', fontSize: 11 }}>✕ Reject</button></>}
+                    {isManager && r.status === 'Approved' && <button onClick={() => setHand({ r, date: todayIso(), receivedBy: r.useType === 'General' && r.empId === GENERAL_ID ? '' : r.empName })} style={{ ...btn('#EFF6FF', '#93C5FD', '#1D4ED8'), padding: '4px 8px', fontSize: 11 }}>Hand over</button>}
+                    {r.status === 'Handed over' && <button onClick={() => printIssue(r)} style={{ ...btn('#fff', '#E2E8F0', '#475569'), padding: '4px 8px', fontSize: 11 }}><FileDown size={11}/> Slip</button>}
+                    {((isManager && r.status !== 'Handed over') || (mine && r.status === 'Pending')) && <button onClick={() => delIndiv(r)} style={{ ...btn('#fff', '#FECACA', '#DC2626'), padding: '4px 7px' }}><Trash2 size={11}/></button>}
+                  </div></td>
+                </tr>); })}
+              {shownIndiv.length === 0 && <tr><td colSpan={7} style={{ padding: 28, textAlign: 'center', color: '#94A3B8' }}>No requests. Need extra PPE (e.g. new safety shoes, jacket, special item)? Click <b>Raise PPE request</b>.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )
+      : tab === 'report' ? (
+        <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid #E5E7EB', flexWrap: 'wrap' }}>
+            <div style={{ fontWeight: 800, color: '#1E293B' }}>PPE given</div>
+            <select style={{ ...inp, width: 110 }} value={rp.kind} onChange={e => setRp(x => ({ ...x, kind: e.target.value as any }))}><option value="month">Month</option><option value="year">Year</option></select>
+            {rp.kind === 'month' ? <input type="month" style={{ ...inp, width: 160 }} value={rp.month} onChange={e => e.target.value && setRp(x => ({ ...x, month: e.target.value }))}/>
+              : <input type="number" style={{ ...inp, width: 100 }} value={rp.year} onChange={e => setRp(x => ({ ...x, year: e.target.value }))}/>}
+            <label style={{ fontSize: 12, color: '#475569', display: 'flex', alignItems: 'center', gap: 5 }}><input type="checkbox" checked={rp.drafts} onChange={e => setRp(x => ({ ...x, drafts: e.target.checked }))}/> include monthly drafts (not yet sent)</label>
+            <button onClick={exportReport} style={{ ...btn('#fff', '#E2E8F0', '#334155'), marginLeft: 'auto' }}><Download size={13}/> Excel</button>
+          </div>
+          <div style={{ fontSize: 11, color: '#94A3B8', padding: '6px 16px' }}>Counts monthly requests (sent / received) and employee PPE requests that were handed over in the period. General-use requests count under General stock.</div>
+          {report.cols.length === 0 ? <div style={{ padding: 28, textAlign: 'center', color: '#94A3B8' }}>No PPE given in {rp.kind === 'month' ? monthLabel(rp.month) : rp.year}.</div> : (
+            <div style={{ overflow: 'auto', maxHeight: '64vh' }}>
+              <table style={{ borderCollapse: 'separate', borderSpacing: 0, fontSize: 12 }}>
+                <thead><tr>
+                  <th style={{ position: 'sticky', top: 0, left: 0, zIndex: 3, background: '#F1F5F9', padding: '8px 10px', textAlign: 'left', minWidth: 210 }}>Employee</th>
+                  {report.cols.map(c => <th key={c} style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F1F5F9', padding: '6px 4px', width: 74, minWidth: 74, fontSize: 10, fontWeight: 700, color: '#334155', lineHeight: 1.2, verticalAlign: 'bottom' }}>{report.colInfo.get(c)!.name.replace(/\s*\(.*\)$/, '')}<div style={{ color: '#94A3B8', fontWeight: 500 }}>{report.colInfo.get(c)!.unit}</div></th>)}
+                  <th style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F1F5F9', padding: '6px 8px' }}>Total pcs</th>
+                </tr></thead>
+                <tbody>{report.rows.map(r => { const m = report.cells.get(r.key); const tot = m ? [...m.values()].reduce((a, b) => a + b, 0) : 0; const gen = r.key === GENERAL_ID; return (
+                  <tr key={r.key} style={{ background: gen ? '#F0FDF4' : undefined, opacity: tot ? 1 : 0.55 }}>
+                    <td style={{ position: 'sticky', left: 0, background: gen ? '#F0FDF4' : '#fff', padding: '6px 10px', borderBottom: '1px solid #F1F5F9' }}><div style={{ fontWeight: 700, color: gen ? '#15803D' : '#1E293B' }}>{r.name}</div><div style={{ fontSize: 10, color: '#94A3B8' }}>{r.sub}</div></td>
+                    {report.cols.map(c => <td key={c} style={{ textAlign: 'center', borderBottom: '1px solid #F1F5F9', fontWeight: 700 }}>{m?.get(c) || ''}</td>)}
+                    <td style={{ textAlign: 'center', borderBottom: '1px solid #F1F5F9', fontWeight: 800, color: '#1E3A8A' }}>{tot || ''}</td>
+                  </tr>); })}</tbody>
+                <tfoot><tr>
+                  <td style={{ position: 'sticky', left: 0, background: '#E0E7FF', padding: '8px 10px', fontWeight: 800 }}>Total</td>
+                  {report.cols.map(c => <td key={c} style={{ background: '#E0E7FF', textAlign: 'center', fontWeight: 800 }}>{report.rows.reduce((s2, r) => s2 + (report.cells.get(r.key)?.get(c) || 0), 0)}</td>)}
+                  <td style={{ background: '#E0E7FF', textAlign: 'center', fontWeight: 800 }}>{report.detail.reduce((s2, d) => s2 + d.qty, 0)}</td>
+                </tr></tfoot>
+              </table>
+            </div>
+          )}
         </div>
       )
       : tab === 'project' ? (
@@ -418,6 +586,56 @@ export default function PpeRequests() {
           </table>
         </div>
       )}
+
+      {/* Raise individual request */}
+      {raise && modal(() => setRaise(null), 680, 'Raise PPE request', (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <label><span style={lbl}>For *</span>
+            {isManager ? <select style={inp} value={raise.empId} onChange={e => { const v = e.target.value; const p2 = people.find(x => x.empId === v); setRaise(r => r && { ...r, empId: v, empName: p2?.empName || '', designation: p2?.designation || '', useType: v === GENERAL_ID ? 'General' : r.useType }); }}>
+              <option value="">Select employee</option>{people.map(p2 => <option key={p2.empId} value={p2.empId}>{p2.empName}{p2.empId !== GENERAL_ID ? ` — ${p2.designation} (${p2.empId})` : ''}</option>)}</select>
+              : <div style={{ ...inp, background: '#F8FAFC' }}>{raise.empName || <span style={{ color: '#DC2626' }}>Login not linked to an employee profile</span>}</div>}</label>
+          <div><span style={lbl}>Use *</span><div style={{ display: 'flex', gap: 6 }}>
+            {(['Personal', 'General'] as const).map(u => <button key={u} type="button" onClick={() => setRaise(r => r && { ...r, useType: u })} style={{ flex: 1, padding: '7px 10px', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 700,
+              border: `1.5px solid ${raise.useType === u ? (u === 'General' ? '#16A34A' : '#7C3AED') : '#E2E8F0'}`, background: raise.useType === u ? (u === 'General' ? '#F0FDF4' : '#F5F3FF') : '#fff', color: raise.useType === u ? (u === 'General' ? '#15803D' : '#6D28D9') : '#64748B' }}>{u} use</button>)}
+          </div><div style={{ fontSize: 10, color: '#94A3B8', marginTop: 3 }}>{raise.useType === 'General' ? 'for the team / visitors / store — counted under General stock' : 'for this employee'}</div></div>
+          <label><span style={lbl}>Reason *</span><select style={inp} value={raise.reason} onChange={e => setRaise(r => r && { ...r, reason: e.target.value })}><option value="">Select</option>{PPE_REASONS.map(x => <option key={x}>{x}</option>)}</select></label>
+          <label><span style={lbl}>Needed by</span><input type="date" style={inp} min={todayIso()} value={raise.neededBy} onChange={e => setRaise(r => r && { ...r, neededBy: e.target.value })}/></label>
+          <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Details {REASON_NEEDS_DETAILS.includes(raise.reason) ? '*' : ''}</span><input style={inp} value={raise.details} onChange={e => setRaise(r => r && { ...r, details: e.target.value })} placeholder="e.g. Safety shoe sole torn during cable pulling at Furnace / Arc flash suit for HT panel job"/></label>
+          <div style={{ gridColumn: '1 / -1' }}>
+            <span style={lbl}>PPE items *</span>
+            {raise.items.map((it, n) => { const special = it.itemId === '__special'; return (
+              <div key={n} style={{ display: 'grid', gridTemplateColumns: special ? '1.3fr 1.3fr 70px 80px 30px' : '2.6fr 70px 80px 30px', gap: 6, marginBottom: 6 }}>
+                <select style={inp} value={it.itemId} onChange={e => { const v = e.target.value; const m2 = active.find(a => a.id === v); setRI(n, { itemId: v, name: v === '__special' ? '' : m2?.name || '', unit: m2?.unit || 'Nos' }); }}>
+                  <option value="">Select PPE item</option>{active.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}<option value="__special">★ Special item (not in list)…</option></select>
+                {special && <input style={inp} value={it.name} onChange={e => setRI(n, { name: e.target.value })} placeholder="e.g. Winter safety jacket"/>}
+                <input style={inp} type="number" min={1} value={it.qty} onChange={e => setRI(n, { qty: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} title="Quantity"/>
+                <input style={inp} value={it.size} onChange={e => setRI(n, { size: e.target.value })} placeholder="size"/>
+                <button type="button" onClick={() => setRaise(r => r && { ...r, items: r.items.length > 1 ? r.items.filter((_, i) => i !== n) : r.items })} style={{ border: 'none', background: 'none', color: '#DC2626', cursor: 'pointer' }}><Trash2 size={13}/></button>
+              </div>); })}
+            <button type="button" onClick={() => setRaise(r => r && { ...r, items: [...r.items, { itemId: '', name: '', unit: 'Nos', qty: 1, size: '' }] })} style={btn('#fff', '#E2E8F0', '#334155')}><Plus size={12}/> Add item</button>
+          </div>
+          {!isManager && <div style={{ gridColumn: '1 / -1', fontSize: 12, padding: '8px 10px', borderRadius: 8, background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E' }}>The Manager / Deputy Manager checks and approves it, arranges the PPE and hands it over to you.</div>}
+        </div>
+      ), <><button className="btn-secondary" onClick={() => setRaise(null)} style={{ fontSize: 13 }}>Cancel</button><button className="btn-primary" disabled={saving} onClick={saveRaise} style={{ fontSize: 13 }}>{saving ? 'Sending…' : isManager ? 'Save request' : 'Send for approval'}</button></>)}
+
+      {idec && modal(() => setIdec(null), 560, `${idec.decision === 'Approved' ? 'Approve' : 'Reject'} ${idec.r.reqNo} — ${idec.r.empName}`, (
+        <div>
+          <div style={{ fontSize: 12, color: '#475569', marginBottom: 8 }}>{idec.r.useType} use · {idec.r.reason}{idec.r.details ? ` — ${idec.r.details}` : ''}</div>
+          {idec.decision === 'Approved' && idec.r.items.map((i, n) => <div key={n} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', fontSize: 13 }}>
+            <input type="number" min={0} value={idec.qty[n]} onChange={e => setIdec(x => x && { ...x, qty: x.qty.map((q, k) => k === n ? Math.max(0, Math.floor(Number(e.target.value) || 0)) : q) })} style={{ ...cellIn, width: 56 }}/>
+            <span>{i.unit} · <b>{i.name}</b>{i.size ? ` (size ${i.size})` : ''}{i.special ? ' — special' : ''}</span></div>)}
+          <label style={{ display: 'block', marginTop: 10 }}><span style={lbl}>{idec.decision === 'Rejected' ? 'Reason *' : 'Comment'}</span><input style={inp} autoFocus value={idec.comment} onChange={e => setIdec(x => x && { ...x, comment: e.target.value })} placeholder={idec.decision === 'Rejected' ? 'e.g. Shoes issued 2 months ago — repair the sole' : 'e.g. Arranged from general stock'}/></label>
+        </div>
+      ), <><button className="btn-secondary" onClick={() => setIdec(null)} style={{ fontSize: 13 }}>Cancel</button><button className="btn-primary" disabled={saving} onClick={saveIdec} style={{ fontSize: 13, ...(idec.decision === 'Rejected' ? { background: '#DC2626', borderColor: '#DC2626' } : { background: '#16A34A', borderColor: '#16A34A' }) }}>{idec.decision === 'Approved' ? 'Approve' : 'Reject'}</button></>)}
+
+      {hand && modal(() => setHand(null), 460, `Hand over ${hand.r.reqNo}`, (
+        <div style={{ display: 'grid', gap: 10 }}>
+          <div style={{ fontSize: 12, color: '#475569' }}>{hand.r.items.filter(i => i.qty > 0).map(i => `${i.qty} ${i.unit.toLowerCase()} ${i.name}`).join(', ')}</div>
+          <label><span style={lbl}>Handed over on</span><input type="date" style={inp} max={todayIso()} value={hand.date} onChange={e => setHand(h => h && { ...h, date: e.target.value })}/></label>
+          <label><span style={lbl}>Received by</span><input style={inp} value={hand.receivedBy} onChange={e => setHand(h => h && { ...h, receivedBy: e.target.value })} placeholder="name of the person who received it"/></label>
+          <div style={{ fontSize: 11, color: '#94A3B8' }}>A PPE issue slip opens for signature. It counts in the Report from this date.</div>
+        </div>
+      ), <><button className="btn-secondary" onClick={() => setHand(null)} style={{ fontSize: 13 }}>Cancel</button><button className="btn-primary" disabled={saving} onClick={saveHand} style={{ fontSize: 13 }}>Hand over &amp; print slip</button></>)}
 
       {/* Edit master item */}
       {edit && modal(() => setEdit(null), 620, edit.id ? 'Edit PPE item' : 'Add PPE item', (
