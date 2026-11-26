@@ -166,7 +166,7 @@ export function buildHtml(data: {
 
   <!-- FOOTER -->
   <tr><td style="background:#1e293b;padding:16px 32px;text-align:center;border-radius:0 0 14px 14px;">
-    <div style="color:#94a3b8;font-size:11px;">E&amp;I Maintenance Management System &bull; Glass Technology (MENA) L.L.C &bull; Sharjah, UAE</div>
+    <div style="color:#94a3b8;font-size:11px;">E&amp;I Maintenance Management System &bull; Glass Technology (MENA) L.L.C &bull; Al Ghail Industrial Free Zone, Ras Al Khaimah, UAE</div>
     <div style="color:#475569;font-size:10px;margin-top:5px;">This report is auto-generated on the 1st of every month.</div>
   </td></tr>
 
