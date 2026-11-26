@@ -224,11 +224,14 @@ export default function Login() {
         .lg-art { position: absolute; left: 0; right: 0; bottom: 0; height: 58%; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14%); mask-image: linear-gradient(to bottom, transparent 0, #000 14%); }
         .lg-copy { position: relative; z-index: 2; padding: 40px 48px 0; color: #fff; }
         .lg-side { flex: 0 0 42%; display: flex; align-items: center; justify-content: center; padding: 32px 24px;
-          background: radial-gradient(circle at 80% 10%, #E0F2FE 0, transparent 45%), radial-gradient(circle at 10% 90%, #FEF3C7 0, transparent 45%), #F8FAFC; }
+          background: radial-gradient(circle at 85% 8%, #DBEAFE 0, transparent 42%), radial-gradient(circle at 10% 95%, #FEF3C7 0, transparent 42%), linear-gradient(180deg, #EFF6FF 0%, #F8FAFC 55%, #FFFBEB 100%); }
         .lg-col { width: 100%; max-width: 520px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
-        .lg-logo { background: #fff; border-radius: 18px; padding: 14px 26px; box-shadow: 0 12px 30px -12px rgba(15,23,42,.18), 0 0 0 1px rgba(226,232,240,.8); animation: lg-up .5s ease both; }
-        .lg-logo img { height: 54px; display: block; }
-        .lg-logo-sm { display: none; }
+        .lg-brand { width: 100%; max-width: 440px; display: flex; flex-direction: column; align-items: center; gap: 10px; animation: lg-up .5s ease both; }
+        .lg-logo { width: 100%; box-sizing: border-box; display: flex; justify-content: center; background: #fff; border-radius: 18px; padding: 16px 26px; box-shadow: 0 12px 30px -12px rgba(15,23,42,.18), 0 0 0 1px rgba(226,232,240,.8); }
+        .lg-portal { text-align: center; line-height: 1.35; }
+        .lg-portal-name { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 800; color: #1E3A8A; letter-spacing: .2px; }
+        .lg-portal-co { font-size: 12px; color: #64748B; margin-top: 2px; }
+        .lg-logo img { height: 64px; max-width: 100%; display: block; }
         .lg-future { width: 100%; }
         .lg-future-head { text-align: center; font-size: 12.5px; color: #475569; margin-bottom: 10px; }
         .lg-future-head span { font-weight: 800; background: linear-gradient(90deg,#2563EB,#7C3AED,#0891B2); -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -247,16 +250,16 @@ export default function Login() {
         @keyframes lg-flow { from { background-position: 0% 0; } to { background-position: 200% 0; } }
         @media (min-width: 901px) and (max-height: 880px) {
           .lg-side { padding: 16px 24px; } .lg-col { gap: 12px; }
-          .lg-logo { padding: 10px 20px; } .lg-logo img { height: 42px; }
+          .lg-logo { padding: 10px 20px; } .lg-logo img { height: 46px; } .lg-brand { gap: 6px; }
           .lg-card { padding: 24px 28px 18px; } .lg-card form { gap: 12px !important; }
-          .lg-tile-art { height: 58px; margin-bottom: 6px; } .lg-tile { padding: 8px 8px 10px; }
+          .lg-tile-art { height: 50px; margin-bottom: 5px; } .lg-tile { padding: 7px 8px 8px; } .lg-col { gap: 10px; } .lg-future-head { margin-bottom: 6px; }
         }
         @media (max-width: 900px) {
           .lg-wrap { flex-direction: column; }
           .lg-hero { min-height: 400px; flex: 0 0 auto; } .lg-art { height: 50%; }
           .lg-copy { padding: 24px 20px 0; } .lg-copy h1 { font-size: 26px !important; } .lg-hide-sm { display: none !important; }
           .lg-side { flex: 1 0 auto; padding: 20px 16px 32px; margin-top: -40px; background: transparent; position: relative; z-index: 3; }
-          .lg-logo { display: none; } .lg-logo-sm { display: block; } .lg-tiles { grid-template-columns: repeat(2, 1fr); }
+          .lg-logo img { height: 46px; } .lg-tiles { grid-template-columns: repeat(2, 1fr); }
         }
       `}</style>
 
@@ -265,11 +268,7 @@ export default function Login() {
         <div className="lg-hero">
           <div className="lg-art"><Hero/></div>
           <div className="lg-copy">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 28 }}>
-              <div className="lg-logo-sm" style={{ background: '#fff', borderRadius: 12, padding: '7px 12px', boxShadow: '0 6px 18px rgba(15,23,42,.2)' }}><img src="/logo.svg" alt={COMPANY_NAME} style={{ height: 28, display: 'block' }}/></div>
-              <div style={{ fontSize: 12, opacity: .9, lineHeight: 1.35 }}><b style={{ fontSize: 14 }}>{DEPT_NAME} Maintenance Portal</b><br/>{COMPANY_NAME} · {COMPANY_LOC}</div>
-            </div>
-            <div className="lg-pill" style={{ marginBottom: 14 }}><Sun size={13}/> Powering clean energy with solar glass</div>
+            <div className="lg-pill" style={{ marginBottom: 14, marginTop: 8 }}><Sun size={13}/> Powering clean energy with solar glass</div>
             <h1 style={{ fontSize: 40, lineHeight: 1.12, fontWeight: 900, margin: '0 0 12px', letterSpacing: -.5, textShadow: '0 2px 14px rgba(15,23,42,.25)', maxWidth: 560 }}>
               Smart maintenance for a <span style={{ background: 'linear-gradient(90deg,#FDE68A,#FDBA74)', WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }}>brighter, safer</span> plant.
             </h1>
@@ -291,7 +290,13 @@ export default function Login() {
         {/* RIGHT — sign in */}
         <div className="lg-side">
           <div className="lg-col">
-          <div className="lg-logo"><img src="/logo.svg" alt={COMPANY_NAME}/></div>
+          <div className="lg-brand">
+            <div className="lg-logo"><img src="/logo.svg" alt={COMPANY_NAME}/></div>
+            <div className="lg-portal">
+              <div className="lg-portal-name"><Zap size={13} fill="#F59E0B" color="#F59E0B"/> {DEPT_NAME} Maintenance Portal</div>
+              <div className="lg-portal-co">{COMPANY_NAME} · {COMPANY_LOC}</div>
+            </div>
+          </div>
           <div className="lg-card">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 22 }}>
               <div style={{ width: 44, height: 44, borderRadius: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg,#2563EB,#0EA5E9)', boxShadow: '0 8px 18px -6px rgba(37,99,235,.6)' }}><Zap size={22} color="#FDE047" fill="#FDE047"/></div>
