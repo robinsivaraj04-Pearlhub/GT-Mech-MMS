@@ -32,7 +32,8 @@ export const ppeFileName = (r: PpeRequest) => r.type === 'Monthly'
   ? `PPE_Request_${monthLabel(r.month).replace(' ', '_')}_${r.requestNo}.pdf`
   : `PPE_Request_${(r.project?.name || 'Project').replace(/[^\w]+/g, '_').slice(0, 40)}_${r.requestNo}.pdf`;
 
-export async function buildPpePdf(r: PpeRequest, requestedBy: string): Promise<jsPDF> {
+// sizeTypeOf: itemId → 'shoe' | 'coverall' | 'glove' | '' — a size prints only when that kind of item is given
+export async function buildPpePdf(r: PpeRequest, requestedBy: string, sizeTypeOf: Record<string, string> = {}): Promise<jsPDF> {
   const monthly = r.type === 'Monthly';
   const doc = new jsPDF({ orientation: monthly ? 'landscape' : 'portrait', unit: 'mm', format: 'a4', compress: true });
   const pw = doc.internal.pageSize.getWidth(), ph = doc.internal.pageSize.getHeight(), M = 12;
@@ -70,15 +71,18 @@ export async function buildPpePdf(r: PpeRequest, requestedBy: string): Promise<j
     doc.setFontSize(10); doc.setFont('helvetica', 'bold'); doc.text('Employee-wise distribution', M, y); doc.setFont('helvetica', 'normal'); y += 3;
     const short = (n: string) => n.replace(/\s*[—(].*$/, '').slice(0, 22);
     const lines = r.lines.filter(l => used.some(it => Number(l.qty?.[it.itemId]) > 0));
+    const gets = (l: any, t: string) => used.some(it => sizeTypeOf[it.itemId] === t && Number(l.qty?.[it.itemId]) > 0);
+    const sizeText = (l: any) => [gets(l, 'shoe') && l.shoeSize && `Shoe ${l.shoeSize}`, gets(l, 'coverall') && l.coverallSize && `Cov ${l.coverallSize}`, gets(l, 'glove') && l.gloveSize && `Glv ${l.gloveSize}`].filter(Boolean).join(' · ');
+    const withSizes = lines.some(l => sizeText(l));   // no size column when nobody gets a sized item
     autoTable(doc, {
       startY: y, margin: { left: M, right: M },
-      head: [safeRows([['#', 'Employee', 'ID', 'Sizes', ...used.map(it => short(it.name)), 'Remarks']])[0]],
-      body: safeRows(lines.map((l, i) => [i + 1, l.empName, l.empId === 'GENERAL' ? 'Stock' : l.empId, [l.shoeSize && `Shoe ${l.shoeSize}`, l.coverallSize && `Cov ${l.coverallSize}`, l.gloveSize && `Glv ${l.gloveSize}`].filter(Boolean).join(' · '),
+      head: [safeRows([['#', 'Employee', 'ID', ...(withSizes ? ['Sizes'] : []), ...used.map(it => short(it.name)), 'Remarks']])[0]],
+      body: safeRows(lines.map((l, i) => [i + 1, l.empName, l.empId === 'GENERAL' ? 'Stock' : l.empId, ...(withSizes ? [sizeText(l)] : []),
         ...used.map(it => Number(l.qty?.[it.itemId]) || ''), l.remarks || ''])),
-      foot: [['', 'Total', '', '', ...used.map(it => total(it.itemId)), '']],
+      foot: [['', 'Total', '', ...(withSizes ? [''] : []), ...used.map(it => total(it.itemId)), '']],
       headStyles: { ...head, fontSize: used.length > 10 ? 6.5 : 7.5, halign: 'center', valign: 'middle' }, footStyles: { fillColor: [241, 245, 249], textColor: 30, fontStyle: 'bold', halign: 'center' },
       styles: { fontSize: used.length > 10 ? 7 : 8, cellPadding: 1.2, halign: 'center' },
-      columnStyles: { 0: { cellWidth: 7 }, 1: { halign: 'left', cellWidth: 38 }, 2: { cellWidth: 14 }, 3: { cellWidth: 24, fontSize: 6.5 } },
+      columnStyles: { 0: { cellWidth: 7 }, 1: { halign: 'left', cellWidth: 38 }, 2: { cellWidth: 14 }, ...(withSizes ? { 3: { cellWidth: 24, fontSize: 6.5 } } : {}) },
     });
     y = (doc as any).lastAutoTable.finalY + 6;
   } else {
