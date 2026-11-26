@@ -185,12 +185,12 @@ export default function Login() {
           box-shadow: 0 14px 30px -14px rgba(15,23,42,.45); color: #0F172A; animation: lg-float 5s ease-in-out infinite; }
         .lg-side { flex: 0 0 42%; position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; padding: 32px 24px; }
         .lg-col { width: 100%; max-width: 520px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
-        .lg-brand { width: 100%; max-width: 440px; display: flex; flex-direction: column; align-items: center; gap: 10px; animation: lg-up .5s ease both; }
-        .lg-logo { width: 100%; box-sizing: border-box; display: flex; justify-content: center; background: #fff; border-radius: 18px; padding: 16px 26px; box-shadow: 0 12px 30px -12px rgba(15,23,42,.18), 0 0 0 1px rgba(226,232,240,.8); }
+        .lg-brand { width: 100%; max-width: 440px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 0; background: #fff; border-radius: 20px; overflow: hidden; box-shadow: 0 20px 50px -14px rgba(15,23,42,.22), 0 0 0 1px rgba(226,232,240,.8); animation: lg-up .5s ease both; }
+        .lg-logo { width: 100%; box-sizing: border-box; display: flex; justify-content: center; padding: 16px 26px 10px; }
         .lg-portal { text-align: center; line-height: 1.35; }
-        .lg-portal { background: rgba(255,255,255,.82); backdrop-filter: blur(8px); border-radius: 12px; padding: 6px 16px; box-shadow: 0 8px 20px -14px rgba(15,23,42,.4); }
+        .lg-portal { width: 100%; box-sizing: border-box; padding: 9px 16px 12px; border-top: 1px solid #EEF2F7; background: linear-gradient(180deg, #F8FAFF, #fff); }
         .lg-portal-name { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 800; color: #1E3A8A; letter-spacing: .2px; }
-        .lg-portal-co { font-size: 11.5px; color: #475569; margin-top: 1px; white-space: nowrap; }
+        .lg-portal-co { font-size: 10.6px; color: #64748B; margin-top: 2px; white-space: nowrap; letter-spacing: -.05px; }
         .lg-logo img { height: 86px; max-width: 100%; display: block; }
         .lg-future { width: 100%; }
         .lg-future-head { text-align: center; font-size: 12.5px; color: #334155; margin: 0 auto 10px; width: fit-content; padding: 4px 14px; border-radius: 999px; background: rgba(255,255,255,.85); backdrop-filter: blur(6px); }
@@ -211,12 +211,12 @@ export default function Login() {
         @keyframes lg-flow { from { background-position: 0% 0; } to { background-position: 200% 0; } }
         @media (min-width: 901px) and (max-height: 980px) {
           .lg-side { padding: 16px 24px; } .lg-col { gap: 12px; }
-          .lg-logo { padding: 8px 18px; } .lg-logo img { height: 64px; } .lg-brand { gap: 6px; } .lg-copy { padding-top: 30px; } .lg-live { padding-top: 16px; }
+          .lg-logo { padding: 10px 18px 6px; } .lg-logo img { height: 64px; } .lg-portal { padding: 7px 14px 9px; } .lg-copy { padding-top: 30px; } .lg-live { padding-top: 16px; }
           .lg-card { padding: 24px 28px 18px; } .lg-card form { gap: 12px !important; }
           .lg-tile-art { height: 50px; margin-bottom: 5px; } .lg-tile { padding: 7px 8px 8px; } .lg-col { gap: 10px; } .lg-future-head { margin-bottom: 6px; }
         }
         @media (min-width: 901px) and (max-height: 800px) {
-          .lg-logo img { height: 50px; } .lg-logo { padding: 6px 16px; }
+          .lg-logo img { height: 50px; } .lg-logo { padding: 8px 16px 4px; } .lg-portal { padding: 5px 12px 7px; }
           .lg-card { padding: 20px 26px 14px; } .lg-card > div:first-child { margin-bottom: 14px !important; }
           .lg-tile-art { height: 42px; } .lg-tile-sub { display: none; }
         }
