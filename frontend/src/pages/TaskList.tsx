@@ -146,7 +146,7 @@ export default function TaskList({ mode }: { mode: 'manager' | 'engineer' | 'mas
   const taskRow = (t: Task) => {
     const d = daysTo(t.dueDate);
     return (
-      <div key={t.id} style={{ display: 'grid', gridTemplateColumns: 'auto minmax(260px, 1fr) 150px 150px auto', gap: 12, alignItems: 'center', padding: '10px 16px', borderTop: '1px solid #F1F5F9' }}>
+      <div key={t.id} style={{ display: 'grid', gridTemplateColumns: '24px minmax(260px, 1fr) 130px 170px 300px', gap: 12, alignItems: 'center', padding: '10px 16px', borderTop: '1px solid #F1F5F9' }}>
         {canWork ? <button title="Mark as completed" onClick={() => setFinish({ t, status: 'Completed', remarks: '' })} style={{ width: 24, height: 24, borderRadius: 6, border: '2px solid #94A3B8', background: '#fff', cursor: 'pointer' }}/> : <span style={{ width: 24 }}/>}
         <div style={{ minWidth: 0 }}>
           <div style={{ fontWeight: 700, color: '#1E293B', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
