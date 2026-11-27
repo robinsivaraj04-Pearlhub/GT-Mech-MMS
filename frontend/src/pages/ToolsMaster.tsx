@@ -160,10 +160,21 @@ export default function ToolsMaster() {
   const places = useMemo(() => [...new Set([...TOOL_STORE_PLACES, ...tools.map(t => t.homeLocation).filter(Boolean)])], [tools]);
   const cats = useMemo(() => [...new Set([...tools.map(t => t.category).filter(Boolean)])].sort(), [tools]);
 
+  // Present value counts only usable tools the store owns: not damaged / under repair / out of service,
+  // and not the quantity given as permanent custody (shift kit). Zero-stock and used-up tools have quantity 0 already.
+  const permQty = useMemo(() => { const m = new Map<string, number>(); moves.filter(l => l.status === 'Issued' && l.handover === 'Permanent').forEach(l => m.set(l.toolId, (m.get(l.toolId) || 0) + (Number(l.quantity) || 0))); return m; }, [moves]);
+  const valueOf = (t: Tool) => {
+    const q = Number(t.quantity) || 0, c = Number(t.cost) || 0, pq = Math.min(q, permQty.get(t.id) || 0);
+    const bad = t.condition !== 'Good';
+    const cq = bad ? 0 : Math.max(0, q - pq);
+    const per = (n: number) => n ? (lifeOf({ ...t, quantity: n })?.bookValue ?? c * n) : 0;
+    return { qty: cq, cost: c * cq, now: per(cq), perm: bad ? 0 : per(pq), damaged: bad ? per(q) : 0, permQ: bad ? 0 : pq, bad };
+  };
   const stats = useMemo(() => {
     const units = tools.reduce((s, t) => s + (Number(t.quantity) || 0), 0);
-    const value = tools.reduce((s, t) => s + (Number(t.cost) || 0) * (Number(t.quantity) || 0), 0);
-    const book = tools.reduce((s, t) => s + (lifeOf(t)?.bookValue ?? (Number(t.cost) || 0) * (Number(t.quantity) || 0)), 0);
+    const value = tools.reduce((s, t) => s + valueOf(t).cost, 0);
+    const book = tools.reduce((s, t) => s + valueOf(t).now, 0);
+    const exPerm = tools.reduce((s, t) => s + valueOf(t).perm, 0), exDamaged = tools.reduce((s, t) => s + valueOf(t).damaged, 0);
     const extended = tools.filter(t => lifeOf(t)?.extended).length;
     const out = tools.filter(t => t.issuedQty > 0).length;
     const outUnits = tools.reduce((s, t) => s + (Number(t.issuedQty) || 0), 0);
@@ -171,8 +182,8 @@ export default function ToolsMaster() {
     const cal = tools.filter(t => calState(t)).length;
     const checked = tools.filter(t => auditOf.has(t.id)).length;
     const issues = audits.filter(a => a.status === 'Damaged' || a.status === 'Missing').length;
-    return { units, outUnits, inStore, value, book, extended, out, cal, checked, issues, repair: tools.filter(t => t.condition !== 'Good').length };
-  }, [tools, audits, auditOf]);
+    return { units, outUnits, inStore, value, book, exPerm, exDamaged, extended, out, cal, checked, issues, repair: tools.filter(t => t.condition !== 'Good').length };
+  }, [tools, audits, auditOf, permQty]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -335,7 +346,7 @@ export default function ToolsMaster() {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, listSheet(tools.map((t, i) => toolRow(t, i))), 'Tools list');
     const st = XLSX.utils.json_to_sheet(tools.map((t, i) => ({
-      'Sl. No': i + 1, 'Tool code': t.toolCode, 'Description': t.name, 'Total value (AED)': (Number(t.cost) || 0) * (Number(t.quantity) || 0) || '', 'Present value (AED)': lifeOf(t) ? Math.round(lifeOf(t)!.bookValue) : '', 'Life ends': lifeOf(t)?.end || '', 'Life status': lifeOf(t) ? (lifeOf(t)!.extended ? 'Extended use' : `${lifeOf(t)!.leftYears.toFixed(1)} yrs left`) : '',
+      'Sl. No': i + 1, 'Tool code': t.toolCode, 'Description': t.name, 'Total value (AED)': (Number(t.cost) || 0) * (Number(t.quantity) || 0) || '', 'Present value (AED)': t.cost ? Math.round(valueOf(t).now) : '', 'Excluded': valueOf(t).bad ? t.condition : valueOf(t).permQ ? `${valueOf(t).permQ} in permanent custody` : '', 'Life ends': lifeOf(t)?.end || '', 'Life status': lifeOf(t) ? (lifeOf(t)!.extended ? 'Extended use' : `${lifeOf(t)!.leftYears.toFixed(1)} yrs left`) : '',
       'In store': t.available, 'Out now': t.issuedQty, 'With': (t.holders || []).join(', '),
       'Last movement': t.lastMove ? `${t.lastMove.status === 'Consumed' ? 'Used up' : t.lastMove.status} ${t.lastMove.date} (${t.lastMove.loanNo})` : 'Never issued',
       'Last taker': t.lastMove?.issuedToName || '', 'Inspected by': t.lastMove?.inspectedByName || '', 'Return condition': t.lastMove?.conditionIn || '', 'Last audit': t.lastAudit ? `${t.lastAudit.status} (${t.lastAudit.month})` : 'Never',
@@ -444,7 +455,7 @@ export default function ToolsMaster() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
         {([
           [tools.length, 'Tools', `${stats.units} units · ${stats.inStore} in store`, '#0E7490', () => { setCond(''); setAuditMode(false); }],
-          [stats.value ? aed(stats.book) : 'Nil', 'Present value', stats.value ? `purchase ${aed(stats.value)}${stats.extended ? ` · ${stats.extended} past life` : ''}` : 'cost × quantity', '#4F46E5', null],
+          [stats.value ? aed(stats.book) : 'Nil', 'Present value', stats.value ? `purchase ${aed(stats.value)}${stats.exPerm || stats.exDamaged ? ` · excl. ${[stats.exPerm && `${aed(stats.exPerm)} permanent custody`, stats.exDamaged && `${aed(stats.exDamaged)} damaged`].filter(Boolean).join(', ')}` : ''}${stats.extended ? ` · ${stats.extended} past life` : ''}` : 'cost × usable quantity in store', '#4F46E5', null],
           [stats.outUnits, 'Issued now (units)', `${stats.out} tool${stats.out === 1 ? '' : 's'} out · see Tools Log`, '#2563EB', () => navigate('/tools-log')],
           [stats.cal, 'Calibration due', 'overdue / within 30 days', '#D97706', () => setQ('')],
           [stats.repair, 'Under repair / out of service', 'not available', '#B45309', () => setCond('Under repair')],
@@ -605,7 +616,9 @@ export default function ToolsMaster() {
                     {!auditMode && <>
                     <td style={{ color: '#475569', whiteSpace: 'nowrap' }}>{fmtD(t.purchaseDate)}<div style={{ marginTop: 3 }}>{lifeCell(t)}</div></td>
                     <td style={{ whiteSpace: 'nowrap', color: cs?.c || '#475569', fontWeight: cs ? 700 : 400 }}>{t.calibrationDue ? fmtD(t.calibrationDue) : <span style={{ color: '#CBD5E1' }}>—</span>}{cs && <div style={{ fontSize: 10 }}>{cs.t}</div>}</td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: '#334155' }}>{t.cost ? aed(t.cost) : <span style={{ color: '#CBD5E1' }}>—</span>}{t.cost && t.quantity > 1 ? <div style={{ fontSize: 10, color: '#94A3B8' }}>total {aed(t.cost * t.quantity)}</div> : null}{t.cost && lifeOf(t) ? <div style={{ fontSize: 10, color: lifeOf(t)!.extended ? '#B45309' : '#4F46E5', fontWeight: 600 }}>now {aed(lifeOf(t)!.bookValue)}</div> : null}</td>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: '#334155' }}>{t.cost ? aed(t.cost) : <span style={{ color: '#CBD5E1' }}>—</span>}{t.cost && t.quantity > 1 ? <div style={{ fontSize: 10, color: '#94A3B8' }}>total {aed(t.cost * t.quantity)}</div> : null}{t.cost ? (() => { const v = valueOf(t); return <>
+                      {(lifeOf(t) || v.bad || v.permQ > 0) && <div style={{ fontSize: 10, color: v.bad ? '#94A3B8' : lifeOf(t)?.extended ? '#B45309' : '#4F46E5', fontWeight: 600 }}>now {aed(v.now)}</div>}
+                      {v.bad ? <div style={{ fontSize: 9.5, color: '#B45309' }}>{t.condition.toLowerCase()} — not counted</div> : v.permQ > 0 ? <div style={{ fontSize: 9.5, color: '#7C3AED' }}>excl. {v.permQ} permanent</div> : null}</>; })() : null}</td>
                     </>}
                     <td style={{ color: '#475569' }}>{t.homeLocation || 'Nil'}</td>
                     <td style={{ verticalAlign: 'middle', minWidth: 150, maxWidth: 240 }}>
@@ -663,7 +676,7 @@ export default function ToolsMaster() {
               <tfoot><tr style={{ background: '#F8FAFC', fontWeight: 800 }}>
                 <td colSpan={5} style={{ padding: '8px 10px', color: '#475569' }}>{shown.length} tools</td>
                 <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{shown.reduce((s, t) => s + (Number(t.available) || 0), 0)} <span style={{ fontWeight: 500, color: '#94A3B8' }}>/ {shown.reduce((s, t) => s + (Number(t.quantity) || 0), 0)}</span>{shown.some(t => t.issuedQty) && <div style={{ fontSize: 10, color: '#1D4ED8' }}>{shown.reduce((s, t) => s + (Number(t.issuedQty) || 0), 0)} issued</div>}</td><td colSpan={2}></td>
-                <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: '#4F46E5' }}>{aed(shown.reduce((s, t) => s + (Number(t.cost) || 0) * (Number(t.quantity) || 0), 0))}<div style={{ fontSize: 10, fontWeight: 600 }}>now {aed(shown.reduce((s, t) => s + (lifeOf(t)?.bookValue ?? (Number(t.cost) || 0) * (Number(t.quantity) || 0)), 0))}</div></td><td colSpan={4}></td>
+                <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: '#4F46E5' }}>{aed(shown.reduce((s, t) => s + (Number(t.cost) || 0) * (Number(t.quantity) || 0), 0))}<div style={{ fontSize: 10, fontWeight: 600 }} title="usable, in store — excl. permanent custody and damaged">now {aed(shown.reduce((s, t) => s + valueOf(t).now, 0))}</div></td><td colSpan={4}></td>
               </tr></tfoot>
             )}
           </table>
