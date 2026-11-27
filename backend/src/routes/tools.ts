@@ -76,8 +76,11 @@ toolRouter.post('/audits', async (req, res) => {
   if (month > new Date().toISOString().slice(0, 7)) return res.status(400).json({ message: 'Cannot audit a future month' });
   const tool: any = await Tool.findById(toolId).lean();
   if (!tool) return res.status(404).json({ message: 'Tool not found' });
-  if (await ToolAuditSession.findOne({ month }).lean()) return res.status(400).json({ message: 'The audit for this month is saved — reopen it to make changes' });
+  const sess: any = await ToolAuditSession.findOne({ month }).lean();
+  if (sess && sess.status !== 'Partial') return res.status(400).json({ message: 'The audit for this month is saved — reopen it to make changes' });
   const existing: any = await ToolAudit.findOne({ month, toolId }).lean();
+  // a partial save keeps already-checked tools as they were; only unchecked ones can still be marked
+  if (sess && existing && !isManager(req)) return res.status(400).json({ message: 'This tool was saved in the partial audit — ask the Manager / Deputy to change it' });
   if (!status) {
     if (existing) await ToolAudit.findByIdAndDelete(existing._id);
     return res.json({ message: 'Cleared', toolId, month });
@@ -99,11 +102,13 @@ toolRouter.post('/audits', async (req, res) => {
 toolRouter.get('/audit-sessions', async (_req, res) => {
   res.json((await ToolAuditSession.find().sort({ month: -1 }).lean()).map(out));
 });
-// Save = complete the month's audit. Every tool must be checked first.
+// Save the month's audit. All tools checked → Complete (closed). Some unchecked → Partial (only with partial: true):
+// the checked ones are kept, the unchecked ones stay open as "not verified yet" and can be finished and saved again later.
 toolRouter.post('/audit-sessions', async (req, res) => {
   const month = String(req.body?.month || '');
   if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ message: 'Select the audit month' });
-  if (await ToolAuditSession.findOne({ month }).lean()) return res.status(400).json({ message: 'The audit for this month is already saved' });
+  const prev: any = await ToolAuditSession.findOne({ month }).lean();
+  if (prev && prev.status !== 'Partial') return res.status(400).json({ message: 'The audit for this month is already saved' });
   const auditDate = String(req.body?.auditDate || ''), auditor = String(req.body?.auditor || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(auditDate) || auditDate.slice(0, 7) !== month) return res.status(400).json({ message: 'Select the audit date (within the audit month)' });
   if (!auditor) return res.status(400).json({ message: 'Select who did the audit' });
@@ -111,11 +116,18 @@ toolRouter.post('/audit-sessions', async (req, res) => {
   const marks: any[] = await ToolAudit.find({ month }).lean();
   const done = new Set(marks.map(m => m.toolId));
   const left = tools.filter(t => !done.has(String(t._id)));
-  if (left.length) return res.status(400).json({ message: `${left.length} tool${left.length > 1 ? 's are' : ' is'} not checked yet: ${left.slice(0, 5).map(t => t.toolCode).join(', ')}${left.length > 5 ? '…' : ''}` });
+  if (!marks.length) return res.status(400).json({ message: 'No tool is checked yet' });
+  if (left.length && !req.body?.partial) return res.status(400).json({ code: 'PARTIAL', message: `${left.length} tool${left.length > 1 ? 's are' : ' is'} not checked yet: ${left.slice(0, 5).map(t => t.toolCode).join(', ')}${left.length > 5 ? '…' : ''}` });
   const n = (st: string) => marks.filter(m => m.status === st).length;
-  const doc = await ToolAuditSession.create({ month, auditDate, auditor, auditorEmpId: String(req.body?.auditorEmpId || ''), remarks: String(req.body?.remarks || '').trim(),
-    total: tools.length, verified: n('Verified'), withUser: n('With user'), damaged: n('Damaged'), missing: n('Missing'), savedBy: await who(req), savedAt: new Date() });
-  res.status(201).json(out(doc));
+  const by = await who(req);
+  const status: 'Partial' | 'Complete' = left.length ? 'Partial' : 'Complete';
+  const set = { auditDate, auditor, auditorEmpId: String(req.body?.auditorEmpId || ''), remarks: String(req.body?.remarks || '').trim(),
+    total: tools.length, verified: n('Verified'), withUser: n('With user'), damaged: n('Damaged'), missing: n('Missing'),
+    status, pending: left.length, pendingCodes: left.map(t => t.toolCode), savedBy: by, savedAt: new Date() };
+  const hist = { at: new Date(), by, status, checked: marks.length, pending: left.length };
+  const doc = prev ? await ToolAuditSession.findByIdAndUpdate(prev._id, { $set: set, $push: { history: hist } }, { new: true })
+    : await ToolAuditSession.create({ month, ...set, history: [hist] });
+  res.status(prev ? 200 : 201).json(out(doc));
 });
 // Reopen a saved audit to correct it (Manager / Deputy)
 toolRouter.delete('/audit-sessions/:month', managerOnly, async (req, res) => {

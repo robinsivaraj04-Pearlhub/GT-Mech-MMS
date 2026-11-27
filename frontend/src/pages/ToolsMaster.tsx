@@ -11,7 +11,7 @@ import { TOOL_CATEGORIES, TOOL_STORE_PLACES, TOOL_CONDITIONS, TOOL_UNITS, lifeOf
 // with a monthly audit. The Tools Log issues tools from this list.
 
 interface Audit { id: string; month: string; toolId: string; status: string; remarks: string; checkedBy: string; checkedAt: string; auditDate?: string; auditor?: string; }
-interface AuditSession { id: string; month: string; auditDate: string; auditor: string; remarks: string; total: number; verified: number; withUser: number; damaged: number; missing: number; savedBy: string; savedAt: string; }
+interface AuditSession { id: string; month: string; auditDate: string; auditor: string; remarks: string; total: number; verified: number; withUser: number; damaged: number; missing: number; savedBy: string; savedAt: string; status?: 'Complete' | 'Partial'; pending?: number; pendingCodes?: string[]; }
 
 const AUDIT_STATUS: Record<string, { c: string; bg: string; label: string }> = {
   Verified:    { c: '#15803D', bg: '#DCFCE7', label: '✓ Verified' },
@@ -126,18 +126,22 @@ export default function ToolsMaster() {
   const [sessions, setSessions] = useState<AuditSession[]>([]);
   const loadSessions = async () => { try { setSessions(await apiFetch('/api/tools/audit-sessions')); } catch { setSessions([]); } };
   useEffect(() => { loadSessions(); }, []);
-  const session = sessions.find(x => x.month === month);
-  const curSession = sessions.find(x => x.month === thisMonth());
+  const anySession = sessions.find(x => x.month === month);
+  const session = anySession && anySession.status !== 'Partial' ? anySession : undefined;          // complete = closed
+  const partial = anySession && anySession.status === 'Partial' ? anySession : undefined;          // saved part-way, still open
+  const curSession = sessions.find(x => x.month === thisMonth() && x.status !== 'Partial');
+  const curPartial = sessions.find(x => x.month === thisMonth() && x.status === 'Partial');
   const [auditDate, setAuditDate] = useState(todayIso());
   const [auditor, setAuditor] = useState<{ name: string; empId: string }>({ name: '', empId: '' });
   useEffect(() => { if (!auditor.name) { const me = activeEmps.find(e => nk(e.name) === nk(user?.name || '')); if (me) setAuditor({ name: me.name, empId: me.empId }); } }, [activeEmps]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setAuditDate(month === thisMonth() ? todayIso() : `${month}-${String(new Date(Number(month.slice(0, 4)), Number(month.slice(5)), 0).getDate()).padStart(2, '0')}`); }, [month]);
   const saveSession = async () => {
     const left = tools.filter(t => !auditOf.has(t.id)).length;
-    if (left) return alert(`${left} tool(s) are not checked yet. Check every tool before saving the audit.`);
+    if (!stats.checked) return alert('Check at least one tool first.');
     if (!auditor.name) return alert('Select who did the audit.');
-    if (!window.confirm(`Save the ${fmtMonth(month)} audit (${tools.length} tools, audited by ${auditor.name} on ${fmtD(auditDate)})? After saving, changes need a Manager / Deputy to reopen it.`)) return;
-    try { const r = await apiFetch('/api/tools/audit-sessions', { method: 'POST', body: JSON.stringify({ month, auditDate, auditor: auditor.name, auditorEmpId: auditor.empId }) }); setSessions(x => [r, ...x]); load(); }
+    if (left ? !window.confirm(`Save a PARTIAL audit for ${fmtMonth(month)}?\n\n${stats.checked} tool(s) checked are saved.\n${left} tool(s) not checked stay at the bottom as “Not verified yet” — finish them later and save again.`)
+      : !window.confirm(`Save the ${fmtMonth(month)} audit (${tools.length} tools, audited by ${auditor.name} on ${fmtD(auditDate)})? After saving, changes need a Manager / Deputy to reopen it.`)) return;
+    try { const r = await apiFetch('/api/tools/audit-sessions', { method: 'POST', body: JSON.stringify({ month, auditDate, auditor: auditor.name, auditorEmpId: auditor.empId, partial: left > 0 }) }); setSessions(x => [r, ...x.filter(y => y.month !== r.month)]); load(); }
     catch (e: any) { alert(e?.message || 'Could not save the audit'); }
   };
   const reopenSession = async () => {
@@ -170,8 +174,11 @@ export default function ToolsMaster() {
     const t = q.trim().toLowerCase();
     return tools.filter(x => (!cat || x.category === cat) && (!place || x.homeLocation === place) && (!cond || x.condition === cond)
       && (!t || `${x.toolCode} ${x.name} ${x.category} ${x.make} ${x.modelNo} ${x.serialNo} ${x.homeLocation} ${x.remarks} ${(x.holders || []).join(' ')}`.toLowerCase().includes(t))
-      && (!auditMode || !auditFilter || (auditFilter === 'unchecked' ? !auditOf.has(x.id) : ['Damaged', 'Missing'].includes(auditOf.get(x.id)?.status || ''))));
+      && (!auditMode || !auditFilter || (auditFilter === 'unchecked' ? !auditOf.has(x.id) : ['Damaged', 'Missing'].includes(auditOf.get(x.id)?.status || ''))))
+      // audit: checked tools first, the ones not verified yet at the bottom
+      .sort((a, b) => auditMode ? Number(!auditOf.has(a.id)) - Number(!auditOf.has(b.id)) : 0);
   }, [tools, q, cat, place, cond, auditMode, auditFilter, auditOf]);
+  const firstUnchecked = auditMode ? shown.findIndex(x => !auditOf.has(x.id)) : -1;
 
   // Life span from the purchase date: progress, time left; after the end → "Extended use" (value 0)
   const lifeCell = (t: Tool) => {
@@ -437,7 +444,7 @@ export default function ToolsMaster() {
           [stats.outUnits, 'Issued now (units)', `${stats.out} tool${stats.out === 1 ? '' : 's'} out · see Tools Log`, '#2563EB', () => navigate('/tools-log')],
           [stats.cal, 'Calibration due', 'overdue / within 30 days', '#D97706', () => setQ('')],
           [stats.repair, 'Under repair / out of service', 'not available', '#B45309', () => setCond('Under repair')],
-          [session ? 'Saved' : `${stats.checked}/${tools.length}`, `Audit ${fmtMonth(month).split(' ')[0]}`, session ? `${fmtD(session.auditDate)} · ${session.auditor}` : stats.issues ? `${stats.issues} damaged / missing · pending` : `${auditPct}% checked · pending`, session ? '#16A34A' : '#DC2626', () => setAuditMode(true)],
+          [session ? 'Saved' : partial ? 'Partial' : `${stats.checked}/${tools.length}`, `Audit ${fmtMonth(month).split(' ')[0]}`, session ? `${fmtD(session.auditDate)} · ${session.auditor}` : partial ? `${tools.length - stats.checked} not verified yet` : stats.issues ? `${stats.issues} damaged / missing · pending` : `${auditPct}% checked · pending`, session ? '#16A34A' : partial ? '#D97706' : '#DC2626', () => setAuditMode(true)],
         ] as [any, string, string, string, null | (() => void)][]).map(([v, t, sub, c, fn], i) => (
           <div key={i} className="glass-card" onClick={fn || undefined} style={{ padding: '12px 16px', borderTop: `3px solid ${c}`, cursor: fn ? 'pointer' : 'default' }}>
             <div style={{ fontSize: typeof v === 'string' && v.length > 8 ? 20 : 26, fontWeight: 900, color: c, lineHeight: 1.2 }}>{v}</div>
@@ -454,7 +461,13 @@ export default function ToolsMaster() {
         </div>
       )}
 
-      {!loading && tools.length > 0 && !curSession && (
+      {!loading && tools.length > 0 && !curSession && curPartial && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px', borderRadius: 10, background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E', fontSize: 13 }}>
+          <ClipboardCheck size={15}/> <span><b>Audit partly saved</b> — {fmtMonth(thisMonth())}: {month === thisMonth() ? stats.checked : curPartial.total - (curPartial.pending || 0)} of {month === thisMonth() ? tools.length : curPartial.total} checked · partly saved on {fmtD(curPartial.auditDate)} by {curPartial.auditor}. <b>{month === thisMonth() ? tools.length - stats.checked : curPartial.pending} not verified yet.</b></span>
+          {canAudit && <button onClick={() => { setMonth(thisMonth()); setAuditMode(true); setAuditFilter(''); }} style={{ ...pill('#fff', '#FCD34D', '#92400E'), marginLeft: 'auto' }}>Continue audit</button>}
+        </div>
+      )}
+      {!loading && tools.length > 0 && !curSession && !curPartial && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px', borderRadius: 10, background: '#FEF2F2', border: '1px solid #FECACA', color: '#B91C1C', fontSize: 13 }}>
           <ClipboardCheck size={15}/> <span><b>Audit pending</b> — the monthly tool audit for {fmtMonth(thisMonth())} is not saved yet ({month === thisMonth() ? stats.checked : tools.filter(t => t.lastAudit?.month === thisMonth()).length} of {tools.length} tools checked).</span>
           {canAudit && <button onClick={() => { setMonth(thisMonth()); setAuditMode(true); }} style={{ ...pill('#fff', '#FCA5A5', '#B91C1C'), marginLeft: 'auto' }}>Start / continue audit</button>}
@@ -494,19 +507,24 @@ export default function ToolsMaster() {
               <ClipboardCheck size={14}/> <b>Saved</b> · audited on {fmtD(session.auditDate)} by <b>{session.auditor}</b> · {session.verified + session.withUser} OK{session.damaged + session.missing ? `, ${session.damaged} damaged, ${session.missing} missing` : ''}
               {isManager && <button onClick={reopenSession} style={{ ...pill('#fff', '#CBD5E1', '#475569'), marginLeft: 4 }}>Reopen</button>}
             </div>
-          ) : canAudit && <>
+          ) : <>
+            {partial && <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, background: '#FFFBEB', border: '1px solid #FCD34D', fontSize: 12, color: '#92400E' }}>
+              <ClipboardCheck size={14}/> <b>Partly saved</b> · {fmtD(partial.auditDate)} by {partial.auditor} · <b>{tools.length - stats.checked} not verified yet</b>
+              {isManager && <button onClick={reopenSession} title="Remove the partial save (marks stay)" style={{ ...pill('#fff', '#CBD5E1', '#475569'), marginLeft: 4 }}>Undo save</button>}</div>}
+            {canAudit && <>
             <label style={{ fontSize: 11, color: '#475569', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>Audit date
               <input type="date" value={auditDate} min={`${month}-01`} max={month === thisMonth() ? todayIso() : undefined} onChange={e => setAuditDate(e.target.value)} style={{ ...sel, width: 140, height: 30 }}/></label>
             <label style={{ fontSize: 11, color: '#475569', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>Audited by
               <select value={auditor.empId || ''} onChange={e => { const em = activeEmps.find(x => x.empId === e.target.value); setAuditor({ name: em?.name || '', empId: em?.empId || '' }); }} style={{ ...sel, height: 30, maxWidth: 230 }}>
                 <option value="">Select employee</option>{activeEmps.map(em => <option key={em.id} value={em.empId}>{em.name} ({em.empId})</option>)}
               </select></label>
+            </>}
           </>}
           <div style={{ flex: 1, minWidth: 160, height: 8, background: '#F1F5F9', borderRadius: 4, overflow: 'hidden' }}><div style={{ width: `${auditPct}%`, height: '100%', background: auditPct === 100 ? '#16A34A' : '#3B82F6' }}/></div>
           <div style={{ fontSize: 12, color: '#475569' }}><b>{stats.checked}</b> of {tools.length} checked{stats.issues ? <> · <b style={{ color: '#DC2626' }}>{stats.issues} damaged / missing</b></> : ''}</div>
           {canAudit && !session && <button onClick={verifyAllInStore} style={pill('#F0FDF4', '#86EFAC', '#15803D')}><ClipboardCheck size={12}/> Mark unchecked as verified</button>}
-          {canAudit && !session && <button onClick={saveSession} disabled={stats.checked < tools.length} title={stats.checked < tools.length ? 'Check every tool first' : 'Save and close this month’s audit'}
-            style={{ padding: '6px 14px', borderRadius: 7, border: 'none', fontWeight: 800, fontSize: 12, cursor: stats.checked < tools.length ? 'not-allowed' : 'pointer', color: '#fff', background: stats.checked < tools.length ? '#94A3B8' : '#16A34A' }}>Save audit</button>}
+          {canAudit && !session && <button onClick={saveSession} disabled={!stats.checked} title={stats.checked < tools.length ? 'Save what is checked — the rest stays as “Not verified yet”' : 'Save and close this month’s audit'}
+            style={{ padding: '6px 14px', borderRadius: 7, border: 'none', fontWeight: 800, fontSize: 12, cursor: stats.checked ? 'pointer' : 'not-allowed', color: '#fff', background: !stats.checked ? '#94A3B8' : stats.checked < tools.length ? '#D97706' : '#16A34A' }}>{stats.checked < tools.length ? `Save partial audit (${stats.checked}/${tools.length})` : 'Save audit'}</button>}
           <button onClick={printAudit} style={pill('#fff', '#E2E8F0', '#475569')}><Printer size={12}/> Print audit sheet</button>
         </div>
       )}
@@ -527,6 +545,8 @@ export default function ToolsMaster() {
                 const isOpen = !auditMode && openTool === t.id; const toggle = () => setOpenTool(isOpen ? null : t.id);
                 return (
                   <Fragment key={t.id}>
+                  {i === firstUnchecked && firstUnchecked >= 0 && <tr><td colSpan={13} style={{ background: '#FFF7ED', borderTop: '2px solid #FDBA74', padding: '8px 16px', fontSize: 12, fontWeight: 800, color: '#C2410C', letterSpacing: .3 }}>
+                    NOT VERIFIED YET — {shown.length - firstUnchecked} tool{shown.length - firstUnchecked === 1 ? '' : 's'} {firstUnchecked > 0 ? <span style={{ fontWeight: 500, color: '#9A3412' }}>· {firstUnchecked} checked above</span> : null}</td></tr>}
                   <tr style={{ background: auditMode && a ? (a.status === 'Missing' ? '#FEF2F2' : a.status === 'Damaged' ? '#FFFBEB' : '#F7FEF9') : isOpen ? '#F8FAFC' : undefined }}>
                     <td style={{ color: '#64748B', textAlign: 'center', whiteSpace: 'nowrap' }}>{!auditMode && <button onClick={toggle} title="Details: who has it, movement history, remarks" style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#94A3B8', padding: 0, verticalAlign: 'middle', marginRight: 2 }}>{isOpen ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}</button>}{i + 1}</td>
                     <td style={{ fontFamily: 'monospace', fontWeight: 800, color: '#0E7490', whiteSpace: 'nowrap' }}>{t.toolCode}</td>
@@ -555,7 +575,7 @@ export default function ToolsMaster() {
                         <div>
                           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                             {Object.entries(AUDIT_STATUS).map(([k, s]) => (
-                              <button key={k} disabled={!canAudit || !!session} onClick={() => setAudit(t, a?.status === k ? '' : k)} title={a?.status === k ? 'Click again to clear' : ''}
+                              <button key={k} disabled={!canAudit || !!session || (!!partial && !!a && !isManager)} onClick={() => setAudit(t, a?.status === k ? '' : k)} title={a?.status === k ? 'Click again to clear' : ''}
                                 style={{ padding: '3px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: canAudit && !session ? 'pointer' : 'default', border: `1px solid ${a?.status === k ? s.c : '#E2E8F0'}`, background: a?.status === k ? s.bg : '#fff', color: a?.status === k ? s.c : '#94A3B8' }}>
                                 {k === 'With user' && t.issuedQty ? `With ${(t.holders[0] || 'user').split(' ').slice(0, 2).join(' ')}` : s.label}
                               </button>

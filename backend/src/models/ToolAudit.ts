@@ -29,6 +29,10 @@ const ToolAuditSessionSchema = new Schema({
   withUser:     { type: Number, default: 0 },
   damaged:      { type: Number, default: 0 },
   missing:      { type: Number, default: 0 },
+  status:       { type: String, enum: ['Complete', 'Partial'], default: 'Complete' },   // Partial = saved with tools still unchecked; the audit stays open
+  pending:      { type: Number, default: 0 },          // tools not checked when saved
+  pendingCodes: { type: [String], default: [] },
+  history:      { type: [{ at: Date, by: String, status: String, checked: Number, pending: Number, _id: false }], default: [] },
   savedBy:      { type: String, default: '' },
   savedAt:      { type: Date, default: Date.now },
 }, { timestamps: true });
