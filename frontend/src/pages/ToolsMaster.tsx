@@ -75,7 +75,11 @@ export default function ToolsMaster() {
   const canEdit = isManager;                              // Tools Master add / edit / upload: Manager & Deputy only
   const canAudit = canWrite;                              // monthly audit marks: Manager, Deputy, Engineer
 
-  const [tools, setTools] = useState<Tool[]>([]);
+  const [allTools, setTools] = useState<Tool[]>([]);
+  // Tools with no stock left (all used up / lost / scrapped) leave the master list and the monthly audit → "Zero stock" tab
+  const tools = useMemo(() => allTools.filter(t => (Number(t.quantity) || 0) > 0 || (Number(t.issuedQty) || 0) > 0), [allTools]);
+  const zeroTools = useMemo(() => allTools.filter(t => !((Number(t.quantity) || 0) > 0 || (Number(t.issuedQty) || 0) > 0)), [allTools]);
+  const [zeroView, setZeroView] = useState(false);
   // issue / return records — shown in each tool's drop-down (who has it now, full movement history)
   type Move = { id: string; loanNo: string; toolId: string; quantity: number; status: string; handover?: string; shift?: string; issuedToName: string; issuedToType: string; issuedToCompany: string; issuedByName: string;
     purpose: string; workLocation: string; issueDate: string; expectedReturn: string; returnDate: string; conditionIn: string; quantityReturned: number; inspectedByName: string; receivedByName: string;
@@ -477,12 +481,15 @@ export default function ToolsMaster() {
       {/* Filters + audit toggle */}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: 3, background: '#F1F5F9', padding: 3, borderRadius: 9 }}>
-          {([[false, 'Master list'], [true, 'Monthly audit']] as [boolean, string][]).map(([m, l]) => (
-            <button key={l} onClick={() => setAuditMode(m)} style={{ padding: '6px 14px', borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5,
-              background: auditMode === m ? '#fff' : 'transparent', color: auditMode === m ? '#1E293B' : '#64748B', boxShadow: auditMode === m ? '0 1px 3px rgba(0,0,0,0.1)' : 'none' }}>
+          {([[false, 'Master list'], [true, 'Monthly audit']] as [boolean, string][]).map(([m, l]) => { const on = !zeroView && auditMode === m; return (
+            <button key={l} onClick={() => { setZeroView(false); setAuditMode(m); }} style={{ padding: '6px 14px', borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5,
+              background: on ? '#fff' : 'transparent', color: on ? '#1E293B' : '#64748B', boxShadow: on ? '0 1px 3px rgba(0,0,0,0.1)' : 'none' }}>
               {m ? <ClipboardCheck size={13}/> : <Boxes size={13}/>}{l}
-            </button>
-          ))}
+            </button>); })}
+          <button onClick={() => { setZeroView(true); setAuditMode(false); }} title="Tools with no stock left (used up / lost / scrapped) — history only, not in the audit" style={{ padding: '6px 14px', borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5,
+            background: zeroView ? '#fff' : 'transparent', color: zeroView ? '#1E293B' : '#64748B', boxShadow: zeroView ? '0 1px 3px rgba(0,0,0,0.1)' : 'none' }}>
+            <History size={13}/> Zero stock / history <span style={{ color: zeroTools.length ? '#B45309' : '#94A3B8' }}>{zeroTools.length}</span>
+          </button>
         </div>
         {auditMode && <>
           <input type="month" value={month} max={thisMonth()} onChange={e => e.target.value && setMonth(e.target.value)} style={{ ...sel, width: 150 }}/>
@@ -529,8 +536,46 @@ export default function ToolsMaster() {
         </div>
       )}
 
+      {/* Zero stock / history */}
+      {zeroView && (
+        <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
+          <div style={{ padding: '10px 16px', fontSize: 12, color: '#92400E', background: '#FFFBEB', borderBottom: '1px solid #FDE68A' }}>
+            Tools with <b>no stock left</b> (all used up, lost or scrapped). They are kept here for history and are <b>not</b> in the master list or the monthly audit. Edit the quantity when new stock arrives — the tool goes back to the master list.
+          </div>
+          <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 1000 }}>
+            <thead><tr><th style={{ width: 40 }}></th><th>Code</th><th>Description</th><th>Make / Model no.</th><th>Why zero</th><th>Last movement</th><th>Issues</th><th>Remarks</th><th>Actions</th></tr></thead>
+            <tbody>
+              {zeroTools.filter(t => { const qq = q.trim().toLowerCase(); return !qq || `${t.toolCode} ${t.name} ${t.make} ${t.modelNo} ${t.remarks}`.toLowerCase().includes(qq); }).map(t => {
+                const m = t.lastMove; const isOpen = openTool === t.id;
+                const why = m?.status === 'Consumed' ? ['Used up', '#6D28D9'] : m?.status === 'Lost' ? ['Lost', '#B91C1C'] : t.condition === 'Out of service' ? ['Scrapped / out of service', '#475569'] : ['Quantity set to 0', '#64748B'];
+                return (
+                  <Fragment key={t.id}>
+                    <tr style={{ background: isOpen ? '#F8FAFC' : undefined }}>
+                      <td><button onClick={() => setOpenTool(isOpen ? null : t.id)} title="Full history" style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#94A3B8', padding: 0 }}>{isOpen ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}</button></td>
+                      <td style={{ fontFamily: 'monospace', fontWeight: 800, color: '#94A3B8' }}>{t.toolCode}</td>
+                      <td><div style={{ fontWeight: 700, color: '#475569' }}>{t.name}</div><div style={{ fontSize: 11, color: '#94A3B8' }}>{t.category}</div></td>
+                      <td style={{ color: '#64748B' }}>{t.make || 'Nil'}<div style={{ fontSize: 11 }}>{t.modelNo}</div></td>
+                      <td><span style={{ fontSize: 11, fontWeight: 800, padding: '2px 8px', borderRadius: 10, background: '#F1F5F9', color: why[1] }}>{why[0]}</span></td>
+                      <td style={{ fontSize: 11, color: '#475569' }}>{m ? <>{fmtD(m.date)} · {m.issuedToName}<div style={{ color: '#94A3B8' }}>{m.loanNo}{m.remarks ? ` — ${m.remarks}` : ''}</div></> : '—'}</td>
+                      <td>{m?.totalIssues ?? 0}</td>
+                      <td style={{ fontSize: 11, color: '#64748B', maxWidth: 220 }}>{t.remarks || '—'}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        {canEdit && <button title="Restock / edit — quantity above 0 brings it back to the master list" onClick={() => { setCopyOf(null); setEditId(t.id); setForm({ ...BLANK, ...Object.fromEntries(Object.keys(BLANK).map(k => [k, String((t as any)[k] ?? '')])), cost: t.cost ? String(t.cost) : '' }); }} style={iconBtn}><Edit2 size={12}/></button>}{' '}
+                        {isManager && <button title="Delete" onClick={() => remove(t)} style={{ ...iconBtn, color: '#DC2626', borderColor: '#FECACA' }}><Trash2 size={12}/></button>}
+                      </td>
+                    </tr>
+                    {isOpen && <tr><td colSpan={9} style={{ background: '#F8FAFC', padding: '10px 16px 14px 44px' }}>{detailsOf(t)}</td></tr>}
+                  </Fragment>
+                );
+              })}
+              {zeroTools.length === 0 && <tr><td colSpan={9} style={{ padding: 28, textAlign: 'center', color: '#94A3B8' }}>No zero-stock tools.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {/* Table */}
-      <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
+      {!zeroView && <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
         {loading ? <div style={{ padding: 32, textAlign: 'center', color: '#64748B' }}>Loading…</div>
         : error ? <div style={{ padding: 32, textAlign: 'center', color: '#B91C1C' }}>{error}</div> : (
           <table className="data-table" style={{ fontSize: 12, minWidth: auditMode ? 1150 : 1200, width: '100%' }}>
@@ -623,7 +668,7 @@ export default function ToolsMaster() {
             )}
           </table>
         )}
-      </div>
+      </div>}
 
       {/* Add / edit */}
       {form && (

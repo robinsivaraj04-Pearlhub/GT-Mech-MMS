@@ -112,8 +112,11 @@ toolRouter.post('/audit-sessions', async (req, res) => {
   const auditDate = String(req.body?.auditDate || ''), auditor = String(req.body?.auditor || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(auditDate) || auditDate.slice(0, 7) !== month) return res.status(400).json({ message: 'Select the audit date (within the audit month)' });
   if (!auditor) return res.status(400).json({ message: 'Select who did the audit' });
-  const tools: any[] = await Tool.find().lean();
-  const marks: any[] = await ToolAudit.find({ month }).lean();
+  // tools with no stock left are not audited (they sit in the Tools Master "Zero stock / history" tab)
+  const open: any[] = await ToolLoan.find({ status: 'Issued' }).lean();
+  const tools: any[] = (await Tool.find().lean() as any[]).filter(t => (Number(t.quantity) || 0) > 0 || open.some(l => l.toolId === String(t._id)));
+  const live = new Set(tools.map(t => String(t._id)));
+  const marks: any[] = (await ToolAudit.find({ month }).lean() as any[]).filter(m => live.has(m.toolId));
   const done = new Set(marks.map(m => m.toolId));
   const left = tools.filter(t => !done.has(String(t._id)));
   if (!marks.length) return res.status(400).json({ message: 'No tool is checked yet' });
