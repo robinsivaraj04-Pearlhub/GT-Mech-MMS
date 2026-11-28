@@ -16,7 +16,7 @@ interface GenLoad { tcl: number; df: number; md: number; pf: number; kva: number
 interface Panel { id: string; name: string; transformer: string; kva: number; substation: string; dg: boolean; dgName?: string; dgKva: number; trDetails?: string; location?: string; drawingTotalKw?: number; genLoad?: GenLoad; volts: number; pf: number; configured: boolean; busbar: string; sections: Section[]; incomers: Inc[]; couplers: Cpl[]; feeders: Fdr[] }
 interface Reading { id: string; panel: string; at: string; shift: string; takenBy: string; volts?: number; incomers: Record<string, Val>; feeders: Record<string, Val>; couplers: Record<string, string>; remarks: string; recordedBy: string; recordedById: string }
 
-export const LV_AREAS = ['Batch Plant', 'Furnace', 'Rolling Machine', 'Lehr', 'Cutting Line', 'Solar Line', 'Green House', 'Utilities', 'General - Light', 'General - AC', 'General - Utilities', 'Capacitor Bank', 'Other Load'];
+export const LV_AREAS = ['Batch Plant', 'Furnace', 'Rolling Machine', 'Lehr', 'Cutting Line', 'Solar Line', 'Green House', 'Utilities', 'General - Light', 'General - AC', 'General - Utilities', 'UPS', 'UPS+N1', 'Capacitor Bank', 'Other Load'];
 export const LV_LOAD_TYPES = ['Process / production line', 'Furnace / melting', 'Glass processing machines', 'Air compressors', 'HVAC / chillers', 'Pumps / cooling water', 'Cranes / hoists',
   'Workshop / small power', 'Lighting & small power', 'Emergency / essential DB', 'Fire / life safety', 'Office / admin building', 'Warehouse / stores', 'Utilities (mixed)', 'Capacitor bank', 'Spare', 'Other'];
 const kv = (p: Panel, r?: Reading) => (r?.volts || p.volts || 415) / 1000;
