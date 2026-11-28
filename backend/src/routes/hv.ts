@@ -105,4 +105,33 @@ router.delete('/readings/:id', async (req, res) => {
   res.json({ message: 'Deleted' });
 });
 
+// Emergency plans: one stored plan per incomer-failure case (e.g. 'I1', 'I1+I2'), prepared in the failure study
+async function getPlans(): Promise<Record<string, any>> {
+  const c: any = await HvConfig.findOne({ key: 'hv-plans' }).lean();
+  return c?.data?.plans || {};
+}
+async function savePlans(plans: Record<string, any>, by: string) {
+  const cur: any = await HvConfig.findOne({ key: 'hv-plans' }).lean();
+  if (cur) await HvConfig.findByIdAndUpdate(String(cur._id), { $set: { data: { plans }, updatedBy: by } });
+  else await HvConfig.create({ key: 'hv-plans', data: { plans }, updatedBy: by });
+}
+const planKey = (k: string) => /^I\d(\+I\d){0,2}$/.test(k);
+router.get('/plans', async (_req, res) => res.json(await getPlans()));
+router.put('/plans/:key', async (req, res) => {
+  if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can save an emergency plan' });
+  const key = String(req.params.key), b = req.body || {};
+  if (!planKey(key)) return res.status(400).json({ message: 'Unknown failure case' });
+  if (!Array.isArray(b.failed) || !b.failed.length) return res.status(400).json({ message: 'Select the failed incomer(s)' });
+  const by = await who(req), plans = await getPlans();
+  plans[key] = { ...b, key, notes: String(b.notes || '').slice(0, 4000), savedBy: by, savedAt: new Date().toISOString() };
+  await savePlans(plans, by);
+  res.json(plans);
+});
+router.delete('/plans/:key', async (req, res) => {
+  if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can delete an emergency plan' });
+  const plans = await getPlans(); delete plans[String(req.params.key)];
+  await savePlans(plans, await who(req));
+  res.json(plans);
+});
+
 export default router;
