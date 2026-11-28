@@ -49,8 +49,14 @@ export function tariffCost(kwh: number, t: TariffRow[], method: 'class' | 'slab'
 }
 
 interface Row { panelId: string; panel: string; tr: string; kva: number; ss: string; code: string; name: string; loadType: string; priority: string; breaker: string; cable: string; lengthM: number;
-  kw: number; kvar: number; area: string; saved: string; suggested: boolean; df: number; dfOwn: boolean; est: number }
-type Edit = { area?: string; df?: number | null };
+  kw: number; kvar: number; area: string; saved: string; suggested: boolean; df: number; dfOwn: boolean; est: number;
+  shownKw: number;                 // connected kW of the feeder as on the SLD (kw = what is counted in the totals)
+  ups?: UpsLoad[];                 // UPS feeder: loads fed by the UPS (counted in their own areas)
+  via?: string; vIdx?: number;     // a load fed through a UPS feeder
+  redundant?: boolean }            // UPS+N1 feeder: redundant supply, not counted
+export interface UpsLoad { name: string; area: string; kw: number }
+type Edit = { area?: string; df?: number | null; upsLoads?: UpsLoad[] };
+const UPS = 'UPS', UPSN1 = 'UPS+N1';
 
 export default function AreaLoadCard() {
   const { user } = useAuth();
@@ -75,12 +81,19 @@ export default function AreaLoadCard() {
   useEffect(() => { load(); }, []);
 
   const defDf = st?.defaultDf ?? 0.7;
-  const all: Row[] = useMemo(() => panels.filter(p => p.configured).flatMap(p => p.feeders.map((f: any) => {
+  const all: Row[] = useMemo(() => panels.filter(p => p.configured).flatMap(p => p.feeders.flatMap((f: any): Row[] => {
     const key = `${p.id}|${f.code}`, e = edits[key] || {}, chosen = e.area ?? f.area ?? '', sug = chosen ? '' : suggestArea(f);
     const own = e.df !== undefined ? e.df : (typeof f.df === 'number' ? f.df : null);
-    const df = own ?? defDf, kw = Number(f.connectedKw) || 0;
-    return { panelId: p.id, panel: p.name, tr: p.transformer, kva: p.kva, ss: p.substation, code: f.code, name: f.name, loadType: f.loadType, priority: f.priority, breaker: f.breaker, cable: f.cable,
-      lengthM: f.lengthM, kw, kvar: Number(f.kvar) || 0, area: chosen || sug || NA, saved: f.area || '', suggested: !chosen && !!sug, df, dfOwn: own !== null, est: kw * df };
+    const df = own ?? defDf, kw = Number(f.connectedKw) || 0, area = chosen || sug || NA;
+    const base: Row = { panelId: p.id, panel: p.name, tr: p.transformer, kva: p.kva, ss: p.substation, code: f.code, name: f.name, loadType: f.loadType, priority: f.priority, breaker: f.breaker, cable: f.cable,
+      lengthM: f.lengthM, kw, shownKw: kw, kvar: Number(f.kvar) || 0, area, saved: f.area || '', suggested: !chosen && !!sug, df, dfOwn: own !== null, est: kw * df };
+    if (area === UPSN1) return [{ ...base, kw: 0, est: 0, redundant: true }];
+    if (area !== UPS) return [base];
+    const raw: UpsLoad[] = e.upsLoads ?? f.upsLoads ?? [], loads = raw.filter(l => l && (l.name || l.kw));
+    if (!loads.length) return [{ ...base, ups: raw }];                    // no loads defined yet → feeder load counted under UPS
+    return [{ ...base, kw: 0, est: 0, ups: raw },
+      ...loads.map((l, i) => ({ ...base, name: l.name || 'UPS load', kw: Number(l.kw) || 0, shownKw: Number(l.kw) || 0, est: (Number(l.kw) || 0) * df, area: l.area || UPS,
+        suggested: false, via: `${p.transformer} ${f.code}`, vIdx: i, breaker: '', cable: '', lengthM: 0, kvar: 0 }))];
   })), [panels, edits, defDf]);
   const rows = all.filter(r => (!ss || r.ss === ss) && (!q || `${r.area} ${r.name} ${r.code} ${r.tr} ${r.loadType}`.toLowerCase().includes(q.toLowerCase())));
   const order = [...LV_AREAS, ...[...new Set(rows.map(r => r.area))].filter(a => a !== NA && !LV_AREAS.includes(a)).sort(), NA];
@@ -97,9 +110,9 @@ export default function AreaLoadCard() {
   const rate = bill.rate;                                                   // fils / kWh
   const aed = (kwh: number) => kwh * rate / 100;
   const pending = Object.entries(edits).filter(([k, e]) => { const [pid, code] = k.split('|'); const f = panels.find(p => p.id === pid)?.feeders.find((x: any) => x.code === code); if (!f) return false;
-    return (e.area !== undefined && (f.area || '') !== e.area) || (e.df !== undefined && (typeof f.df === 'number' ? f.df : null) !== e.df); });
+    return (e.area !== undefined && (f.area || '') !== e.area) || (e.df !== undefined && (typeof f.df === 'number' ? f.df : null) !== e.df) || (e.upsLoads !== undefined && JSON.stringify(f.upsLoads || []) !== JSON.stringify(e.upsLoads)); });
   const stDirty = JSON.stringify(st) !== JSON.stringify(stSaved);
-  const nSug = all.filter(r => r.suggested).length, nNa = all.filter(r => r.area === NA).length, nOff = all.filter(r => r.df === 0 && r.kw > 0).length;
+  const nSug = all.filter(r => r.suggested && !r.via).length, nNa = all.filter(r => r.area === NA && !r.via).length, nOff = all.filter(r => r.df === 0 && r.kw > 0).length;
   const toggle = (a: string) => setOpen(o => { const n = new Set(o); n.has(a) ? n.delete(a) : n.add(a); return n; });
   const setEdit = (r: Row, e: Edit) => setEdits(x => ({ ...x, [`${r.panelId}|${r.code}`]: { ...(x[`${r.panelId}|${r.code}`] || {}), ...e } }));
 
@@ -116,12 +129,13 @@ export default function AreaLoadCard() {
           const e = m[f.code]; if (!e) return f;
           const out: any = { ...f, ...(e.area !== undefined ? { area: e.area } : {}) };
           if (e.df !== undefined) { if (e.df === null) delete out.df; else out.df = e.df; }
+          if (e.upsLoads !== undefined) out.upsLoads = e.upsLoads.filter(l => l.name || l.kw).map(l => ({ name: l.name.trim(), area: l.area, kw: Number(l.kw) || 0 }));
           return out; }) }) })).panels;
       }
       setPanels(latest); setEdits({});
     } catch (e: any) { alert(e?.message || 'Could not save'); } finally { setSaving(false); }
   };
-  const acceptSuggestions = () => setEdits(e => ({ ...e, ...Object.fromEntries(all.filter(r => r.suggested).map(r => [`${r.panelId}|${r.code}`, { ...(e[`${r.panelId}|${r.code}`] || {}), area: r.area }])) }));
+  const acceptSuggestions = () => setEdits(e => ({ ...e, ...Object.fromEntries(all.filter(r => r.suggested && !r.via).map(r => [`${r.panelId}|${r.code}`, { ...(e[`${r.panelId}|${r.code}`] || {}), area: r.area }])) }));
 
   const cableTxt = (c: string) => { const s = splitCable(c); return [powerSpec(s.power), earthSpec(s.earth)].filter(Boolean).join(' + '); };
   const basisTxt = st ? `${H} h/day · ${D} days/month · EWE class ${bill.cls} (${st.classBasis} ${n0(st.classBasis === 'yearly' ? plantKwh.year : plantKwh.month)} kWh) · ${st.method === 'class' ? `${bill.rate} fils/kWh on all units` : `slab-wise, average ${n2(bill.rate)} fils/kWh`}` : '';
@@ -243,24 +257,27 @@ export default function AreaLoadCard() {
                 <table style={{ width: '100%', minWidth: isManager ? 1480 : 1320, fontSize: 12, borderCollapse: 'collapse', background: '#fff', border: '1px solid #E2E8F0' }}>
                   <thead><tr style={{ background: '#F8FAFC', color: '#64748B', textAlign: 'left' }}>{['Transformer', 'Feeder', 'Load', 'Breaker', 'Cable', 'm', 'Connected kW', 'Demand factor', 'Est. kW', `${P} kWh`, `${P} AED`, ...(isManager ? ['Area'] : [])].map(h => <th key={h} style={{ padding: '6px 8px', fontSize: 11, textAlign: /kW|kWh|AED|^m$/.test(h) ? 'right' : 'left', minWidth: ({ Load: 250, Breaker: 190, Cable: 230, Transformer: 80 } as Record<string, number>)[h] }}>{h}</th>)}</tr></thead>
                   <tbody>
-                    {a.list.map(r => { const sc = splitCable(r.cable), re = kwhOf(r.est)[period], off = r.df === 0; return <tr key={r.panelId + r.code} style={{ borderTop: '1px solid #F1F5F9', opacity: off ? 0.55 : 1 }}>
+                    {a.list.map(r => { const sc = splitCable(r.cable), re = kwhOf(r.est)[period], off = r.df === 0 || !!r.redundant, ed = isManager && !r.via; return [<tr key={r.panelId + r.code + (r.via ? '-u' + r.vIdx : '')} style={{ borderTop: '1px solid #F1F5F9', opacity: off ? 0.55 : 1, background: r.via ? '#F5F3FF' : undefined }}>
                       <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}><b>{r.tr}</b> <span style={{ fontSize: 10, color: '#64748B' }}>{r.ss}</span></td>
                       <td style={{ padding: '6px 8px' }}>{r.code}</td>
-                      <td style={{ padding: '6px 8px' }}>{r.name}{r.suggested && <span style={{ marginLeft: 6, fontSize: 10, color: '#B45309', fontWeight: 700 }}>area suggested</span>}<div style={{ fontSize: 10, color: r.priority === 'Critical' ? '#B91C1C' : '#64748B' }}>{r.loadType} · {r.priority}</div></td>
+                      <td style={{ padding: '6px 8px' }}>{r.name}{r.suggested && <span style={{ marginLeft: 6, fontSize: 10, color: '#B45309', fontWeight: 700 }}>area suggested</span>}
+                        {r.via ? <div style={{ fontSize: 10, color: '#6D28D9', fontWeight: 700 }}>via UPS · {r.via}</div> : <div style={{ fontSize: 10, color: r.priority === 'Critical' ? '#B91C1C' : '#64748B' }}>{r.loadType} · {r.priority}</div>}
+                        {r.redundant && <div style={{ fontSize: 10, color: '#6D28D9', fontWeight: 700 }}>N+1 redundant supply — not counted (load is counted on the UPS feeder)</div>}
+                        {r.ups && <div style={{ fontSize: 10, color: '#6D28D9', fontWeight: 700 }}>{r.kw === 0 && r.shownKw !== 0 || r.ups.some(l => l.name || l.kw) ? `UPS load ${n1(r.ups.reduce((s2, l) => s2 + (Number(l.kw) || 0), 0))} kW counted in its areas (feeder ${n1(r.shownKw)} kW not counted)` : 'UPS loads not defined yet — feeder kW counted here'}</div>}</td>
                       <td style={{ padding: '6px 8px' }}>{r.breaker}</td>
                       <td style={{ padding: '6px 8px', fontSize: 11 }}>{sc.power && <div>{powerSpec(sc.power)}</div>}{sc.earth && <div style={{ color: '#15803D' }}>{earthSpec(sc.earth)}</div>}</td>
                       <td style={{ padding: '6px 8px', textAlign: 'right' }}>{r.lengthM || ''}</td>
-                      <td style={{ padding: '6px 8px', textAlign: 'right' }}>{r.kw ? n1(r.kw) : r.kvar ? `${r.kvar} kVAr` : '0'}</td>
-                      <td style={{ padding: '6px 8px' }} onClick={e => e.stopPropagation()}>{isManager
+                      <td style={{ padding: '6px 8px', textAlign: 'right' }}>{r.shownKw ? n1(r.shownKw) : r.kvar ? `${r.kvar} kVAr` : '0'}{r.shownKw !== r.kw && <div style={{ fontSize: 10, color: '#6D28D9' }}>counted {n1(r.kw)}</div>}</td>
+                      <td style={{ padding: '6px 8px' }} onClick={e => e.stopPropagation()}>{ed
                         ? <select value={edits[`${r.panelId}|${r.code}`]?.df === null ? '' : r.dfOwn ? String(r.df) : ''} onChange={e => setEdit(r, { df: e.target.value === '' ? null : Number(e.target.value) })} style={{ ...inp, padding: '4px 6px', minWidth: 120, color: off ? '#B91C1C' : undefined, fontWeight: r.dfOwn ? 700 : 400 }}>
                             <option value="">Default ({defDf.toFixed(1)})</option>{DF_OPTS.map(d => <option key={d} value={String(d)}>{d === 0 ? '0 — not in use' : d.toFixed(1)}</option>)}</select>
                         : <span style={{ color: off ? '#B91C1C' : undefined, fontWeight: r.dfOwn ? 700 : 400 }}>{off ? '0 — not in use' : r.df.toFixed(1)}{!r.dfOwn && ' (default)'}</span>}</td>
                       <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700 }}>{n1(r.est)}</td>
                       <td style={{ padding: '6px 8px', textAlign: 'right' }}>{n0(re)}</td>
                       <td style={{ padding: '6px 8px', textAlign: 'right' }}>{n0(aed(re))}</td>
-                      {isManager && <td style={{ padding: '6px 8px' }} onClick={e => e.stopPropagation()}><select value={edits[`${r.panelId}|${r.code}`]?.area ?? r.saved} onChange={e => setEdit(r, { area: e.target.value })} style={{ ...inp, padding: '4px 6px', minWidth: 150 }}>
-                        <option value="">{r.suggested ? `— (suggested: ${r.area})` : '— not assigned —'}</option>{[...new Set([...LV_AREAS, ...(r.saved ? [r.saved] : [])])].map(o => <option key={o}>{o}</option>)}</select></td>}
-                    </tr>; })}
+                      {isManager && <td style={{ padding: '6px 8px' }} onClick={e => e.stopPropagation()}>{r.via ? <span style={{ fontSize: 11, color: '#6D28D9' }}>edit on the UPS feeder</span> : <select value={edits[`${r.panelId}|${r.code}`]?.area ?? r.saved} onChange={e => setEdit(r, { area: e.target.value })} style={{ ...inp, padding: '4px 6px', minWidth: 150 }}>
+                        <option value="">{r.suggested ? `— (suggested: ${r.area})` : '— not assigned —'}</option>{[...new Set([...LV_AREAS, ...(r.saved ? [r.saved] : [])])].map(o => <option key={o}>{o}</option>)}</select>}</td>}
+                    </tr>, r.ups && <tr key={r.panelId + r.code + '-ups'}><td/><td colSpan={isManager ? 11 : 10} style={{ padding: '2px 8px 10px' }}><UpsEditor loads={r.ups} ro={!isManager} onChange={l => setEdit(r, { upsLoads: l })}/></td></tr>]; })}
                     <tr style={{ background: '#F8FAFC', fontWeight: 800 }}><td colSpan={6} style={{ padding: '6px 8px', textAlign: 'right' }}>{a.area} total</td><td style={{ padding: '6px 8px', textAlign: 'right' }}>{n1(a.kw)}</td><td/><td style={{ padding: '6px 8px', textAlign: 'right' }}>{n1(a.est)}</td>
                       <td style={{ padding: '6px 8px', textAlign: 'right' }}>{n0(kwhOf(a.est)[period])}</td><td style={{ padding: '6px 8px', textAlign: 'right' }}>{n0(aed(kwhOf(a.est)[period]))}</td>{isManager && <td/>}</tr>
                   </tbody>
@@ -273,6 +290,30 @@ export default function AreaLoadCard() {
         </table>
         <div style={{ padding: '8px 14px', fontSize: 11, color: '#64748B' }}>Basis: {basisTxt}{ss ? ' · tariff class from the whole plant' : ''}.</div>
       </div>
+    </div>
+  );
+}
+
+/** loads fed by a UPS feeder: name, area where it is used, kW */
+function UpsEditor({ loads, ro, onChange }: { loads: UpsLoad[]; ro: boolean; onChange: (l: UpsLoad[]) => void }) {
+  const areas = LV_AREAS.filter(a => a !== UPS && a !== UPSN1);
+  const set = (i: number, k: keyof UpsLoad, v: any) => onChange(loads.map((l, j) => j === i ? { ...l, [k]: v } : l));
+  const sum = loads.reduce((s, l) => s + (Number(l.kw) || 0), 0);
+  return (
+    <div style={{ border: '1px dashed #C4B5FD', background: '#FAF5FF', borderRadius: 8, padding: 8, maxWidth: 760 }}>
+      <div style={{ fontSize: 11, fontWeight: 800, color: '#6D28D9', marginBottom: 4 }}>Loads fed by this UPS (control supplies etc.) — each is counted in its own area</div>
+      {loads.length > 0 && <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+        <thead><tr style={{ color: '#64748B', textAlign: 'left' }}><th style={{ padding: 3 }}>Load</th><th style={{ padding: 3, width: 190 }}>Area</th><th style={{ padding: 3, width: 90, textAlign: 'right' }}>kW</th>{!ro && <th style={{ width: 30 }}/>}</tr></thead>
+        <tbody>{loads.map((l, i) => <tr key={i}>
+          <td style={{ padding: 3 }}>{ro ? l.name : <input value={l.name} placeholder="e.g. Furnace control panel" onChange={e => set(i, 'name', e.target.value)} style={{ ...inp, width: '100%', boxSizing: 'border-box', padding: '4px 6px' }}/>}</td>
+          <td style={{ padding: 3 }}>{ro ? (l.area || UPS) : <select value={l.area} onChange={e => set(i, 'area', e.target.value)} style={{ ...inp, width: '100%', padding: '4px 6px' }}><option value="">UPS (no area)</option>{areas.map(o => <option key={o}>{o}</option>)}</select>}</td>
+          <td style={{ padding: 3, textAlign: 'right' }}>{ro ? n1(Number(l.kw) || 0) : <input type="number" min={0} step="any" value={l.kw} onChange={e => set(i, 'kw', Number(e.target.value) || 0)} style={{ ...inp, width: 80, textAlign: 'right', padding: '4px 6px' }}/>}</td>
+          {!ro && <td><button title="Remove" onClick={() => onChange(loads.filter((_, j) => j !== i))} style={{ border: '1px solid #FECACA', background: '#fff', color: '#DC2626', borderRadius: 6, cursor: 'pointer', padding: '2px 6px' }}>×</button></td>}
+        </tr>)}
+          <tr style={{ fontWeight: 800 }}><td style={{ padding: 3, textAlign: 'right' }} colSpan={2}>UPS load total</td><td style={{ padding: 3, textAlign: 'right' }}>{n1(sum)}</td>{!ro && <td/>}</tr></tbody>
+      </table>}
+      {!ro && <button onClick={() => onChange([...loads, { name: '', area: '', kw: 0 }])} style={{ marginTop: 4, border: '1px solid #C4B5FD', background: '#fff', color: '#6D28D9', borderRadius: 6, cursor: 'pointer', fontSize: 11, fontWeight: 700, padding: '3px 8px' }}>+ Add UPS load</button>}
+      {ro && !loads.length && <div style={{ fontSize: 11, color: '#64748B' }}>No UPS loads defined yet.</div>}
     </div>
   );
 }
