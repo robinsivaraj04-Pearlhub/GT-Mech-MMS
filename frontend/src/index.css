@@ -247,3 +247,52 @@ select option:checked {
   max-height: 88vh; overflow-y: auto;
   box-shadow: 0 20px 60px rgba(0,0,0,0.15);
 }
+
+/* ── Mobile responsive ────────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+  /* Tables: scroll horizontally instead of cutting off */
+  table { font-size: 11px; }
+  .table-responsive { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+  /* All sections/cards that contain tables get horizontal scroll */
+  section, .glass-card { overflow-x: auto; }
+
+  /* Modals: full width on mobile */
+  .modal-content {
+    max-width: 100%;
+    border-radius: 14px;
+    max-height: 92vh;
+  }
+  .modal-overlay { padding: 10px; align-items: flex-end; }
+
+  /* Buttons: easier to tap */
+  .btn-primary, .btn-secondary, .btn-danger {
+    padding: 9px 14px;
+    font-size: 12px;
+  }
+
+  /* Grid layouts: single column on mobile */
+  [style*="grid-template-columns"] {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Stat/KPI cards row: 2 per row on mobile */
+  .kpi-grid { grid-template-columns: 1fr 1fr !important; }
+
+  /* Input fields: comfortable tap size */
+  input, select, textarea {
+    font-size: 16px !important; /* prevents iOS zoom on focus */
+    min-height: 40px;
+  }
+
+  /* Reduce heading sizes */
+  h1 { font-size: 18px !important; }
+  h2 { font-size: 15px !important; }
+
+  /* Glass cards: less rounded on mobile */
+  .glass-card { border-radius: 10px; }
+
+  /* Notification/profile dropdowns: fit mobile width */
+  [style*="width: 340px"] { width: calc(100vw - 20px) !important; right: 0 !important; }
+  [style*="width: 220px"] { width: 200px !important; }
+}

@@ -135,9 +135,9 @@ const navItems: NavItem[] = [
   { label: 'Activity Log',  icon: <History size={16} />,   path: '/activity-log' },   // Manager / Deputy Manager only
 ];
 
-interface SidebarProps { collapsed: boolean; onToggle: () => void; }
+interface SidebarProps { collapsed: boolean; onToggle: () => void; isMobile?: boolean; mobileOpen?: boolean; }
 
-export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
+export default function Sidebar({ collapsed, onToggle, isMobile, mobileOpen }: SidebarProps) {
   const location = useLocation();
   // Maintenance open by default, plus the group of the page being shown (e.g. after a reload)
   const [openGroups, setOpenGroups] = useState<string[]>(() => {
@@ -157,6 +157,20 @@ export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const isChildActive = (item: NavItem) =>
     item.children?.some(c => location.pathname.startsWith(c.path));
 
+  // Mobile: fixed overlay that slides in from left
+  // Desktop: sticky sidebar with collapse support (unchanged)
+  const mobileStyle: React.CSSProperties = isMobile ? {
+    position: 'fixed',
+    top: 0,
+    left: mobileOpen ? 0 : -280,
+    width: 280,
+    minWidth: 280,
+    height: '100vh',
+    zIndex: 40,
+    transition: 'left 0.25s ease',
+    boxShadow: mobileOpen ? '4px 0 20px rgba(0,0,0,0.2)' : 'none',
+  } : {};
+
   return (
     <aside style={{
       width: collapsed ? 64 : 240,
@@ -168,6 +182,7 @@ export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
       display: 'flex', flexDirection: 'column',
       transition: 'width 0.25s ease, min-width 0.25s ease',
       zIndex: 40, overflowX: 'hidden',
+      ...mobileStyle,
     }}>
 
       {/* Logo bar — dark blue for brand visibility */}

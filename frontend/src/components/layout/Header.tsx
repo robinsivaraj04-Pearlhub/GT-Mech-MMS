@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
-  Bell, Search, LogOut, User, Settings, ChevronDown, RefreshCw,
+  Bell, Search, LogOut, User, Settings, ChevronDown, RefreshCw, Menu,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { mockNotifications } from '../../data/mockData';
@@ -71,7 +71,9 @@ const PRIORITY_DOT: Record<string, string> = {
   critical: '#EF4444', high: '#F59E0B', medium: '#3B82F6', low: '#22C55E',
 };
 
-export default function Header() {
+interface HeaderProps { onMobileMenuToggle?: () => void; isMobile?: boolean; }
+
+export default function Header({ onMobileMenuToggle, isMobile }: HeaderProps) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -117,48 +119,66 @@ export default function Header() {
       flexShrink: 0,
     }}>
 
+      {/* Hamburger — mobile only */}
+      {isMobile && (
+        <button
+          onClick={onMobileMenuToggle}
+          style={{ background: '#F8FAFC', border: '1px solid #E5E7EB', color: '#374151', cursor: 'pointer', padding: 8, borderRadius: 8, display: 'flex', alignItems: 'center', flexShrink: 0 }}
+        >
+          <Menu size={18} />
+        </button>
+      )}
+
       {/* Breadcrumb */}
       <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 10, color: '#9CA3AF', marginBottom: 1, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.8 }}>
-            {DEPT_ABBR} MMS
-          </div>
-          <div style={{ fontSize: 15, fontWeight: 700, color: '#1E293B', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {!isMobile && (
+            <div style={{ fontSize: 10, color: '#9CA3AF', marginBottom: 1, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.8 }}>
+              {DEPT_ABBR} MMS
+            </div>
+          )}
+          <div style={{ fontSize: isMobile ? 13 : 15, fontWeight: 700, color: '#1E293B', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {currentPage}
           </div>
         </div>
       </div>
 
-      {/* Search */}
-      <div style={{ position: 'relative', width: 240 }}>
-        <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#9CA3AF' }} />
-        <input
-          value={searchVal}
-          onChange={e => setSearchVal(e.target.value)}
-          placeholder="Search assets, WO, spare parts..."
-          className="input-dark"
-          style={{ paddingLeft: 32, fontSize: 12, height: 34 }}
-        />
-      </div>
-
-      {/* Live clock */}
-      <div style={{ textAlign: 'right', fontSize: 11, lineHeight: 1.5, minWidth: 80 }}>
-        <div style={{ color: '#1E293B', fontWeight: 700 }}>
-          {time.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+      {/* Search — hidden on mobile */}
+      {!isMobile && (
+        <div style={{ position: 'relative', width: 240 }}>
+          <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#9CA3AF' }} />
+          <input
+            value={searchVal}
+            onChange={e => setSearchVal(e.target.value)}
+            placeholder="Search assets, WO, spare parts..."
+            className="input-dark"
+            style={{ paddingLeft: 32, fontSize: 12, height: 34 }}
+          />
         </div>
-        <div style={{ color: '#9CA3AF', fontSize: 10 }}>
-          {time.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
-        </div>
-      </div>
+      )}
 
-      {/* Refresh */}
-      <button
-        title="Refresh"
-        onClick={() => window.location.reload()}
-        style={{ background: '#F8FAFC', border: '1px solid #E5E7EB', color: '#6B7280', cursor: 'pointer', padding: 7, borderRadius: 8, display: 'flex', alignItems: 'center' }}
-      >
-        <RefreshCw size={14} />
-      </button>
+      {/* Live clock — hidden on mobile */}
+      {!isMobile && (
+        <div style={{ textAlign: 'right', fontSize: 11, lineHeight: 1.5, minWidth: 80 }}>
+          <div style={{ color: '#1E293B', fontWeight: 700 }}>
+            {time.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+          </div>
+          <div style={{ color: '#9CA3AF', fontSize: 10 }}>
+            {time.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+          </div>
+        </div>
+      )}
+
+      {/* Refresh — hidden on mobile */}
+      {!isMobile && (
+        <button
+          title="Refresh"
+          onClick={() => window.location.reload()}
+          style={{ background: '#F8FAFC', border: '1px solid #E5E7EB', color: '#6B7280', cursor: 'pointer', padding: 7, borderRadius: 8, display: 'flex', alignItems: 'center' }}
+        >
+          <RefreshCw size={14} />
+        </button>
+      )}
 
       {/* Notifications */}
       <div ref={notifRef} style={{ position: 'relative' }}>
