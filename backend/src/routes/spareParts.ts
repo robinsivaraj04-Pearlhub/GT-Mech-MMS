@@ -37,6 +37,23 @@ router.get('/', async (req, res) => {
   }
 });
 
+// POST /bulk-category — set the category of many spares at once (Manager / Deputy).
+// Body: { changes: [{ id, category }] }
+router.post('/bulk-category', async (req, res) => {
+  if (!['manager', 'deputy_manager'].includes((req as any).user?.role)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can re-categorise spares in bulk' });
+  const changes: any[] = Array.isArray(req.body?.changes) ? req.body.changes : [];
+  if (!changes.length) return res.status(400).json({ message: 'Nothing to change' });
+  if (changes.length > 5000) return res.status(400).json({ message: 'Too many changes at once' });
+  let updated = 0;
+  for (const c of changes) {
+    const category = String(c?.category || '').trim();
+    if (!c?.id || !category) continue;
+    const r: any = await SparePart.findByIdAndUpdate(String(c.id), { $set: { category } });
+    if (r) updated++;
+  }
+  res.json({ updated });
+});
+
 // GET single
 router.get('/:id', async (req, res) => {
   try {
@@ -80,6 +97,7 @@ router.put('/:id', async (req, res) => {
 // DELETE
 router.delete('/:id', async (req, res) => {
   try {
+    if (!['manager', 'deputy_manager'].includes((req as any).user?.role)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can delete a spare' });
     const part = await SparePart.findByIdAndDelete(req.params.id);
     if (!part) return res.status(404).json({ message: 'Not found' });
     res.json({ message: 'Deleted successfully' });

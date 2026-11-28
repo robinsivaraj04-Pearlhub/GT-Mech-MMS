@@ -50,3 +50,15 @@ export const STATUS_XLS: Record<string, string> = {
 };
 
 export interface StatusChange { status: string; from: string; at: string; edited?: boolean; }
+
+// ── Cost head: avoid counting the same cost twice ──
+// A rental (e.g. 200 KVA rental DG) or outsourced job bought through a PR is already in the Rental / Outsource
+// cost, so it must not be added again to the purchase cost.
+export const COST_HEADS = ['Purchase', 'Rental', 'Outsource'] as const;
+const RENTAL_WORDS = /\b(rent|rental|rented|hire|hiring|hired)\b/i;
+/** Where the record's cost is counted. Not set → 'Rental' when the description mentions rent / hire, else 'Purchase'. */
+export function costHeadOf(r: { costHead?: string; itemDescription?: string; section?: string }): string {
+  if (r.costHead && (COST_HEADS as readonly string[]).includes(r.costHead)) return r.costHead;
+  return RENTAL_WORDS.test(`${r.itemDescription || ''} ${r.section || ''}`) ? 'Rental' : 'Purchase';
+}
+export const countsAsPurchase = (r: any) => costHeadOf(r) === 'Purchase';

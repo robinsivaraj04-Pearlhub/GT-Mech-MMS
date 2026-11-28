@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 
-interface JwtPayload { id: string; role: string; }
+interface JwtPayload { id: string; role: string; iat?: number; v?: number; }
 
 // Tokens must be signed with a private secret. Set JWT_SECRET on the server
 // (Render → Environment). Without it a random secret is used, which is safe
@@ -23,16 +23,33 @@ function tokenFrom(req: Request): string | undefined {
   return undefined;
 }
 
-export function authenticate(req: Request, res: Response, next: NextFunction) {
+// Login status cache (30 s) so a login put on hold / deleted / password-reset stops working without a DB hit per request
+const statusCache = new Map<string, { ok: boolean; version: number; at: number }>();
+export const forgetUserStatus = (id: string) => statusCache.delete(String(id));
+async function loginStatus(id: string): Promise<{ ok: boolean; version: number }> {
+  const c = statusCache.get(id);
+  if (c && Date.now() - c.at < 30000) return c;
+  let v = { ok: true, version: -1 };   // -1 = unknown (database hiccup): don't check the version
+  try {
+    const { default: User } = await import('../models/User');
+    const u: any = await User.findById(id);
+    v = u ? { ok: u.isActive !== false, version: Number(u.tokenVersion) || 0 } : { ok: false, version: 0 };
+  } catch { /* database hiccup — don't lock everyone out */ }
+  statusCache.set(id, { ...v, at: Date.now() });
+  return v;
+}
+
+export async function authenticate(req: Request, res: Response, next: NextFunction) {
   const token = tokenFrom(req);
   if (!token) return res.status(401).json({ message: 'Authentication required' });
-  try {
-    const payload = jwt.verify(token, jwtSecret()) as JwtPayload;
-    (req as any).user = payload;
-    next();
-  } catch {
-    res.status(401).json({ message: 'Invalid or expired token' });
-  }
+  let payload: JwtPayload;
+  try { payload = jwt.verify(token, jwtSecret()) as JwtPayload; }
+  catch { return res.status(401).json({ message: 'Invalid or expired token' }); }
+  const st = await loginStatus(String((payload as any).id || ''));
+  if (!st.ok) return res.status(401).json({ message: 'This login is on hold or was removed — contact the Manager' });
+  if (st.version >= 0 && (Number(payload.v) || 0) !== st.version) return res.status(401).json({ message: 'Your session ended (password reset) — please log in again' });
+  (req as any).user = payload;
+  next();
 }
 
 export function authorize(...roles: string[]) {
@@ -48,7 +65,9 @@ export function authorize(...roles: string[]) {
 // Guests can look but not change anything.
 export function readOnlyForGuests(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
-  if (user?.role === 'guest' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+  // exception: any login may submit the self-audit of the tools issued to them (the route checks it is their own)
+  const ownToolAudit = req.method === 'POST' && (req.path === '/tool-self-audits' || req.path === '/ppe/individual');
+  if (user?.role === 'guest' && !ownToolAudit && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
     return res.status(403).json({ message: 'Guest accounts are read-only.' });
   }
   next();
@@ -65,6 +84,15 @@ const ENGINEER_WRITE_PREFIXES = [
   '/pending-jobs',         // Job Tracker: jobs
   '/followup-jobs',        // Job Tracker: follow-ups
   '/reminders',            // Job Tracker: reminders
+  '/material-requests',    // Material Request: raise / edit / cancel own (approval is manager-only in the route)
+  '/tools',                // Tools log: register (delete is manager-only in the route)
+  '/tool-loans',           // Tools log: issue / return / extend
+  '/tool-damage',          // Tool custody: raise damage slips (approval is manager-only in the route)
+  '/tool-self-audits',     // Tool custody: self-audit of own tools (approval is manager-only in the route)
+  '/ppe/individual',       // Safety PPE: raise own additional PPE request (approval / hand-over manager-only in the route)
+  '/tasks',                // Task list: engineer tasks (manager tasks / routines are checked in the route)
+  '/spare-parts',          // Spare inventory: add / edit (delete is manager-only in the route)
+  '/spare-issues',         // Spare issue slips / consumption, returns
 ];
 export function engineerWriteScope(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;

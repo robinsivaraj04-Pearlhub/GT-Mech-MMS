@@ -5,13 +5,14 @@ import {
 import {
   AlertTriangle, CheckCircle, CheckCircle2, Clock, Users, DollarSign, ShoppingCart, PackageCheck,
   ClipboardList, CalendarCheck, ChevronRight, Calendar, Bell, Repeat, FileText, Zap, RefreshCw,
+  Hammer,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../utils/api';
 import { DEPT_NAME, COMPANY_NAME, COMPANY_LOC } from '../config/dept';
 import { canSeePage } from '../config/access';
-import { STATUS_FLOW, STATUS_XLS, normaliseStatus, isRejected } from '../config/purchaseStatus';
+import { STATUS_FLOW, STATUS_XLS, normaliseStatus, isRejected, countsAsPurchase } from '../config/purchaseStatus';
 import { WORK_CODES, LEAVE_CODES, CODE_MAP } from '../config/attendanceCodes';
 
 // Dashboard built only from the modules' real data (Job Tracker, Purchase Status,
@@ -90,6 +91,7 @@ export default function Dashboard() {
   const [outDash, setOutDash] = useState<any>({});
   const [rentalEntries, setRentalEntries] = useState<any[]>([]);
   const [accEntries, setAccEntries] = useState<any[]>([]);
+  const [toolLoans, setToolLoans] = useState<any[]>([]);
 
   const load = () => {
     setLoading(true);
@@ -106,9 +108,10 @@ export default function Dashboard() {
       apiFetch('/api/outsource/dashboard').catch(() => ({})),
       apiFetch(`/api/equipment-entries?from=${from}&to=${to}&limit=2000`).then((d: any) => d?.entries || []).catch(() => []),
       apiFetch(`/api/accessories?from=${from}&to=${to}&limit=2000`).then((d: any) => d?.entries || []).catch(() => []),
-    ]).then(([j, f, r, p, t, a, o, od, re, ac]) => {
+      apiFetch('/api/tool-loans').then(arr).catch(() => []),
+    ]).then(([j, f, r, p, t, a, o, od, re, ac, tl]) => {
       setJobs(j); setFollowups(f); setReminders(r); setPurchases(p); setTeam(t); setAttMonth(a);
-      setOrg(o); setOutDash(od || {}); setRentalEntries(re); setAccEntries(ac);
+      setOrg(o); setOutDash(od || {}); setRentalEntries(re); setAccEntries(ac); setToolLoans(tl);
     }).finally(() => setLoading(false));
   };
   useEffect(load, []);
@@ -145,6 +148,10 @@ export default function Dashboard() {
       return DEPT_ORDER.find(d => d.replace(/\s+/g, '').toUpperCase() === key) || t;
     };
     open.forEach(j => { const k = canon(j.assignedTo); map.set(k, [...(map.get(k) || []), j]); });
+    // completed this month, per department (a department may have completions but no open jobs)
+    const y = NOW.getFullYear(), m = NOW.getMonth();
+    const doneMap = new Map<string, number>();
+    jobs.filter(j => j.status === 'Completed' && sameMonth(parseDay(j.completedDate), y, m)).forEach(j => { const k = canon(j.assignedTo); doneMap.set(k, (doneMap.get(k) || 0) + 1); if (!map.has(k)) map.set(k, []); });
     const rank = (k: string) => { const i = DEPT_ORDER.indexOf(k); return k === 'Not assigned' ? 999 : i < 0 ? 500 : i; };
     const rows = [...map.entries()].map(([dept, list]) => {
       const d = (j: any) => parseDay(j.dueDate);
@@ -154,12 +161,12 @@ export default function Dashboard() {
         dept, total: list.length,
         overdue: list.filter(j => { const x = d(j); return x && x < today0; }).length,
         week: list.filter(j => { const x = d(j); return x && x >= today0 && x <= weekEnd; }).length,
-        noDate: list.filter(j => !d(j)).length,
         high: list.filter(j => j.priority === 'High' || j.priority === 'Critical').length,
+        done: doneMap.get(dept) || 0,
         status: other > 0 ? [...status, { st: 'Other', n: other }] : status,
       };
     }).sort((a, b) => rank(a.dept) - rank(b.dept) || b.total - a.total || a.dept.localeCompare(b.dept));
-    return { rows, total: open.length, overdue: rows.reduce((s, r) => s + r.overdue, 0), max: Math.max(1, ...rows.map(r => r.total)) };
+    return { rows, total: open.length, overdue: rows.reduce((s, r) => s + r.overdue, 0), done: rows.reduce((s, r) => s + r.done, 0), max: Math.max(1, ...rows.map(r => r.total)) };
   }, [jobs]);
 
   // ── Purchase Status ──
@@ -203,7 +210,8 @@ export default function Dashboard() {
     (outDash.monthlyCostTrend || []).forEach((e: any) => { if (e?._id?.year === yr && months[e._id.month - 1]) months[e._id.month - 1].outsource += e.totalCost || 0; });
     rentalEntries.forEach((e: any) => { const d = e.workDate ? new Date(e.workDate) : null; if (d && d.getFullYear() === yr) months[d.getMonth()].rental += e.totalCost || 0; });
     accEntries.forEach((e: any) => { const d = e.entryDate ? new Date(e.entryDate) : null; if (d && d.getFullYear() === yr) months[d.getMonth()].rental += e.totalCost || 0; });
-    purchases.forEach((r: any) => (r.paymentHistory || []).forEach((tx: any) => { const d = tx.date ? new Date(tx.date) : null; if (d && d.getFullYear() === yr) months[d.getMonth()].purchase += tx.amount || 0; }));
+    // rental / outsourced items bought through a PR are already in the Rental / Outsource cost — not counted twice
+    purchases.filter(countsAsPurchase).forEach((r: any) => (r.paymentHistory || []).forEach((tx: any) => { const d = tx.date ? new Date(tx.date) : null; if (d && d.getFullYear() === yr) months[d.getMonth()].purchase += tx.amount || 0; }));
     const thisM = months[m];
     // evenly spaced "nice" y-axis ticks with headroom for the total labels
     const maxTotal = Math.max(0, ...months.slice(0, m + 1).map(x => x.outsource + x.rental + x.purchase));
@@ -294,6 +302,17 @@ export default function Dashboard() {
             <button onClick={() => go('/purchase/followup')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontSize: 12, fontWeight: 700, border: '1px solid #FDE68A', background: '#FFFBEB', color: '#B45309' }}>
               <ShoppingCart size={14}/> {P.pending.length} Pending Purchase{P.pending.length === 1 ? '' : 's'}
             </button>
+            {(() => {
+              const out = toolLoans.filter((l: any) => l.status === 'Issued');
+              const late = out.filter((l: any) => l.expectedReturn && parseDay(l.expectedReturn)! < today0);
+              const waiting = toolLoans.filter((l: any) => l.status === 'Pending').length;
+              return (out.length > 0 || waiting > 0) && (
+                <button onClick={() => go('/tools-log')} title={late.map((l: any) => `${l.toolName} — ${l.issuedToName}`).join('\n')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 10, cursor: 'pointer', fontSize: 12, fontWeight: 700,
+                  border: `1px solid ${late.length ? '#FECACA' : '#E2E8F0'}`, background: late.length ? '#FEF2F2' : '#fff', color: late.length ? '#DC2626' : '#475569' }}>
+                  <Hammer size={14}/> {late.length ? `${late.length} Tool${late.length === 1 ? '' : 's'} Overdue` : `${out.length} Tool${out.length === 1 ? '' : 's'} Out`}{waiting > 0 && ` · ${waiting} to approve`}
+                </button>
+              );
+            })()}
             <button onClick={load} title="Refresh" style={{ padding: '8px 10px', borderRadius: 10, cursor: 'pointer', border: '1px solid #E2E8F0', background: '#fff', color: '#64748B', display: 'flex', alignItems: 'center' }}>
               <RefreshCw size={14} style={{ animation: loading ? 'spin 1s linear infinite' : undefined }}/>
             </button>
@@ -428,10 +447,13 @@ export default function Dashboard() {
                 ))}
               </div>
               {A.shifts.length > 0 && <div style={{ fontSize: 11, color: '#475569', marginBottom: 8 }}>On duty: {A.shifts.map(s => `${CODE_MAP[s.c]?.label || s.c} ${s.n}`).join(' · ')}</div>}
-              {[{ t: 'On leave', list: A.leave, c: '#B45309' }, { t: 'Not marked yet', list: A.notMarked, c: '#DC2626' }].filter(g => g.list.length).map(g => (
-                <div key={g.t} style={{ marginBottom: 6 }}>
-                  <div style={{ fontSize: 10, fontWeight: 800, color: g.c, textTransform: 'uppercase' }}>{g.t}</div>
-                  <div style={{ fontSize: 12, color: '#334155' }}>{g.list.map(p => p.name + (p.code ? ` (${p.code})` : '')).join(', ')}</div>
+              {[{ t: 'On leave', list: A.leave, c: '#B45309' }, { t: 'Present', list: A.present, c: '#15803D' }, { t: 'Not marked yet', list: A.notMarked, c: '#DC2626' }].filter(g => g.list.length).map(g => (
+                <div key={g.t} style={{ marginBottom: 8 }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: g.c, textTransform: 'uppercase' }}>{g.t} <span style={{ color: '#94A3B8', fontWeight: 700 }}>({g.list.length})</span></div>
+                  {/* present: bold & dark · on leave: soft grey · not marked: normal */}
+                  <div style={{ fontSize: 13.5, lineHeight: 1.55, color: g.t === 'Present' ? '#0F172A' : g.t === 'On leave' ? '#94A3B8' : '#334155', fontWeight: g.t === 'Present' ? 800 : 500 }}>
+                    {g.list.map((p, k) => <span key={p.name + k}>{k > 0 && ', '}{p.name}{p.code && <span style={{ color: g.t === 'On leave' ? '#CBA36A' : g.c, fontWeight: g.t === 'On leave' ? 600 : 800 }}> ({p.code})</span>}</span>)}
+                  </div>
                 </div>
               ))}
             </>
@@ -512,13 +534,13 @@ export default function Dashboard() {
       {/* ══ PENDING JOBS BY DEPARTMENT ══ */}
       <div style={{ marginBottom: 14 }}>
         <Section icon={<Users size={15}/>} title="Pending Jobs by Department"
-          right={<span style={{ fontSize: 11, color: '#9CA3AF' }}>{D.total} open across {D.rows.length} department{D.rows.length === 1 ? '' : 's'} · <b style={{ color: D.overdue ? '#DC2626' : '#16A34A' }}>{D.overdue} overdue</b></span>}
+          right={<span style={{ fontSize: 11, color: '#9CA3AF' }}>{D.total} open across {D.rows.length} department{D.rows.length === 1 ? '' : 's'} · <b style={{ color: D.overdue ? '#DC2626' : '#16A34A' }}>{D.overdue} overdue</b> · <b style={{ color: '#16A34A' }}>{D.done} completed this month</b></span>}
           link={canGo('/job-tracker') ? 'Job Tracker' : undefined} onLink={() => go('/job-tracker')}>
           {D.rows.length === 0 ? <Empty text={loading ? 'Loading…' : 'No open jobs in the Job Tracker.'}/> : (
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 760 }}>
                 <thead><tr>
-                  {['Department', 'Open', 'Overdue', 'Due this week', 'No due date', 'High / Critical', 'Status'].map((h, i) => (
+                  {['Department', 'Open', 'Overdue', 'This Week', 'High / Critical', `Completed (${NOW.toLocaleDateString('en-GB', { month: 'short' })})`, 'Status'].map((h, i) => (
                     <th key={h} style={{ ...th, textAlign: i === 0 || i === 6 ? 'left' : 'center', width: i === 6 ? '34%' : undefined }}>{h}</th>
                   ))}
                 </tr></thead>
@@ -532,8 +554,8 @@ export default function Dashboard() {
                         <td style={{ ...td, textAlign: 'center' }}><span style={{ fontSize: 15, fontWeight: 900, color: '#1E293B' }}>{r.total}</span></td>
                         <td style={{ ...td, textAlign: 'center' }}>{num(r.overdue, '#DC2626')}</td>
                         <td style={{ ...td, textAlign: 'center' }}>{num(r.week, '#D97706')}</td>
-                        <td style={{ ...td, textAlign: 'center' }}>{num(r.noDate, '#64748B')}</td>
                         <td style={{ ...td, textAlign: 'center' }}>{num(r.high, '#EA580C')}</td>
+                        <td style={{ ...td, textAlign: 'center' }}>{num(r.done, '#16A34A')}</td>
                         <td style={td}>
                           <div title={r.status.filter(x => x.n).map(x => `${x.st}: ${x.n}`).join(' · ')} style={{ display: 'flex', height: 12, borderRadius: 6, overflow: 'hidden', background: '#F1F5F9', width: `${Math.max(8, (r.total / D.max) * 100)}%` }}>
                             {r.status.filter(x => x.n).map(x => <div key={x.st} style={{ width: `${(x.n / r.total) * 100}%`, background: JOB_STATUS_COLOR[x.st] || '#94A3B8' }}/>)}
@@ -548,8 +570,8 @@ export default function Dashboard() {
                     <td style={{ ...td, textAlign: 'center', fontWeight: 900 }}>{D.total}</td>
                     <td style={{ ...td, textAlign: 'center', fontWeight: 800, color: '#DC2626' }}>{D.overdue}</td>
                     <td style={{ ...td, textAlign: 'center', fontWeight: 800 }}>{D.rows.reduce((s, r) => s + r.week, 0)}</td>
-                    <td style={{ ...td, textAlign: 'center', fontWeight: 800 }}>{D.rows.reduce((s, r) => s + r.noDate, 0)}</td>
                     <td style={{ ...td, textAlign: 'center', fontWeight: 800 }}>{D.rows.reduce((s, r) => s + r.high, 0)}</td>
+                    <td style={{ ...td, textAlign: 'center', fontWeight: 800, color: '#16A34A' }}>{D.done}</td>
                     <td style={{ ...td, fontSize: 10, color: '#64748B' }}>
                       {STATUS_ORDER.map(st => <span key={st} style={{ marginRight: 10, whiteSpace: 'nowrap' }}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: JOB_STATUS_COLOR[st], marginRight: 4 }}/>{st}</span>)}
                     </td>

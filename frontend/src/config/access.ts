@@ -5,11 +5,18 @@ import type { UserRole } from '../types';
 
 const ENGINEER_PAGES = [
   '/dashboard',
+  '/tasks/engineer',                                              // Task list: own / engineer tasks — complete, add
   '/contractor/entry', '/contractor/report',                      // Outsource: work entry & cost report
   '/rental/entry', '/rental/accessories', '/rental/report',       // Rental equipment: work entry, accessories, cost report
   '/purchase/rfq',                                                // Purchase: RFQ creation
   '/purchase/followup',                                           // E&I Purchase Status — view only
   '/job-tracker',                                                 // Job Tracker: add / update jobs from site work
+  '/material-requests',                                           // Material Request: raise; approval is Manager / Deputy only
+  '/tools-log',                                                   // Tools log: issue / return / inspect tools
+  '/tools-master',                                                // Tools master list + monthly audit
+  '/tool-custody',                                                // Tool custody: holders, damage slips (approval / clearance manager-only)
+  '/spare-parts', '/spare-consumption',                           // Spare inventory (add / edit / issue) + consumption
+  '/safety/ppe',                                                  // PPE: raise own PPE request; monthly / project / approval are Manager / Deputy only
   '/attendance',                                                  // Employee attendance — view only
   '/org-chart',                                                   // Org Chart + team summary — view only
   '/notifications', '/settings',                                  // own notifications, change password
@@ -17,7 +24,7 @@ const ENGINEER_PAGES = [
 const ENGINEER_VIEW_ONLY = ['/purchase/followup', '/attendance', '/org-chart'];
 
 // Only Manager and Deputy Manager
-const MANAGEMENT_PAGES = ['/activity-log'];
+const MANAGEMENT_PAGES = ['/activity-log', '/user-logins', '/tasks/manager', '/tasks/master'];
 
 const matches = (list: string[], path: string) => list.some(p => path === p || path.startsWith(p + '/'));
 

@@ -5,7 +5,7 @@ import { exportPurchaseReportPDF } from '../utils/purchaseReportPDF';
 import { useAuth } from '../context/AuthContext';
 import { isViewOnly } from '../config/access';
 import { apiFetch } from '../utils/api';
-import { STATUS_FLOW, REJECTED, STATUS_WEB, STATUS_XLS, normaliseStatus, isRejected, statusLabel, type StatusChange } from '../config/purchaseStatus';
+import { STATUS_FLOW, REJECTED, STATUS_WEB, STATUS_XLS, normaliseStatus, isRejected, statusLabel, costHeadOf, type StatusChange } from '../config/purchaseStatus';
 import PurchaseStatusHistory from '../components/PurchaseStatusHistory';
 
 interface PaymentTransaction {
@@ -16,6 +16,7 @@ interface PaymentTransaction {
 }
 
 interface FollowupRecord {
+  costHead?: string;   // '' auto · Purchase · Rental · Outsource
   id: string;
   section: string;
   itemDescription: string;
@@ -187,6 +188,10 @@ ${rows}
   a.href = url; a.download = `PR_Pending_Status_${new Date().toISOString().slice(0,10)}.xls`; a.click();
   URL.revokeObjectURL(url);
 }
+
+// Small tag when the cost is counted in Rental / Outsource instead of Purchase
+const costTag = (r: any) => { const h = costHeadOf(r); return h === 'Purchase' ? null : (
+  <span title={`Counted in the ${h} cost — not added to the purchase cost`} style={{ marginLeft:6, fontSize:10, fontWeight:700, padding:'1px 6px', borderRadius:8, background: h === 'Rental' ? '#FEF3C7' : '#EDE9FE', color: h === 'Rental' ? '#B45309' : '#6D28D9', whiteSpace:'nowrap' }}>{h} cost</span>); };
 
 const BLANK = (): Omit<FollowupRecord,'id'> => ({
   section: '', itemDescription: '', requestDate: new Date().toISOString().slice(0,10),
@@ -657,7 +662,7 @@ export default function PurchaseFollowup() {
               return (
                 <tr key={r.id}>
                   <td style={{ textAlign:'center', color:'#64748b', fontSize:12, position:'sticky', left:0, background:'#FFFFFF', zIndex:1, boxShadow:'1px 0 0 #E5E7EB' }}>{sl}</td>
-                  <td style={{ fontSize:13, fontWeight:500, color:'#1e293b', wordBreak:'break-word', overflow:'hidden' }}>{r.itemDescription}</td>
+                  <td style={{ fontSize:13, fontWeight:500, color:'#1e293b', wordBreak:'break-word', overflow:'hidden' }}>{r.itemDescription}{costTag(r)}</td>
                   <td style={{ fontSize:11, color:'#374151', whiteSpace:'nowrap' }}>{r.requestDate ? fmtDate(r.requestDate) : '—'}</td>
                   <td style={{ textAlign:'center', fontWeight:700, fontSize:13, color: days && days>90 ? '#ef4444' : days && days>30 ? '#f59e0b' : '#64748b' }}>{days !== null && days > 0 ? days : '—'}</td>
                   <td style={{ fontWeight:600, fontSize:12, color: tlc||'#64748b' }}>{r.requiredTimeline||'—'}</td>
@@ -746,7 +751,7 @@ export default function PurchaseFollowup() {
                       <tr style={{ background: payments.length > 0 ? 'rgba(168,85,247,0.05)' : undefined }}>
                         <td style={{ textAlign:'center', color:'#64748b', fontSize:12 }}>{i+1}</td>
                         <td style={{ fontSize:13, fontWeight:500, color:'#1e293b', wordBreak:'break-word' }}>
-                          {r.itemDescription}
+                          {r.itemDescription}{costTag(r)}
                           {payments.length > 0 && <span style={{ fontSize:10, color:'#a855f7', marginLeft:6, fontWeight:600 }}>{payments.length} payment{payments.length>1?'s':''}</span>}
                         </td>
                         <td style={{ fontSize:12, color:'#60a5fa', fontFamily:'monospace' }}>{r.prNumber||'—'}</td>
@@ -861,7 +866,7 @@ export default function PurchaseFollowup() {
                   if (row.kind === 'rejected') return (
                     <tr key={`rej-${row.rec.id}`} style={{ background:'rgba(71,85,105,0.12)', opacity:0.75 }}>
                       <td style={{ textAlign:'center', color:'#64748b', fontSize:12 }}>{row.idx+1}</td>
-                      <td style={{ fontSize:13, fontWeight:500, color:'#94a3b8' }}>{row.rec.itemDescription}</td>
+                      <td style={{ fontSize:13, fontWeight:500, color:'#94a3b8' }}>{row.rec.itemDescription}{costTag(row.rec)}</td>
                       <td style={{ fontSize:12, color:'#64748b', fontFamily:'monospace' }}>{row.rec.prNumber||'—'}</td>
                       <td style={{ fontSize:11, color:'#64748b' }}>—</td>
                       <td style={{ textAlign:'right', fontSize:12, color:'#64748b' }}>{row.rec.budget ? `AED ${row.rec.budget.toLocaleString()}` : '—'}</td>
@@ -890,7 +895,7 @@ export default function PurchaseFollowup() {
                           ) : row.idx+1}
                         </td>
                         <td style={{ fontSize:13, fontWeight:700, color:'#1e293b', wordBreak:'break-word' }}>
-                          {row.rec.itemDescription}
+                          {row.rec.itemDescription}{costTag(row.rec)}
                           {nPay > 0 && (() => { const last = [...(row.rec.paymentHistory||[])].map(t => t.date).filter(Boolean).sort().pop();
                             return <div onClick={() => togglePayOpen(row.rec.id)} style={{ fontSize:10, fontWeight:600, color:'#7c3aed', cursor:'pointer', marginTop:2 }}>
                               {nPay} payment{nPay!==1?'s':''}{last ? ` · last paid ${fmtDate(last)}` : ''} {payOpen.has(row.rec.id) ? '▴' : '▾'}
@@ -1131,6 +1136,15 @@ export default function PurchaseFollowup() {
                 <div>
                   <label style={lbl}>Working Time</label>
                   <input className="input-dark" style={inp} value={form.workingTime} onChange={e => setF('workingTime', e.target.value)} placeholder="e.g. October" />
+                </div>
+                <div>
+                  <label style={lbl}>Cost counted in</label>
+                  <select className="input-dark" style={inp} value={form.costHead || ''} onChange={e => setF('costHead' as any, e.target.value)}>
+                    <option value="">Automatic — {costHeadOf({ ...form, costHead: '' })}</option>
+                    <option value="Purchase">Purchase cost</option>
+                    <option value="Rental">Rental cost (e.g. rental DG — not added to purchase cost)</option>
+                    <option value="Outsource">Outsource cost (not added to purchase cost)</option>
+                  </select>
                 </div>
               </div>
 

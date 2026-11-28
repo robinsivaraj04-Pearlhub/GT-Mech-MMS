@@ -29,6 +29,7 @@ const PurchaseRFQSchema = new Schema({
   quotationRef: { type: String, default: '' },
   poRef: { type: String, default: '' },
   remarks: { type: String, default: '' },
+  sourceMRs: { type: [String], default: [] },   // MR numbers this RFQ was generated from
 }, { timestamps: true });
 
 export default mongoose.model('PurchaseRFQ', PurchaseRFQSchema);

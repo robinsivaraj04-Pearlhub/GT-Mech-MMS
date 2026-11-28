@@ -27,9 +27,16 @@ import calibrationRoutes from './routes/calibration';
 import amcRoutes from './routes/amc';
 import projectRoutes from './routes/projects';
 import pendingJobRoutes from './routes/pendingJobs';
+import materialRequestRoutes from './routes/materialRequests';
+import { toolRouter, loanRouter, damageRouter, clearanceRouter, selfAuditRouter } from './routes/tools';
+import ppeRoutes from './routes/ppe';
+import userRoutes from './routes/users';
+import taskRoutes from './routes/tasks';
+import isoRoutes from './routes/iso';
 import followupJobRoutes from './routes/followupJobs';
 import reminderRoutes from './routes/reminders';
 import sparePartRoutes from './routes/spareParts';
+import spareIssueRoutes from './routes/spareIssues';
 import qualityRoutes from './routes/quality';
 import reportEmailRoutes from './routes/reportEmail';
 const app = express();
@@ -62,9 +69,20 @@ app.use('/api/calibration',calibrationRoutes);
 app.use('/api/amc',amcRoutes);
 app.use('/api/projects',projectRoutes);
 app.use('/api/pending-jobs',pendingJobRoutes);
+app.use('/api/material-requests',materialRequestRoutes);
+app.use('/api/iso',isoRoutes);              // ISO 9001 / 14001 / 45001 management system
+app.use('/api/tools',toolRouter);            // Tools digital log: register
+app.use('/api/tool-loans',loanRouter);       // Tools digital log: issue / return
+app.use('/api/tool-damage',damageRouter);    // Tool custody: damage / replacement slips
+app.use('/api/tool-clearance',clearanceRouter); // Tool custody: resignation / transfer handover
+app.use('/api/tool-self-audits',selfAuditRouter); // Tool custody: employee self-audit
+app.use('/api/tasks',taskRoutes);              // Task list: routine + manual tasks (Manager / Engineer)
+app.use('/api/users',userRoutes);              // Login management (Manager / Deputy)
+app.use('/api/ppe',ppeRoutes);                // Safety: PPE master list, monthly / project PPE requests
 app.use('/api/followup-jobs',followupJobRoutes);
 app.use('/api/reminders',reminderRoutes);
 app.use('/api/spare-parts',sparePartRoutes);
+app.use('/api/spare-issues',spareIssueRoutes);   // spare issue slips = spare consumption
 app.use('/api/quality',qualityRoutes);
 app.use('/api/report-email',reportEmailRoutes);
 app.use((req,res)=>res.status(404).json({message:`Route ${req.originalUrl} not found`}));

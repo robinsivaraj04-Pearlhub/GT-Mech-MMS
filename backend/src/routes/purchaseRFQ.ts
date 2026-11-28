@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import PurchaseRFQ from '../models/PurchaseRFQ';
+import MaterialRequest from '../models/MaterialRequest';
 
 const router = Router();
 
@@ -38,6 +39,12 @@ router.delete('/:id', async (req, res) => {
   try {
     const doc = await PurchaseRFQ.findByIdAndDelete(req.params.id);
     if (!doc) return res.status(404).json({ message: 'RFQ not found' });
+    // Material requests it was generated from become available for a new RFQ again
+    const u = (req as any).user || {};
+    await MaterialRequest.updateMany({ rfqId: String(doc._id) }, {
+      $set: { rfqId: '', rfqNo: '' }, $unset: { rfqAt: 1 },
+      $push: { history: { action: 'RFQ deleted', by: u.name ? `${u.name} (${u.email})` : 'Unknown', at: new Date(), comment: String((doc as any).rfqNo || '') } },
+    });
     res.json({ message: 'Deleted' });
   } catch (err) {
     res.status(500).json({ message: 'Server error', error: err });

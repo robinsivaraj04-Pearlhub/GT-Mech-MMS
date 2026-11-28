@@ -14,11 +14,15 @@ import PreventiveMaintenance from './pages/PreventiveMaintenance';
 import BreakdownMaintenance from './pages/BreakdownMaintenance';
 import AssetManagement from './pages/AssetManagement';
 import SpareParts from './pages/SpareParts';
+import SpareConsumption from './pages/SpareConsumption';
 import WorkOrders from './pages/WorkOrders';
 import Projects from './pages/Projects';
 import EnergyManagement from './pages/EnergyManagement';
 import Calibration from './pages/Calibration';
 import Safety from './pages/Safety';
+import PpeRequests from './pages/PpeRequests';
+import UserLogins from './pages/UserLogins';
+import TaskList from './pages/TaskList';
 import Manpower from './pages/Manpower';
 import Employees from './pages/Employees';
 import EmployeeProfile from './pages/EmployeeProfile';
@@ -47,7 +51,12 @@ import PurchaseCosting from './pages/PurchaseCosting';
 import FinanceEIPurReport from './pages/FinanceEIPurReport';
 import AMC from './pages/AMC';
 import JobTracker from './pages/JobTracker';
+import MaterialRequests from './pages/MaterialRequests';
+import ToolsLog from './pages/ToolsLog';
+import ToolsMaster from './pages/ToolsMaster';
+import ToolCustody from './pages/ToolCustody';
 import QualityModule from './pages/QualityModule';
+import IsoModule from './pages/IsoModule';
 
 function KeepAlive() {
   useEffect(() => {
@@ -89,8 +98,13 @@ export default function App() {
             {/* AMC */}
             <Route path="/amc" element={<AMC />} />
             <Route path="/job-tracker" element={<JobTracker />} />
+            <Route path="/material-requests" element={<MaterialRequests />} />
+            <Route path="/tools-log" element={<ToolsLog />} />
+            <Route path="/tools-master" element={<ToolsMaster />} />
+            <Route path="/tool-custody" element={<ToolCustody />} />
             {/* Spare Parts */}
             <Route path="/spare-parts" element={<SpareParts />} />
+            <Route path="/spare-consumption" element={<SpareConsumption />} />
             {/* Energy */}
             <Route path="/energy" element={<EnergyManagement />} />
             <Route path="/utility" element={<Placeholder title="Utility Monitoring" description="Real-time monitoring of electricity, diesel, water, compressed air, cooling water, chilled water, boiler, and steam consumption." />} />
@@ -98,6 +112,11 @@ export default function App() {
             <Route path="/projects" element={<Projects />} />
             {/* Safety */}
             <Route path="/safety" element={<Safety />} />
+            <Route path="/safety/ppe" element={<PpeRequests />} />
+            <Route path="/user-logins" element={<UserLogins />} />
+            <Route path="/tasks/manager" element={<TaskList key="m" mode="manager" />} />
+            <Route path="/tasks/engineer" element={<TaskList key="e" mode="engineer" />} />
+            <Route path="/tasks/master" element={<TaskList key="t" mode="master" />} />
             <Route path="/shutdown" element={<Placeholder title="Shutdown Planning" description="Plan and manage plant shutdowns with activity scheduling, resource planning, material requirements, safety permits, and progress tracking." />} />
             {/* Employees */}
             <Route path="/employees" element={<Employees />} />
@@ -112,7 +131,8 @@ export default function App() {
             <Route path="/budget" element={<Placeholder title="Budget Management" description="Annual and monthly budget planning, maintenance cost tracking, utility costs, variance analysis, and budget approvals." />} />
             <Route path="/vendors" element={<Placeholder title="Vendor Management" description="Vendor details, AMC contracts, service history, performance ratings, and invoice management." />} />
             {/* ISO & Quality */}
-            <Route path="/iso" element={<Placeholder title="ISO Documentation" description="ISO 9001, ISO 14001, ISO 45001 document control, revision history, audit findings, CAPA management." />} />
+            <Route path="/iso" element={<IsoModule />} />
+            <Route path="/iso/:std" element={<IsoModule />} />
             <Route path="/quality" element={<QualityModule />} />
             {/* Other */}
             <Route path="/logbook" element={<Placeholder title="Daily Logbook" description="Shift log with events, power failures, breakdowns, PM completions, safety observations, production losses, and digital signatures." />} />

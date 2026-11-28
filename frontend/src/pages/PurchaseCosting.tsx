@@ -4,6 +4,7 @@ import { RefreshCw, CheckCircle2, Truck, TrendingUp, Package, FileDown } from 'l
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch } from '../utils/api';
+import { countsAsPurchase, costHeadOf } from '../config/purchaseStatus';
 
 interface FollowupRecord {
   id: string;
@@ -43,6 +44,7 @@ function inMonth(dateStr: string, year: number, month: number) {
 export default function PurchaseCosting() {
   const now = new Date();
   const [records, setRecords]     = useState<FollowupRecord[]>([]);
+  const [excluded, setExcluded]   = useState<any[]>([]);
   const [loading, setLoading]     = useState(true);
   const [selMonth, setSelMonth]   = useState(now.getMonth() + 1);
   const [selYear, setSelYear]     = useState(now.getFullYear());
@@ -53,7 +55,10 @@ export default function PurchaseCosting() {
     setLoading(true);
     try {
       const data = await apiFetch('/api/purchase-followup');
-      setRecords(Array.isArray(data) ? data : []);
+      const all = Array.isArray(data) ? data : [];
+      // rental / outsourced items bought through a PR are already in the Rental / Outsource cost
+      setRecords(all.filter(countsAsPurchase));
+      setExcluded(all.filter((r: any) => !countsAsPurchase(r)));
     } catch (e) { console.error('Failed to load data', e); setRecords([]); }
     finally { setLoading(false); }
   };
@@ -332,6 +337,9 @@ export default function PurchaseCosting() {
         <div>
           <div style={{ fontSize: 18, fontWeight: 700, color: '#1e293b' }}>E &amp; I Material Cost Report</div>
           <div style={{ fontSize: 12, color: '#64748b', marginTop: 3 }}>Cost of materials received &amp; POs raised — {view.label}</div>
+          {excluded.length > 0 && <div title={excluded.map((r: any) => `${r.itemDescription} → ${costHeadOf(r)} cost`).join('\n')} style={{ fontSize: 11, color: '#B45309', marginTop: 3 }}>
+            {excluded.length} rental / outsource item{excluded.length > 1 ? 's are' : ' is'} not counted here (already in the {[...new Set(excluded.map((r: any) => costHeadOf(r)))].join(' / ')} cost): {excluded.slice(0, 3).map((r: any) => r.itemDescription).join(', ')}{excluded.length > 3 ? '…' : ''}
+          </div>}
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           {/* Monthly / Yearly toggle */}
