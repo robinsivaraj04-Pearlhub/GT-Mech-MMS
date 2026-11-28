@@ -1,8 +1,7 @@
 import express, { Request, Response, NextFunction } from 'express';
-// Forwards rejected promises from async route handlers to the error handler below,
-// instead of crashing the process with an unhandled rejection.
-import 'express-async-errors';
 import cors from 'cors';
+import helmet from 'helmet';
+import mongoSanitize from 'express-mongo-sanitize';
 import authRoutes from './routes/auth';
 import { authenticate, authorize, readOnlyForGuests, engineerWriteScope } from './middleware/auth';
 import { recordActivity } from './middleware/activityLog';
@@ -39,13 +38,22 @@ import sparePartRoutes from './routes/spareParts';
 import spareIssueRoutes from './routes/spareIssues';
 import qualityRoutes from './routes/quality';
 import reportEmailRoutes from './routes/reportEmail';
+const CLIENT_ORIGIN = process.env.CLIENT_URL || 'http://localhost:3000';
+if (!process.env.CLIENT_URL) {
+  console.warn('⚠️  CLIENT_URL is not set — CORS is falling back to localhost:3000. Set it in production.');
+}
+
 const app = express();
 app.set('trust proxy', 1);   // behind Render's proxy: use the client IP for login rate-limiting
-app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:3000', credentials: true }));
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
+app.use(helmet());
+app.use(cors({ origin: CLIENT_ORIGIN, credentials: true }));
+app.use(mongoSanitize());
 app.get('/api/health', (_,res)=>res.json({status:'ok',service:'MMS API',version:'2.0.0'}));
-app.use('/api/auth',authRoutes);            // login is public; the rest of /api/auth checks the token itself
+// Public login route gets a 4 KB body cap to prevent unauthenticated DoS
+app.use('/api/auth', express.json({ limit: '4kb' }), authRoutes);
+// All other routes share the 2 MB limit (large enough for base64 images, small enough to limit abuse)
+app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 // ── Everything below requires a valid login; guests are read-only ──
 app.use('/api', authenticate, readOnlyForGuests, engineerWriteScope, recordActivity);   // every change is written to the activity log
 app.use('/api/activity-log', authorize('manager', 'deputy_manager'), activityLogRoutes);

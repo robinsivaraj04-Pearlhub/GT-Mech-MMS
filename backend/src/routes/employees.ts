@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import Employee from '../models/Employee';
 import TeamMember from '../models/TeamMember';
+import { authorize } from '../middleware/auth';
 
 const router = Router();
 
@@ -39,8 +40,8 @@ router.post('/', async (req: Request, res: Response) => {
   }
 });
 
-// POST bulk seed (used on first load when DB is empty)
-router.post('/seed', async (req: Request, res: Response) => {
+// POST bulk seed — manager/deputy only
+router.post('/seed', authorize('manager', 'deputy_manager'), async (req: Request, res: Response) => {
   try {
     const count = await Employee.countDocuments();
     if (count > 0) {
@@ -60,7 +61,7 @@ router.patch('/:id', async (req: Request, res: Response) => {
     const emp = await Employee.findOneAndUpdate(
       { id: req.params.id },
       { $set: req.body },
-      { new: true, runValidators: false }
+      { new: true, runValidators: true }
     ).lean();
     if (!emp) return res.status(404).json({ message: 'Employee not found' });
     // When an employee is resigned, remove them from the attendance team roster
@@ -73,8 +74,8 @@ router.patch('/:id', async (req: Request, res: Response) => {
   }
 });
 
-// POST /bulk — upsert multiple employees (match by empId)
-router.post('/bulk', async (req: Request, res: Response) => {
+// POST /bulk — upsert multiple employees (manager/deputy only)
+router.post('/bulk', authorize('manager', 'deputy_manager'), async (req: Request, res: Response) => {
   const rows: any[] = req.body;
   if (!Array.isArray(rows) || rows.length === 0) {
     return res.status(400).json({ message: 'No records provided' });
@@ -92,7 +93,7 @@ router.post('/bulk', async (req: Request, res: Response) => {
           await Employee.findOneAndUpdate(
             { empId: row.empId },
             { $set: row },
-            { new: true, runValidators: false }
+            { new: true, runValidators: true }
           );
           updated++;
           continue;

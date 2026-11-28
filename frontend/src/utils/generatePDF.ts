@@ -724,13 +724,16 @@ export async function exportAttendancePDF(
     if (r.ok) otRecords = await r.json();
   } catch {}
 
+  const pdfPassword = import.meta.env.VITE_PDF_PASSWORD;
   const doc = new jsPDF({
     orientation: 'landscape', unit: 'mm', format: 'a4',
-    encryption: {
-      userPassword:    'GT@2026',
-      ownerPassword:   'GT@2026',
-      userPermissions: ['print'],
-    },
+    ...(pdfPassword ? {
+      encryption: {
+        userPassword:    pdfPassword,
+        ownerPassword:   pdfPassword,
+        userPermissions: ['print'],
+      },
+    } : {}),
   });
 
   addAttendanceSheet(doc, logo, team, entries, year, month, remarks);

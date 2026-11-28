@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import { sendMonthlyReport, previousMonth } from '../services/monthlyReportEmail';
 import ReportLog from '../models/ReportLog';
+import { authorize } from '../middleware/auth';
 
 const router = Router();
+router.use(authorize('manager', 'deputy_manager'));
 
 // POST /api/report-email/send  — manual trigger (from Reports page "Send Now" button)
 router.post('/send', async (req, res) => {
@@ -28,7 +30,7 @@ router.post('/send', async (req, res) => {
 router.get('/status', async (_req, res) => {
   const configured = !!(process.env.MAIL_USER && process.env.MAIL_PASS && process.env.MAIL_TO);
   const logs = await ReportLog.find().sort({ year: -1, month: -1 }).limit(6);
-  res.json({ configured, mailTo: process.env.MAIL_TO || null, logs });
+  res.json({ configured, logs });
 });
 
 export default router;
