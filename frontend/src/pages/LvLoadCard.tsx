@@ -16,6 +16,7 @@ interface GenLoad { tcl: number; df: number; md: number; pf: number; kva: number
 interface Panel { id: string; name: string; transformer: string; kva: number; substation: string; dg: boolean; dgName?: string; dgKva: number; trDetails?: string; location?: string; drawingTotalKw?: number; genLoad?: GenLoad; volts: number; pf: number; configured: boolean; busbar: string; sections: Section[]; incomers: Inc[]; couplers: Cpl[]; feeders: Fdr[] }
 interface Reading { id: string; panel: string; at: string; shift: string; takenBy: string; volts?: number; incomers: Record<string, Val>; feeders: Record<string, Val>; couplers: Record<string, string>; remarks: string; recordedBy: string; recordedById: string }
 
+export const LV_AREAS = ['Batch Plant', 'Furnace', 'Rolling Machine', 'Lehr', 'Cutting Line', 'Solar Line', 'Green House', 'Utilities', 'General - Light', 'General - AC', 'General - Utilities'];
 export const LV_LOAD_TYPES = ['Process / production line', 'Furnace / melting', 'Glass processing machines', 'Air compressors', 'HVAC / chillers', 'Pumps / cooling water', 'Cranes / hoists',
   'Workshop / small power', 'Lighting & small power', 'Emergency / essential DB', 'Fire / life safety', 'Office / admin building', 'Warehouse / stores', 'Utilities (mixed)', 'Capacitor bank', 'Spare', 'Other'];
 const kv = (p: Panel, r?: Reading) => (r?.volts || p.volts || 415) / 1000;
@@ -302,8 +303,8 @@ function Layout({ p, isManager, saving, onSave, onReset }: { p: Panel; isManager
   const up = (k: keyof Panel, v: any) => setD(x => ({ ...x, [k]: v }));
   const upArr = <K extends 'feeders' | 'incomers' | 'sections' | 'couplers'>(k: K, i: number, f: string, v: any) => setD(x => ({ ...x, [k]: (x[k] as any[]).map((o, j) => j === i ? { ...o, [f]: v, ...(f === 'loadType' ? { spare: v === 'Spare' } : {}) } : o) }));
   const del = (k: 'feeders' | 'incomers' | 'sections' | 'couplers', i: number) => setD(x => ({ ...x, [k]: (x[k] as any[]).filter((_, j) => j !== i) }));
-  const T = (v: any, on: (s: string) => void, type = 'text', w?: number) => ro ? <span>{v}</span> : <input type={type} value={v ?? ''} onChange={e => on(e.target.value)} style={{ ...inp, ...(w ? { width: w } : {}), ...(type === 'number' ? { textAlign: 'right' } : {}) }}/>;
-  const S = (v: string, opts: [string, string][], on: (s: string) => void) => ro ? <span>{opts.find(o => o[0] === v)?.[1] || v}</span> : <select value={v} onChange={e => on(e.target.value)} style={inp}>{opts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>;
+  const T = (v: any, on: (s: string) => void, type = 'text', w?: number) => ro ? <span>{v}</span> : <input type={type} value={v ?? ''} title={String(v ?? '')} onChange={e => on(e.target.value)} style={{ ...inp, ...(w ? { minWidth: w } : {}), ...(type === 'number' ? { textAlign: 'right' } : {}) }}/>;
+  const S = (v: string, opts: [string, string][], on: (s: string) => void, w?: number) => ro ? <span>{opts.find(o => o[0] === v)?.[1] || v}</span> : <select value={v} onChange={e => on(e.target.value)} style={{ ...inp, ...(w ? { minWidth: w } : {}) }}>{opts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>;
   const secOpts: [string, string][] = d.sections.map(s => [s.id, s.name]);
   const [open, setOpen] = useState('');
   const cbtn = (key: string, comps: Comp[], saved: boolean) => <button style={btn(open === key ? '#EFF6FF' : '#fff', open === key ? '#93C5FD' : '#E2E8F0', saved ? '#1D4ED8' : '#B45309')} onClick={() => setOpen(open === key ? '' : key)}>{comps.length} items{saved ? '' : ' *'}</button>;
@@ -336,36 +337,44 @@ function Layout({ p, isManager, saving, onSave, onReset }: { p: Panel; isManager
         <label style={{ fontSize: 12 }}>Busbar{T(d.busbar, v => up('busbar', v))}</label>
         <label style={{ fontSize: 12 }}>Transformer details{T(d.trDetails || '', v => up('trDetails', v))}</label>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 14 }}>
         <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
           {head('Bus sections & couplers', () => setD(x => ({ ...x, sections: [...x.sections, { id: nextSec, name: `Section-${nextSec}` }] })))}
           <table className="data-table" style={{ fontSize: 12, width: '100%' }}><tbody>
             {d.sections.map((s, i) => <tr key={i}><td style={{ width: 40 }}><b>{s.id}</b></td><td>{T(s.name, v => upArr('sections', i, 'name', v))}</td>{X('sections', i)}</tr>)}
           </tbody></table>
           {head('Bus couplers', d.sections.length > 1 ? () => setD(x => ({ ...x, couplers: [...x.couplers, { id: `BC-${x.couplers.length + 1}`, name: 'Bus coupler', between: [x.sections[0].id, x.sections[1].id], breaker: '', ratingA: 0, normally: 'Closed' }] })) : undefined)}
-          <table className="data-table" style={{ fontSize: 12, width: '100%' }}><thead><tr><th>No.</th><th>From</th><th>To</th><th>Breaker</th><th>A</th><th>Normally</th><th>Parts</th>{isManager && <th/>}</tr></thead><tbody>
-            {d.couplers.map((c, i) => [<tr key={i}><td>{T(c.id, v => upArr('couplers', i, 'id', v), 'text', 70)}</td><td>{S(c.between[0], secOpts, v => upArr('couplers', i, 'between', [v, c.between[1]]))}</td><td>{S(c.between[1], secOpts, v => upArr('couplers', i, 'between', [c.between[0], v]))}</td>
-              <td>{T(c.breaker, v => upArr('couplers', i, 'breaker', v))}</td><td>{T(c.ratingA, v => upArr('couplers', i, 'ratingA', Number(v) || 0), 'number', 70)}</td><td>{S(c.normally, [['Closed', 'Closed'], ['Open', 'Open']], v => upArr('couplers', i, 'normally', v))}</td><td>{cbtn('c' + i, compsOf(c, () => defaultLvComps(c)), !!c.components?.length)}</td>{X('couplers', i)}</tr>, editor('couplers', i, c, 8)])}
+          <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 900 }}><thead><tr><th>No.</th><th>From</th><th>To</th><th>Breaker</th><th>A</th><th>Normally</th><th>Parts</th>{isManager && <th/>}</tr></thead><tbody>
+            {d.couplers.map((c, i) => [<tr key={i}><td>{T(c.id, v => upArr('couplers', i, 'id', v), 'text', 70)}</td><td>{S(c.between[0], secOpts, v => upArr('couplers', i, 'between', [v, c.between[1]]), 120)}</td><td>{S(c.between[1], secOpts, v => upArr('couplers', i, 'between', [c.between[0], v]), 120)}</td>
+              <td>{T(c.breaker, v => upArr('couplers', i, 'breaker', v), 'text', 300)}</td><td>{T(c.ratingA, v => upArr('couplers', i, 'ratingA', Number(v) || 0), 'number', 80)}</td><td>{S(c.normally, [['Closed', 'Closed'], ['Open', 'Open']], v => upArr('couplers', i, 'normally', v), 100)}</td><td>{cbtn('c' + i, compsOf(c, () => defaultLvComps(c)), !!c.components?.length)}</td>{X('couplers', i)}</tr>, editor('couplers', i, c, 8)])}
           </tbody></table>
         </div>
         <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
           {head('Incomers', () => setD(x => ({ ...x, incomers: [...x.incomers, { id: `IN${x.incomers.length + 1}`, name: `Incomer-${x.incomers.length + 1}`, source: 'Transformer', section: x.sections[0]?.id || 'A', breaker: '', ratingA: 0 }] })))}
-          <table className="data-table" style={{ fontSize: 12, width: '100%' }}><thead><tr><th>Name</th><th>Source</th><th>Section</th><th>Breaker</th><th>A</th><th>Parts</th>{isManager && <th/>}</tr></thead><tbody>
-            {d.incomers.map((c, i) => [<tr key={i}><td>{T(c.name, v => upArr('incomers', i, 'name', v))}</td><td>{S(c.source, [['Transformer', 'Transformer'], ['DG', 'DG']], v => upArr('incomers', i, 'source', v))}</td><td>{S(c.section, secOpts, v => upArr('incomers', i, 'section', v))}</td>
-              <td>{T(c.breaker, v => upArr('incomers', i, 'breaker', v))}</td><td>{T(c.ratingA, v => upArr('incomers', i, 'ratingA', Number(v) || 0), 'number', 75)}</td><td>{cbtn('i' + i, compsOf(c, () => defaultLvComps(c)), !!c.components?.length)}</td>{X('incomers', i)}</tr>, editor('incomers', i, c, 7)])}
+          <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 1000 }}><thead><tr><th>Name</th><th>Source</th><th>Section</th><th>Breaker</th><th>A</th><th>Parts</th>{isManager && <th/>}</tr></thead><tbody>
+            {d.incomers.map((c, i) => [<tr key={i}><td>{T(c.name, v => upArr('incomers', i, 'name', v), 'text', 200)}</td><td>{S(c.source, [['Transformer', 'Transformer'], ['DG', 'DG']], v => upArr('incomers', i, 'source', v), 120)}</td><td>{S(c.section, secOpts, v => upArr('incomers', i, 'section', v), 120)}</td>
+              <td>{T(c.breaker, v => upArr('incomers', i, 'breaker', v), 'text', 340)}</td><td>{T(c.ratingA, v => upArr('incomers', i, 'ratingA', Number(v) || 0), 'number', 80)}</td><td>{cbtn('i' + i, compsOf(c, () => defaultLvComps(c)), !!c.components?.length)}</td>{X('incomers', i)}</tr>, editor('incomers', i, c, 7)])}
           </tbody></table>
         </div>
       </div>
       <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
         {head('Outgoing feeders — load type & priority drop-downs, components per breaker (* = worked out from the SLD, make not entered yet)', () => setD(x => ({ ...x, feeders: [...x.feeders, { code: `RYB-${String(x.feeders.length + 1).padStart(2, '0')}`, name: '', section: x.sections[x.sections.length - 1]?.id || 'A', breaker: '', ratingA: 0, cable: '', lengthM: 0, vdPct: 0, connectedKw: 0, loadType: 'Other', priority: 'Essential', area: '', spare: false }] })))}
-        <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 1450 }}>
-          <thead><tr><th style={{ width: 80 }}>Feeder</th><th>Name / load</th><th style={{ width: 100 }}>Section</th><th style={{ width: 190 }}>Load type</th><th style={{ width: 120 }}>Priority</th><th>Breaker</th><th style={{ width: 70 }}>A</th><th>Cable</th><th style={{ width: 70 }}>Length m</th><th style={{ width: 65 }}>VD %</th><th style={{ width: 85 }}>Connected kW</th><th>Area</th><th style={{ width: 80 }}>Components</th>{isManager && <th/>}</tr></thead>
+        <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: ro ? 1500 : 2050 }}>
+          <thead><tr><th>Feeder</th><th>Name / load</th><th>Load type</th><th>Priority</th><th>Area</th><th>Breaker</th><th>A</th><th>Cable</th><th>Length m</th><th>VD %</th><th>Connected kW</th><th>Components</th><th>Section</th>{isManager && <th/>}</tr></thead>
           <tbody>{d.feeders.map((f, i) => [<tr key={i}>
-            <td>{T(f.code, v => upArr('feeders', i, 'code', v.toUpperCase()), 'text', 75)}</td><td>{T(f.name, v => upArr('feeders', i, 'name', v))}</td><td>{S(f.section, secOpts, v => upArr('feeders', i, 'section', v))}</td>
-            <td>{ro ? f.loadType : <select value={f.loadType} onChange={e => upArr('feeders', i, 'loadType', e.target.value)} style={inp}>{[...new Set([...LV_LOAD_TYPES, f.loadType])].map(t => <option key={t}>{t}</option>)}</select>}</td>
-            <td>{ro ? chip(f.priority, PRI_C[f.priority] || PRI_C.Essential) : <select value={f.priority} onChange={e => upArr('feeders', i, 'priority', e.target.value)} style={{ ...inp, color: (PRI_C[f.priority] || PRI_C.Essential)[1], fontWeight: 700 }}>{PRIORITIES.map(x => <option key={x}>{x}</option>)}</select>}</td>
-            <td>{T(f.breaker, v => upArr('feeders', i, 'breaker', v))}</td><td>{T(f.ratingA, v => upArr('feeders', i, 'ratingA', Number(v) || 0), 'number')}</td><td>{T(f.cable, v => upArr('feeders', i, 'cable', v))}</td>
-            <td>{T(f.lengthM, v => upArr('feeders', i, 'lengthM', Number(v) || 0), 'number')}</td><td>{T(f.vdPct, v => upArr('feeders', i, 'vdPct', Number(v) || 0), 'number')}</td><td>{T(f.connectedKw, v => upArr('feeders', i, 'connectedKw', Number(v) || 0), 'number')}</td><td>{T(f.area, v => upArr('feeders', i, 'area', v))}</td><td>{cbtn('f' + i, compsOf(f, () => defaultLvComps(f)), !!f.components?.length)}</td>{X('feeders', i)}</tr>, editor('feeders', i, f, 14)])}
+            <td>{T(f.code, v => upArr('feeders', i, 'code', v.toUpperCase()), 'text', 85)}</td>
+            <td>{ro ? f.name : <textarea value={f.name} title={f.name} rows={Math.max(1, Math.ceil((f.name || '').length / 40))} onChange={e => upArr('feeders', i, 'name', e.target.value.replace(/\n/g, ' '))} style={{ ...inp, minWidth: 300, resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.35 }}/>}</td>
+            <td>{ro ? f.loadType : <select value={f.loadType} onChange={e => upArr('feeders', i, 'loadType', e.target.value)} style={{ ...inp, minWidth: 210 }}>{[...new Set([...LV_LOAD_TYPES, f.loadType])].map(t => <option key={t}>{t}</option>)}</select>}</td>
+            <td>{ro ? chip(f.priority, PRI_C[f.priority] || PRI_C.Essential) : <select value={f.priority} onChange={e => upArr('feeders', i, 'priority', e.target.value)} style={{ ...inp, minWidth: 130, color: (PRI_C[f.priority] || PRI_C.Essential)[1], fontWeight: 700 }}>{PRIORITIES.map(x => <option key={x}>{x}</option>)}</select>}</td>
+            <td>{ro ? (f.area || <span style={{ color: '#CBD5E1' }}>—</span>) : <select value={f.area || ''} onChange={e => upArr('feeders', i, 'area', e.target.value)} style={{ ...inp, minWidth: 170 }}><option value="">— select —</option>{[...new Set([...LV_AREAS, ...(f.area ? [f.area] : [])])].map(t => <option key={t}>{t}</option>)}</select>}</td>
+            <td>{T(f.breaker, v => upArr('feeders', i, 'breaker', v), 'text', 300)}</td>
+            <td>{T(f.ratingA, v => upArr('feeders', i, 'ratingA', Number(v) || 0), 'number', 80)}</td>
+            <td>{T(f.cable, v => upArr('feeders', i, 'cable', v), 'text', 250)}</td>
+            <td>{T(f.lengthM, v => upArr('feeders', i, 'lengthM', Number(v) || 0), 'number', 85)}</td>
+            <td>{T(f.vdPct, v => upArr('feeders', i, 'vdPct', Number(v) || 0), 'number', 75)}</td>
+            <td>{T(f.connectedKw, v => upArr('feeders', i, 'connectedKw', Number(v) || 0), 'number', 100)}</td>
+            <td style={{ whiteSpace: 'nowrap' }}>{cbtn('f' + i, compsOf(f, () => defaultLvComps(f)), !!f.components?.length)}</td>
+            <td>{S(f.section, secOpts, v => upArr('feeders', i, 'section', v), 120)}</td>{X('feeders', i)}</tr>, editor('feeders', i, f, 14)])}
             <tr style={{ fontWeight: 800, background: '#F8FAFC' }}><td colSpan={10} style={{ textAlign: 'right' }}>Total connected</td><td style={{ textAlign: 'right' }}>{n1(d.feeders.reduce((a, f) => a + (f.connectedKw || 0), 0))}</td><td colSpan={isManager ? 3 : 2}/></tr>
           </tbody>
         </table>
