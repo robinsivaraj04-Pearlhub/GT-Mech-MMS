@@ -11,7 +11,7 @@ import { bomRows, groupBom, cableBySize, isBreaker, sortGroups, type BomRow, typ
 // grouped for spares / stock planning. Built live from the HV & LV load-card layouts (components per breaker).
 
 type Tab = 'breakers' | 'cables' | 'other' | 'panels';
-const n0 = (x: number) => Math.round(x).toLocaleString('en-IN');
+const n0 = (x: number) => Math.round(x).toLocaleString('en-US');
 const inp: React.CSSProperties = { padding: '6px 8px', border: '1px solid #CBD5E1', borderRadius: 6, fontSize: 12, background: '#fff' };
 const today = () => new Date().toISOString().slice(0, 10);
 
