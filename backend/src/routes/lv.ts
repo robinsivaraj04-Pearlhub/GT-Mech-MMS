@@ -70,6 +70,150 @@ const LV2 = {
     Fd('RYB-14', 'Annealing lehr RHS (63 A 4P isolator WP)', 'B', '63 A TP MCCB 55 kA, ELR + shunt trip', 63, '4C×25 + 1C×16 ECC', 150, 3.27, 30.0, 'Process / production line', 'Critical'),
   ],
 };
+// LV Panel-3 from the TR-3 LV SLD (no DG)
+const LV3 = {
+  id: 'LV3', name: 'LV Panel-3', transformer: 'TR-3', kva: 2000, substation: 'SS-1', dg: false, dgKva: 0, volts: 415, pf: 0.9, configured: true,
+  busbar: '415 V, 3200 A TPN+E, 55 kA, tinned copper 3×10×80 mm, Form 4',
+  sections: [{ id: 'A', name: 'Main bus' }],
+  incomers: [{ id: 'IN1', name: 'Incomer-1 (TR-3)', source: 'Transformer', section: 'A', breaker: '3200 A 4P ACB', ratingA: 3200 }],
+  couplers: [],
+  feeders: [
+    Fd('RYB-01', 'Compressor-02 (630 A 4P isolator WP)', 'A', '630 A TP MCCB 55 kA, ELR + shunt trip', 630, '2×4C×185 + 2×1C×95 ECC', 60, 1.19, 325.0, 'Air compressors', 'Essential'),
+    Fd('RYB-02', 'Dryer-02 (40 A 4P isolator WP)', 'A', '40 A TP MCCB 55 kA, ELCB 40 A / 100 mA', 40, '4C×16 + 1C×16 ECC', 65, 0.96, 12.2, 'Air compressors', 'Essential'),
+    Fd('RYB-03', 'SMDB-1-LL (service block)', 'A', '125 A TP MCCB 55 kA', 125, '4C×50 + 1C×25 ECC', 20, 0.59, 63.72, 'Office / admin building', 'Essential'),
+    Fd('RYB-04', 'SMDB-GSW (glass storage warehouse)', 'A', '40 A TP MCCB 55 kA', 40, '4C×16 + 1C×16 ECC', 40, 0.75, 14.9, 'Warehouse / stores', 'Non-essential'),
+    Fd('RYB-05', 'SMDB-BBS (big bag storage)', 'A', '63 A TP MCCB 55 kA', 63, '4C×50 + 1C×25 ECC', 305, 3.24, 27.96, 'Warehouse / stores', 'Non-essential'),
+    Fd('RYB-06', 'Dosing / weighing / mixing (500 A 4P isolator WP)', 'A', '500 A TP MCCB 55 kA, ELR + shunt trip', 500, '2×4C×150 + 2×1C×95 ECC', 250, 3.90, 240.0, 'Process / production line', 'Essential'),
+    Fd('RYB-07', 'SMDB-BH (batch house)', 'A', '300 A TP MCCB 55 kA', 300, '4C×300 + 1C×150 ECC', 255, 3.31, 161.16, 'Process / production line', 'Essential'),
+    Fd('RYB-08', 'SMDB-PA (production area)', 'A', '500 A TP MCCB 55 kA', 500, '2×4C×185 + 2×1C×95 ECC', 100, 2.83, 247.95, 'Process / production line', 'Essential'),
+    Fd('RYB-09', 'Raw material silo loading (225 A 4P isolator WP)', 'A', '225 A TP MCCB 55 kA, ELR + shunt trip', 225, '4C×185 + 1C×95 ECC', 260, 3.53, 120.0, 'Process / production line', 'Non-essential'),
+    Fd('RYB-10', 'Roll earth system (500 A 4P isolator WP)', 'A', '500 A TP MCCB 55 kA, ELR + shunt trip', 500, '2×4C×185 + 2×1C×95 ECC', 265, 3.88, 260.0, 'Other', 'Essential'),
+    Fd('RYB-11', 'Boogie furnace-01 (225 A 4P isolator WP)', 'A', '225 A TP MCCB 55 kA, ELR + shunt trip', 225, '4C×120 + 1C×70 ECC', 170, 3.29, 120.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-12', 'Boogie furnace-02 (225 A 4P isolator WP)', 'A', '225 A TP MCCB 55 kA, ELR + shunt trip', 225, '4C×120 + 1C×70 ECC', 175, 3.38, 120.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-13', 'Capacitor bank', 'A', '1600 A TP ACB 55 kA', 1600, '7×1C×630 + 2×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential'),
+  ],
+};
+// LV Panel-4 from the TR-4 LV SLD (Sub Station-2, no DG)
+const LV4 = {
+  id: 'LV4', name: 'LV Panel-4', transformer: 'TR-4', kva: 2000, substation: 'SS-2', dg: false, dgKva: 0, volts: 415, pf: 0.9, configured: true,
+  busbar: '415 V, 3200 A TPN+E, 55 kA, 1 section, tinned copper 3×10×80 mm, Form 4',
+  sections: [{ id: 'A', name: 'Main bus' }],
+  incomers: [{ id: 'IN1', name: 'Incomer-1 (TR-4)', source: 'Transformer', section: 'A', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL)', ratingA: 3200 }],
+  couplers: [],
+  feeders: [
+    Fd('RYB-01', 'Tempering oven-1 – furnace top heater (1000 A 4P isolator WP)', 'A', '1000 A TP ACB 55 kA', 1000, '7×1C×630 + 2×1C×300 ECC', 185, 1.02, 479.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-02', 'Tempering oven-4# blowers (200 A 4P isolator WP)', 'A', '200 A TP MCCB 55 kA', 200, '4C×95 + 1C×50 ECC', 150, 2.69, 90.0, 'Process / production line', 'Essential'),
+    Fd('RYB-03', 'Tempering oven-1 – furnace bottom heater (1000 A 4P isolator WP)', 'A', '1000 A TP ACB 55 kA', 1000, '7×1C×630 + 2×1C×300 ECC', 185, 1.02, 479.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-04', 'Tempering oven-5# blowers (200 A 4P isolator WP)', 'A', '200 A TP MCCB 55 kA', 200, '4C×95 + 1C×50 ECC', 145, 2.61, 90.0, 'Process / production line', 'Essential'),
+    Fd('RYB-05', 'CP-tempering oven-2 – furnace top heater (1000 A 4P isolator WP)', 'A', '1000 A TP ACB 55 kA', 1000, '7×1C×630 + 2×1C×300 ECC', 180, 1.00, 479.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-06', 'MCC-1-Solar (process line 2)', 'A', '400 A TP MCCB 55 kA', 400, '2×4C×240 + 2×1C×120 ECC', 280, 2.75, 211.0, 'Process / production line', 'Essential'),
+    Fd('RYB-07', 'MCC-4-Solar (process line 2)', 'A', '250 A TP MCCB 55 kA', 250, '4C×300 + 1C×150 ECC', 325, 3.60, 137.0, 'Process / production line', 'Essential'),
+    Fd('RYB-08', 'Capacitor bank 825 kVAr (detuned, harmonic filter)', 'A', '2000 A TP ACB 55 kA', 2000, '11×1C×630 + 3×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 825 }),
+  ],
+};
+// LV Panel-5 from the TR-5 LV SLD (Sub Station-2, no DG)
+const LV5 = {
+  id: 'LV5', name: 'LV Panel-5', transformer: 'TR-5', kva: 2000, substation: 'SS-2', dg: false, dgKva: 0, volts: 415, pf: 0.9, configured: true,
+  busbar: '415 V, 3200 A TPN+E, 55 kA, 1 section, tinned copper 3×10×80 mm, Form 4',
+  sections: [{ id: 'A', name: 'Main bus' }],
+  incomers: [{ id: 'IN1', name: 'Incomer-1 (TR-5)', source: 'Transformer', section: 'A', breaker: '3200 A 4P ACB', ratingA: 3200 }],
+  couplers: [],
+  feeders: [
+    Fd('RYB-01', 'Blower-1 (800 A 4P isolator WP)', 'A', '800 A TP MCCB 55 kA, ELR + shunt trip', 800, '2×4C×300 + 2×1C×150 ECC', 150, 2.78, 450.0, 'Process / production line', 'Essential'),
+    Fd('RYB-02', 'Blower-2 (800 A panel)', 'A', '800 A TP MCCB 55 kA, ELR + shunt trip', 800, '2×4C×300 + 2×1C×150 ECC', 144, 2.68, 450.0, 'Process / production line', 'Essential'),
+    Fd('RYB-03', 'Blower-3 (630 A panel)', 'A', '630 A TP MCCB 55 kA, ELR + shunt trip', 630, '2×4C×185 + 2×1C×95 ECC', 143, 2.62, 315.0, 'Process / production line', 'Essential'),
+    Fd('RYB-04', 'SMDB-ETP/RO', 'A', '200 A TP MCCB 55 kA', 200, '2×4C×300 + 2×1C×150 ECC', 198, 3.49, 112.8, 'Pumps / cooling water', 'Essential'),
+    Fd('RYB-05', 'Solar glass washing machine pump (40 A 4P isolator WP)', 'A', '40 A TP MCCB 55 kA, ELCB 40 A / 30 mA', 40, '4C×50 + 1C×25 ECC', 200, 3.77, 15.0, 'Pumps / cooling water', 'Non-essential'),
+    Fd('RYB-06', 'Tempering oven-2 – furnace bottom heater (1000 A 4P isolator WP)', 'A', '1000 A TP ACB 55 kA', 1000, '7×1C×630 + 2×1C×300 ECC', 180, 1.02, 479.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-07', 'Tempering oven-3 – furnace top heater (800 A 4P isolator WP)', 'A', '800 A TP MCCB 55 kA', 800, '7×1C×630 + 2×1C×300 ECC', 170, 3.53, 446.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-08', 'Capacitor bank 950 kVAr (detuned, harmonic filter)', 'A', '2000 A TP ACB 55 kA', 2000, '11×1C×630 + 3×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 950 }),
+  ],
+};
+// LV Panel-6 from the TR-6 LV SLD (Sub Station-2, no DG)
+const LV6 = {
+  id: 'LV6', name: 'LV Panel-6', transformer: 'TR-6', kva: 2000, substation: 'SS-2', dg: false, dgKva: 0, volts: 415, pf: 0.9, configured: true,
+  busbar: '415 V, 3200 A TPN+E, 55 kA, 1 section, tinned copper 3×10×80 mm, Form 4',
+  sections: [{ id: 'A', name: 'Main bus' }],
+  incomers: [{ id: 'IN1', name: 'Incomer-1 (TR-6)', source: 'Transformer', section: 'A', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL)', ratingA: 3200 }],
+  couplers: [],
+  feeders: [
+    Fd('RYB-01', 'Tempering oven-5 – furnace top / bottom heater (1000 A 4P isolator WP)', 'A', '1000 A TP ACB 55 kA', 1000, '7×1C×630 + 2×1C×300 ECC', 165, 0.93, 468.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-02', 'Tempering oven-4 – furnace bottom heater (630 A 4P isolator WP)', 'A', '630 A TP MCCB 55 kA', 630, '2×4C×185 + 2×1C×95 ECC', 170, 3.11, 318.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-03', 'Tempering oven-3 – furnace bottom heater (1000 A 4P isolator WP)', 'A', '1000 A TP ACB 55 kA', 1000, '7×1C×630 + 2×1C×300 ECC', 180, 0.96, 446.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-04', 'Tempering oven-4 – furnace top heater (630 A 4P isolator WP)', 'A', '630 A TP MCCB 55 kA', 630, '2×4C×185 + 2×1C×95 ECC', 170, 3.11, 318.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-05', 'MCC-2-Solar (process line 2)', 'A', '800 A TP MCCB 55 kA', 800, '7×1C×630 + 2×1C×300 ECC', 250, 1.28, 451.0, 'Process / production line', 'Essential'),
+    Fd('RYB-06', 'MCC-3-Solar (process line 2)', 'A', '400 A TP MCCB 55 kA', 400, '4C×300 + 1C×150 ECC', 311, 3.73, 148.0, 'Process / production line', 'Essential'),
+    Fd('RYB-07', 'MCC-5-Solar (process line 2)', 'A', '125 A TP MCCB 55 kA', 125, '4C×50 + 1C×25 ECC', 70, 1.95, 70.0, 'Process / production line', 'Essential'),
+    Fd('RYB-08', 'Capacitor bank 930 kVAr (detuned, harmonic filter)', 'A', '2000 A TP ACB 55 kA', 2000, '11×1C×630 + 3×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 930 }),
+  ],
+};
+// LV Panel-7 from the TR-7 LV SLD (Sub Station-1, no DG)
+const LV7 = {
+  id: 'LV7', name: 'LV Panel-7', transformer: 'TR-7', kva: 2000, substation: 'SS-1', dg: false, dgKva: 0, volts: 415, pf: 0.9, configured: true,
+  busbar: '415 V, 3200 A TPN+E, 55 kA, 1 section, tinned copper 3×10×80 mm, Form 4',
+  sections: [{ id: 'A', name: 'Main bus' }],
+  incomers: [{ id: 'IN1', name: 'Incomer-1 (TR-7)', source: 'Transformer', section: 'A', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL)', ratingA: 3200 }],
+  couplers: [],
+  feeders: [
+    Fd('RYB-01', 'Chiller-01 (630 A 4P isolator WP)', 'A', '630 A TP MCCB 25 kA', 630, '2×4C×300 + 2×1C×150 ECC', 265, 3.64, 340.0, 'HVAC / chillers', 'Essential'),
+    Fd('RYB-02', 'Chiller-02 (630 A 4P isolator WP)', 'A', '630 A TP MCCB 25 kA', 630, '2×4C×300 + 2×1C×150 ECC', 270, 3.71, 340.0, 'HVAC / chillers', 'Essential'),
+    Fd('RYB-03', 'Chiller-03 (630 A 4P isolator WP)', 'A', '630 A TP MCCB 25 kA', 630, '2×4C×300 + 2×1C×150 ECC', 275, 3.77, 340.0, 'HVAC / chillers', 'Essential'),
+    Fd('RYB-04', 'Chiller-04 (630 A 4P isolator WP)', 'A', '630 A TP MCCB 25 kA', 630, '2×4C×300 + 2×1C×150 ECC', 280, 3.84, 340.0, 'HVAC / chillers', 'Essential'),
+    Fd('RYB-05', 'Fire pump (400 A 4P isolator WP)', 'A', '400 A TP MCCB 25 kA, ELR + alarm (no trip)', 400, '4C×185 + 1C×95 ECC', 140, 2.42, 149.14, 'Fire / life safety', 'Critical'),
+    Fd('RYB-06', 'Capacitor bank 650 kVAr (detuned, harmonic filter)', 'A', '1200 A TP ACB 55 kA', 1200, '11×1C×630 + 3×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 650 }),
+  ],
+};
+// LV Panel-8 from the TR-8 LV SLD (Sub Station-2, no DG)
+const LV8 = {
+  id: 'LV8', name: 'LV Panel-8', transformer: 'TR-8', kva: 2000, substation: 'SS-2', dg: false, dgKva: 0, volts: 415, pf: 0.9, configured: true,
+  busbar: '415 V, 3200 A TPN+E, 55 kA, 1 section, tinned copper 3×10×80 mm, Form 4',
+  sections: [{ id: 'A', name: 'Main bus' }],
+  incomers: [{ id: 'IN1', name: 'Incomer-1 (TR-8)', source: 'Transformer', section: 'A', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL)', ratingA: 3200 }],
+  couplers: [],
+  feeders: [
+    Fd('RYB-01', 'CP1 heating equipment – tempering greenhouse glass line (1200 A 4P isolator WP)', 'A', '1200 A TP ACB 55 kA, ELR + shunt trip', 1200, '7×1C×630 + 2×1C×300 ECC', 140, 0.95, 600.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-02', 'CP2 heating equipment – tempering greenhouse glass line (1200 A 4P isolator WP)', 'A', '1200 A TP ACB 55 kA, ELR + shunt trip', 1200, '7×1C×630 + 2×1C×300 ECC', 130, 0.89, 600.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-03', 'SMDB-LA-GF (labour accommodation, ground floor)', 'A', '300 A TP MCCB 55 kA', 300, '4C×240 + 1C×120 ECC', 170, 2.48, 157.37, 'Lighting & small power', 'Essential'),
+    Fd('RYB-04', 'SMDB-LA-FF (labour accommodation, first floor)', 'A', '200 A TP MCCB 55 kA', 200, '4C×120 + 1C×70 ECC', 180, 3.01, 103.29, 'Lighting & small power', 'Essential'),
+    Fd('RYB-05', 'SMDB-LA-SF (labour accommodation, second floor)', 'A', '200 A TP MCCB 55 kA', 200, '4C×120 + 1C×70 ECC', 185, 3.21, 107.49, 'Lighting & small power', 'Essential'),
+    Fd('RYB-06', 'SMDB-2-LL (service block)', 'A', '200 A TP MCCB 55 kA', 200, '4C×70 + 1C×35 ECC', 20, 0.61, 95.86, 'Office / admin building', 'Essential'),
+    Fd('RYB-07', 'Capacitor bank 700 kVAr (detuned, harmonic filter)', 'A', '1600 A TP ACB 55 kA', 1600, '7×1C×630 + 2×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 700 }),
+  ],
+};
+// LV Panel-9 from the TR-9 LV SLD (Sub Station-2, no DG)
+const LV9 = {
+  id: 'LV9', name: 'LV Panel-9', transformer: 'TR-9', kva: 2000, substation: 'SS-2', dg: false, dgKva: 0, volts: 415, pf: 0.9, configured: true,
+  busbar: '415 V, 3200 A TPN+E, 55 kA, 1 section, tinned copper 3×10×80 mm, Form 4',
+  sections: [{ id: 'A', name: 'Main bus' }],
+  incomers: [{ id: 'IN1', name: 'Incomer-1 (TR-9)', source: 'Transformer', section: 'A', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL)', ratingA: 3200 }],
+  couplers: [],
+  feeders: [
+    Fd('RYB-01', 'CP-1-Green, process line 1 (800 A 4P isolator WP)', 'A', '800 A TP MCCB 55 kA, ELR + shunt trip', 800, '2×4C×300 + 2×1C×150 ECC', 185, 3.24, 435.0, 'Process / production line', 'Essential'),
+    Fd('RYB-02', 'CP-2-Green, process line 1 (630 A 4P isolator WP)', 'A', '630 A TP MCCB 55 kA, ELR + shunt trip', 630, '2×4C×185 + 2×1C×95 ECC', 217, 3.98, 326.0, 'Process / production line', 'Essential'),
+    Fd('RYB-03', 'CP-3-Green, process line 1 (200 A 3PH)', 'A', '200 A TP MCCB 55 kA, ELR + shunt trip', 200, '4C×70 + 1C×35 ECC', 75, 1.82, 90.0, 'Process / production line', 'Essential'),
+    Fd('RYB-04', 'CP-tempering oven – green quench unit-1 (500 A 4P isolator WP)', 'A', '500 A TP MCCB 55 kA, ELR + shunt trip', 500, '2×4C×150 + 2×1C×95 ECC', 180, 3.02, 256.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-05', 'SMDB-DPA (downstream process area)', 'A', '200 A TP MCCB 55 kA', 200, '4C×120 + 1C×70 ECC', 130, 2.40, 113.11, 'Lighting & small power', 'Essential'),
+    Fd('RYB-06', 'SMDB-FPW (finished product warehouse)', 'A', '200 A TP MCCB 55 kA', 200, '4C×70 + 1C×35 ECC', 120, 2.36, 74.15, 'Warehouse / stores', 'Non-essential'),
+    Fd('RYB-07', 'SMDB-OFF (admin building)', 'A', '350 A TP MCCB 55 kA', 350, '4C×150 + 1C×95 ECC', 50, 1.25, 180.08, 'Office / admin building', 'Essential'),
+    Fd('RYB-08', 'SMDB-Utility (utility area)', 'A', '300 A TP MCCB 55 kA', 300, '4C×150 + 1C×95 ECC', 20, 0.54, 166.0, 'Utilities (mixed)', 'Essential'),
+    Fd('RYB-09', 'Capacitor bank 675 kVAr (detuned, harmonic filter)', 'A', '1600 A TP ACB 55 kA', 1600, '7×1C×630 + 2×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 675 }),
+  ],
+};
+// LV Panel-10 from the TR-10 LV SLD (Sub Station-2, no DG)
+const LV10 = {
+  id: 'LV10', name: 'LV Panel-10', transformer: 'TR-10', kva: 2000, substation: 'SS-2', dg: false, dgKva: 0, volts: 415, pf: 0.9, configured: true,
+  busbar: '415 V, 3200 A TPN+E, 55 kA, 1 section, tinned copper 3×10×80 mm, Form 4',
+  sections: [{ id: 'A', name: 'Main bus' }],
+  incomers: [{ id: 'IN1', name: 'Incomer-1 (TR-10)', source: 'Transformer', section: 'A', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL)', ratingA: 3200 }],
+  couplers: [],
+  feeders: [
+    Fd('RYB-01', 'CP-cooling unit-01 (1200 A 3PH)', 'A', '1200 A TP ACB 55 kA, ELR + shunt trip', 1200, '7×1C×630 + 2×1C×300 ECC', 180, 1.37, 686.0, 'Process / production line', 'Essential'),
+    Fd('RYB-02', 'Green house oven-3 (1200 A 4P isolator WP)', 'A', '1200 A TP ACB 55 kA, ELR + shunt trip', 1200, '7×1C×630 + 2×1C×300 ECC', 155, 1.20, 686.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-03', 'CP-tempering oven – green quench unit-2 (400 A 4P isolator WP)', 'A', '400 A TP MCCB 55 kA, ELR + shunt trip', 400, '2×4C×150 + 2×1C×95 ECC', 160, 2.16, 200.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-04', 'CP-cooling unit-02 (800 A 3PH)', 'A', '800 A TP MCCB 55 kA, ELR + shunt trip', 800, '2×4C×300 + 2×1C×150 ECC', 178, 3.25, 450.0, 'Process / production line', 'Essential'),
+    Fd('RYB-05', 'Capacitor bank 850 kVAr (detuned, harmonic filter)', 'A', '1600 A TP ACB 55 kA', 1600, '11×1C×630 + 3×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 850 }),
+  ],
+};
 const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name = `LV Panel-${n}`) => ({
   id: `LV${n}`, name, transformer: tr, kva, substation: ss, dg, dgKva: dg ? 1650 : 0, volts: 415, pf: 0.9, configured: false, busbar: '',
   sections: [{ id: 'A', name: 'Section-A' }],
@@ -77,14 +221,20 @@ const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name 
   couplers: [], feeders: [],
 });
 export const DEFAULT_LV = { panels: [
-  LV1, LV2, stub(3, 'TR-3', 2000, 'SS-1', false), stub(7, 'TR-7', 2000, 'SS-1', false),
-  stub(4, 'TR-4', 2000, 'SS-2', false), stub(5, 'TR-5', 2000, 'SS-2', false), stub(6, 'TR-6', 2000, 'SS-2', false), stub(8, 'TR-8', 2000, 'SS-2', false),
-  stub(9, 'TR-9', 2000, 'SS-2', false), stub(10, 'TR-10', 2000, 'SS-2', false), stub(11, 'TR-11', 500, 'SS-2', false, 'Station / auxiliary panel'),
+  LV1, LV2, LV3, LV7,
+  LV4, LV5, LV6, LV8,
+  LV9, LV10, stub(11, 'TR-11', 500, 'SS-2', false, 'Station / auxiliary panel'),
 ] };
 
 async function getPanels(): Promise<any[]> {
   const c: any = await HvConfig.findOne({ key: 'lv' }).lean();
-  return JSON.parse(JSON.stringify(c?.data?.panels || DEFAULT_LV.panels));
+  const defs: any[] = JSON.parse(JSON.stringify(DEFAULT_LV.panels));
+  if (!c?.data?.panels) return defs;
+  // saved layout wins, except "SLD pending" panels that now have drawing data in the defaults; new default panels are added
+  const saved: any[] = JSON.parse(JSON.stringify(c.data.panels));
+  const merged = saved.map(p => { const d = defs.find(x => x.id === p.id); return d && !p.configured && d.configured ? d : p; });
+  defs.forEach(d => { if (!merged.some(p => p.id === d.id)) merged.push(d); });
+  return merged;
 }
 async function savePanels(panels: any[], by: string) {
   const cur: any = await HvConfig.findOne({ key: 'lv' }).lean();
