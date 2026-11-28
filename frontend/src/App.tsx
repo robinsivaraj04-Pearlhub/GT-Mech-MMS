@@ -109,7 +109,8 @@ export default function App() {
             <Route path="/spare-parts" element={<SpareParts />} />
             <Route path="/spare-consumption" element={<SpareConsumption />} />
             {/* Energy */}
-            <Route path="/energy" element={<AreaLoadCard />} />
+            <Route path="/energy" element={<AreaLoadCard key="load" mode="load" />} />
+            <Route path="/energy/consumption" element={<AreaLoadCard key="cost" mode="cost" />} />
             <Route path="/energy/hv-load" element={<HvLoadCard />} />
             <Route path="/energy/lv-load" element={<LvLoadCard />} />
             <Route path="/energy/bom" element={<ElectricalBom />} />
