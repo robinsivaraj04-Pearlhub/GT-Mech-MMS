@@ -4,7 +4,7 @@
 
 export interface Comp { item: string; spec: string; make: string; model: string; qty: number; unit: 'nos' | 'm' | 'set' }
 export const COMP_ITEMS = ['ACB', 'MCCB', 'MCB', 'VCB', 'HV incomer panel (VCB)', 'HV feeder panel (VCB)', 'HV bus section panel (VCB)', 'RMU', 'Current transformer', 'Protection relay',
-  'Energy meter', 'Earth leakage relay (ELR) + CBCT', 'ELCB', 'Shunt trip coil', 'Isolator (at load)', 'Contactor', 'Power cable', 'HV cable', 'Cable gland', 'Cable lug',
+  'Energy meter', 'Earth leakage relay (ELR) + CBCT', 'ELCB', 'Shunt trip coil', 'Isolator (at load)', 'Contactor', 'Power cable', 'Earth cable (ECC)', 'HV cable', 'Cable gland', 'Cable lug',
   'Capacitor bank', 'Transformer', 'DG set', 'Busbar', 'Other'];
 const c = (item: string, spec: string, qty = 1, unit: Comp['unit'] = 'nos'): Comp => ({ item, spec, make: '', model: '', qty, unit });
 
@@ -15,6 +15,18 @@ export function parseBreaker(s: string) {
   const ka = Number((s.match(/(\d+(?:\.\d+)?)\s*kA/) || [])[1] || 0);
   return { type, ratingA, poles, ka };
 }
+/** "2×4C×185 + 2×1C×95 ECC" → power "2×4C×185", earth "2×1C×95" */
+export function splitCable(cable: string): { power: string; earth: string } {
+  const parts = String(cable || '').replace(/\s*from .*$/i, '').split('+').map(x => x.trim()).filter(Boolean);
+  const clean = (x: string) => x.replace(/\s*(ECC|XLPE|CU\b|sq\.?\s*mm|mm²|,).*$/i, '').trim();
+  return { power: parts.filter(x => !/ECC/i.test(x)).map(clean).join(' + '), earth: parts.filter(x => /ECC/i.test(x)).map(clean).join(' + ') };
+}
+export const joinCable = (power: string, earth: string) => [power.trim(), earth.trim() ? `${earth.trim()} ECC` : ''].filter(Boolean).join(' + ');
+const fmtSize = (x: string) => x.split('+').map(p => p.trim().replace(/\s*[×x]\s*/g, '×').replace(/^(\d+)×(?=\d+C)/, '$1 × ') + ' mm²').join(' + ');
+/** full SLD wording: "2 × 4C×185 mm² XLPE/PVC/SWA/CU" */
+export const powerSpec = (power: string) => power ? `${fmtSize(power)} ${cableType(power)}` : '';
+/** full SLD wording: "2 × 1C×95 mm² CU, YG, ECC" */
+export const earthSpec = (earth: string) => earth ? `${fmtSize(earth)} CU, YG, ECC` : '';
 const cableType = (cable: string) => { const cores = [...cable.matchAll(/(\d+)\s*C\b/g)].map(m => m[1]); return cores.length && cores.every(x => x === '1') ? 'XLPE/PVC/CU' : 'XLPE/PVC/SWA/CU'; };
 
 /** Breaker + accessories + isolator + cable + capacitor for one LV feeder / incomer / coupler */
@@ -34,7 +46,9 @@ export function defaultLvComps(x: { breaker?: string; ratingA?: number; name?: s
   const iso = String(x.name || '').match(/(\d+)\s*A\s*(?:3PH\s*)?4P\s*isolator(\s*WP)?/i);
   if (iso) out.push(c('Isolator (at load)', `${iso[1]} A 4P${iso[2] ? ', weatherproof' : ''}`));
   const cable = String(x.cable || (brk.split('·')[1] || '')).trim();
-  if (cable) out.push(c('Power cable', `${cable.replace(/\s*from .*$/, '')}, ${cableType(cable)}`, Number(x.lengthM) || 0, 'm'));
+  const sc = splitCable(cable), L = Number(x.lengthM) || 0;
+  if (sc.power) out.push(c('Power cable', powerSpec(sc.power), L, 'm'));
+  if (sc.earth) out.push(c('Earth cable (ECC)', earthSpec(sc.earth), L, 'm'));
   if (x.kvar || x.loadType === 'Capacitor bank') out.push(c('Capacitor bank', `${x.kvar ? x.kvar + ' kVAr' : 'kVAr ?'}, detuned with harmonic filter, ventilation / cooling`));
   return out;
 }
@@ -84,16 +98,16 @@ export const isBreaker = (item: string) => /^(ACB|MCCB|MCB|VCB)$|panel \(VCB\)/.
 const ratingOf = (spec: string) => Number((spec.match(/(\d+)\s*A\b/) || [])[1] || 0);
 export const sortGroups = (a: BomGroup, b: BomGroup) => a.item.localeCompare(b.item) || ratingOf(b.spec) - ratingOf(a.spec) || a.spec.localeCompare(b.spec);
 
-/** cable cores by size: "2×4C×185 + 2×1C×95 ECC" over L m → 4C×185: 2L, 1C×95 (ECC): 2L */
+/** cable by size: "2 × 4C×185 mm²" over L m → 4C×185: 2L (power and earth cables kept apart) */
 export function cableBySize(rows: BomRow[]) {
   const m = new Map<string, { size: string; cores: number; mm2: number; ecc: boolean; metres: number; runs: number; where: string[] }>();
   rows.filter(r => r.comp.unit === 'm' && /cable/i.test(r.comp.item)).forEach(r => {
-    const L = Number(r.comp.qty) || 0, spec = r.comp.spec.split(',')[0];
+    const L = Number(r.comp.qty) || 0, spec = r.comp.spec, earthItem = /earth/i.test(r.comp.item), hv = r.comp.item === 'HV cable';
     const runsWord = Number((spec.match(/(\d+)\s*runs?/i) || [])[1] || 0);
     spec.split('+').forEach(part => {
       const x = part.match(/(?:(\d+)\s*[×x]\s*)?(\d+)\s*C\s*[×x]\s*(\d+)/i); if (!x) return;
-      const runs = Number(x[1] || runsWord || 1), cores = Number(x[2]), mm2 = Number(x[3]), ecc = /ECC/i.test(part);
-      const key = `${cores}C × ${mm2} mm²${ecc ? ' (ECC)' : ''}`;
+      const runs = Number(x[1] || runsWord || 1), cores = Number(x[2]), mm2 = Number(x[3]), ecc = earthItem || /ECC/i.test(part);
+      const key = `${cores}C × ${mm2} mm² ${ecc ? 'CU, YG, ECC' : hv ? 'XLPE, 11 kV' : cores === 1 ? 'XLPE/PVC/CU' : 'XLPE/PVC/SWA/CU'}`;
       const g = m.get(key) || { size: key, cores, mm2, ecc, metres: 0, runs: 0, where: [] };
       g.metres += runs * L; g.runs += runs; g.where.push(`${r.panel.replace(/ \(.*\)$/, '')} ${r.point}${L ? '' : ' (length ?)'}`); m.set(key, g);
     });

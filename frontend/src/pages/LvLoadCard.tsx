@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Zap, Plus, Trash2, RotateCcw, Save, AlertTriangle, CheckCircle2, Settings2, Activity, Fuel, Building2 } from 'lucide-react';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
-import { compsOf, defaultLvComps, type Comp } from '../utils/electricalBom';
+import { compsOf, defaultLvComps, splitCable, joinCable, powerSpec, earthSpec, type Comp } from '../utils/electricalBom';
 import ComponentEditor, { compSummary } from '../components/energy/ComponentEditor';
 import { PRIORITIES, PRI_C, SQ3, n0, n1, fmtDT, pctC, chip, btn, inp, kwOf, ampOf, type Val } from './HvLoadCard';
 
@@ -185,6 +185,13 @@ const normalClosed = (p: Panel) => new Set(p.couplers.filter(c => c.normally ===
 const kpi = (l: string, v: string, s: string, c: string) => <div key={l} className="glass-card" style={{ padding: '10px 14px', borderLeft: `4px solid ${c}` }}><div style={{ fontSize: 11, color: '#64748B', fontWeight: 600 }}>{l}</div><div style={{ fontSize: 19, fontWeight: 800 }}>{v}</div><div style={{ fontSize: 11, color: c, fontWeight: 700 }}>{s}</div></div>;
 const grid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 };
 
+/** cable as on the SLD: power cable line + earth cable line */
+function CableSpec({ cable }: { cable: string }) {
+  const sc = splitCable(cable);
+  if (!sc.power && !sc.earth) return <span style={{ color: '#CBD5E1' }}>—</span>;
+  return <div style={{ lineHeight: 1.4 }}>{sc.power && <div>{powerSpec(sc.power)}</div>}{sc.earth && <div style={{ color: '#15803D' }}>{earthSpec(sc.earth)}</div>}</div>;
+}
+
 function LvDetails({ p }: { p: Panel }) {
   const conn = p.feeders.reduce((a, f) => a + f.connectedKw, 0), kvar = p.feeders.reduce((a, f) => a + (f.kvar || 0), 0);
   const md = p.genLoad?.md ?? conn * 0.7;
@@ -208,7 +215,7 @@ function LvDetails({ p }: { p: Panel }) {
             {p.incomers.map(i => <tr key={i.id} style={{ background: i.source === 'DG' ? '#FFFBEB' : '#F0F9FF' }}><td><b>{i.id}</b></td><td><b>{i.name}</b></td><td style={{ whiteSpace: 'nowrap' }}>{p.sections.find(s => s.id === i.section)?.name}</td><td>{i.source === 'DG' ? 'DG supply' : 'Transformer supply'}</td><td>{i.breaker}</td><td/><td/><td/><td/><td style={{ fontSize: 11, color: '#475569' }}>{compSummary(compsOf(i, () => defaultLvComps(i)))}</td></tr>)}
             {p.couplers.map(c => <tr key={c.id} style={{ background: '#F8FAFC' }}><td><b>{c.id}</b></td><td>{c.name} (normally {c.normally.toLowerCase()})</td><td>{c.between.join(' ↔ ')}</td><td>Bus coupler</td><td>{c.breaker}</td><td/><td/><td/><td/><td style={{ fontSize: 11, color: '#475569' }}>{compSummary(compsOf(c, () => defaultLvComps(c)))}</td></tr>)}
             {p.feeders.map(f => <tr key={f.code}><td>{f.code}</td><td>{f.name}{f.area && <div style={{ fontSize: 10, color: '#64748B' }}>{f.area}</div>}</td><td style={{ whiteSpace: 'nowrap' }}>{p.sections.find(s => s.id === f.section)?.name}</td><td>{f.loadType} {chip(f.priority, PRI_C[f.priority] || PRI_C.Essential)}</td>
-              <td>{f.breaker}</td><td>{f.cable}</td><td style={{ textAlign: 'right' }}>{f.lengthM || ''}</td><td style={{ textAlign: 'right', color: f.vdPct > 3.5 ? '#D97706' : undefined }}>{f.vdPct || ''}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{f.connectedKw ? n1(f.connectedKw) : f.kvar ? `${f.kvar} kVAr` : ''}</td>
+              <td>{f.breaker}</td><td style={{ whiteSpace: 'nowrap' }}><CableSpec cable={f.cable}/></td><td style={{ textAlign: 'right' }}>{f.lengthM || ''}</td><td style={{ textAlign: 'right', color: f.vdPct > 3.5 ? '#D97706' : undefined }}>{f.vdPct || ''}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{f.connectedKw ? n1(f.connectedKw) : f.kvar ? `${f.kvar} kVAr` : ''}</td>
               <td style={{ fontSize: 11, color: '#475569' }}>{compSummary(fc(f))}</td></tr>)}
           </tbody>
         </table>
@@ -369,7 +376,10 @@ function Layout({ p, isManager, saving, onSave, onReset }: { p: Panel; isManager
             <td>{ro ? (f.area || <span style={{ color: '#CBD5E1' }}>—</span>) : <select value={f.area || ''} onChange={e => upArr('feeders', i, 'area', e.target.value)} style={{ ...inp, minWidth: 170 }}><option value="">— select —</option>{[...new Set([...LV_AREAS, ...(f.area ? [f.area] : [])])].map(t => <option key={t}>{t}</option>)}</select>}</td>
             <td>{T(f.breaker, v => upArr('feeders', i, 'breaker', v), 'text', 300)}</td>
             <td>{T(f.ratingA, v => upArr('feeders', i, 'ratingA', Number(v) || 0), 'number', 80)}</td>
-            <td>{T(f.cable, v => upArr('feeders', i, 'cable', v), 'text', 250)}</td>
+            <td>{ro ? <CableSpec cable={f.cable}/> : (() => { const sc = splitCable(f.cable); return <div style={{ display: 'grid', gridTemplateColumns: '130px auto', gap: '3px 6px', alignItems: 'center', minWidth: 300 }}>
+              <input value={sc.power} placeholder="e.g. 2×4C×185" title="Power cable (runs × cores × mm²)" onChange={e => upArr('feeders', i, 'cable', joinCable(e.target.value, sc.earth))} style={inp}/><span style={{ fontSize: 10, color: '#64748B', whiteSpace: 'nowrap' }}>mm² {sc.power ? powerSpec(sc.power).replace(/^.*mm²\s*/, '') : 'XLPE/PVC/SWA/CU'}</span>
+              <input value={sc.earth} placeholder="e.g. 1C×95" title="Earth cable (ECC)" onChange={e => upArr('feeders', i, 'cable', joinCable(sc.power, e.target.value))} style={inp}/><span style={{ fontSize: 10, color: '#64748B', whiteSpace: 'nowrap' }}>mm² CU, YG, ECC</span>
+            </div>; })()}</td>
             <td>{T(f.lengthM, v => upArr('feeders', i, 'lengthM', Number(v) || 0), 'number', 85)}</td>
             <td>{T(f.vdPct, v => upArr('feeders', i, 'vdPct', Number(v) || 0), 'number', 75)}</td>
             <td>{T(f.connectedKw, v => upArr('feeders', i, 'connectedKw', Number(v) || 0), 'number', 100)}</td>
