@@ -199,6 +199,21 @@ const LV9 = {
     Fd('RYB-09', 'Capacitor bank 675 kVAr (detuned, harmonic filter)', 'A', '1600 A TP ACB 55 kA', 1600, '7×1C×630 + 2×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 675 }),
   ],
 };
+// LV Panel-10 from the TR-10 LV SLD (Sub Station-2, no DG)
+const LV10 = {
+  id: 'LV10', name: 'LV Panel-10', transformer: 'TR-10', kva: 2000, substation: 'SS-2', dg: false, dgKva: 0, volts: 415, pf: 0.9, configured: true,
+  busbar: '415 V, 3200 A TPN+E, 55 kA, 1 section, tinned copper 3×10×80 mm, Form 4',
+  sections: [{ id: 'A', name: 'Main bus' }],
+  incomers: [{ id: 'IN1', name: 'Incomer-1 (TR-10)', source: 'Transformer', section: 'A', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL)', ratingA: 3200 }],
+  couplers: [],
+  feeders: [
+    Fd('RYB-01', 'CP-cooling unit-01 (1200 A 3PH)', 'A', '1200 A TP ACB 55 kA, ELR + shunt trip', 1200, '7×1C×630 + 2×1C×300 ECC', 180, 1.37, 686.0, 'Process / production line', 'Essential'),
+    Fd('RYB-02', 'Green house oven-3 (1200 A 4P isolator WP)', 'A', '1200 A TP ACB 55 kA, ELR + shunt trip', 1200, '7×1C×630 + 2×1C×300 ECC', 155, 1.20, 686.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-03', 'CP-tempering oven – green quench unit-2 (400 A 4P isolator WP)', 'A', '400 A TP MCCB 55 kA, ELR + shunt trip', 400, '2×4C×150 + 2×1C×95 ECC', 160, 2.16, 200.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-04', 'CP-cooling unit-02 (800 A 3PH)', 'A', '800 A TP MCCB 55 kA, ELR + shunt trip', 800, '2×4C×300 + 2×1C×150 ECC', 178, 3.25, 450.0, 'Process / production line', 'Essential'),
+    Fd('RYB-05', 'Capacitor bank 850 kVAr (detuned, harmonic filter)', 'A', '1600 A TP ACB 55 kA', 1600, '11×1C×630 + 3×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 850 }),
+  ],
+};
 const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name = `LV Panel-${n}`) => ({
   id: `LV${n}`, name, transformer: tr, kva, substation: ss, dg, dgKva: dg ? 1650 : 0, volts: 415, pf: 0.9, configured: false, busbar: '',
   sections: [{ id: 'A', name: 'Section-A' }],
@@ -208,7 +223,7 @@ const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name 
 export const DEFAULT_LV = { panels: [
   LV1, LV2, LV3, LV7,
   LV4, LV5, LV6, LV8,
-  LV9, stub(10, 'TR-10', 2000, 'SS-2', false), stub(11, 'TR-11', 500, 'SS-2', false, 'Station / auxiliary panel'),
+  LV9, LV10, stub(11, 'TR-11', 500, 'SS-2', false, 'Station / auxiliary panel'),
 ] };
 
 async function getPanels(): Promise<any[]> {
