@@ -7,6 +7,8 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const deptAbbr    = env.VITE_DEPT_ABBR    || 'E&I'
   const companyName = env.VITE_COMPANY_NAME || 'Glass Technology (MENA) L.L.C'
+  const appShortName = env.VITE_APP_SHORT_NAME || 'GT-EI-MMS'
+  const appName      = env.VITE_APP_NAME      || 'GT-EI Maintenance Management System'
 
   return {
     plugins: [
@@ -16,8 +18,8 @@ export default defineConfig(({ mode }) => {
         registerType: 'autoUpdate',
         includeAssets: ['favicon.svg', 'pwa-icon.svg', 'pwa-icon-maskable.svg'],
         manifest: {
-          name: `${deptAbbr} Maintenance Management System`,
-          short_name: `${deptAbbr} MMS`,
+          name: appName,
+          short_name: appShortName,
           description: `Maintenance Management System for ${companyName}`,
           theme_color: '#1e3a5f',
           background_color: '#1e3a5f',
