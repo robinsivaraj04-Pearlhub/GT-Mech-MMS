@@ -70,6 +70,29 @@ const LV2 = {
     Fd('RYB-14', 'Annealing lehr RHS (63 A 4P isolator WP)', 'B', '63 A TP MCCB 55 kA, ELR + shunt trip', 63, '4C×25 + 1C×16 ECC', 150, 3.27, 30.0, 'Process / production line', 'Critical'),
   ],
 };
+// LV Panel-3 from the TR-3 LV SLD (no DG)
+const LV3 = {
+  id: 'LV3', name: 'LV Panel-3', transformer: 'TR-3', kva: 2000, substation: 'SS-1', dg: false, dgKva: 0, volts: 415, pf: 0.9, configured: true,
+  busbar: '415 V, 3200 A TPN+E, 55 kA, tinned copper 3×10×80 mm, Form 4',
+  sections: [{ id: 'A', name: 'Main bus' }],
+  incomers: [{ id: 'IN1', name: 'Incomer-1 (TR-3)', source: 'Transformer', section: 'A', breaker: '3200 A 4P ACB', ratingA: 3200 }],
+  couplers: [],
+  feeders: [
+    Fd('RYB-01', 'Compressor-02 (630 A 4P isolator WP)', 'A', '630 A TP MCCB 55 kA, ELR + shunt trip', 630, '2×4C×185 + 2×1C×95 ECC', 60, 1.19, 325.0, 'Air compressors', 'Essential'),
+    Fd('RYB-02', 'Dryer-02 (40 A 4P isolator WP)', 'A', '40 A TP MCCB 55 kA, ELCB 40 A / 100 mA', 40, '4C×16 + 1C×16 ECC', 65, 0.96, 12.2, 'Air compressors', 'Essential'),
+    Fd('RYB-03', 'SMDB-1-LL (service block)', 'A', '125 A TP MCCB 55 kA', 125, '4C×50 + 1C×25 ECC', 20, 0.59, 63.72, 'Office / admin building', 'Essential'),
+    Fd('RYB-04', 'SMDB-GSW (glass storage warehouse)', 'A', '40 A TP MCCB 55 kA', 40, '4C×16 + 1C×16 ECC', 40, 0.75, 14.9, 'Warehouse / stores', 'Non-essential'),
+    Fd('RYB-05', 'SMDB-BBS (big bag storage)', 'A', '63 A TP MCCB 55 kA', 63, '4C×50 + 1C×25 ECC', 305, 3.24, 27.96, 'Warehouse / stores', 'Non-essential'),
+    Fd('RYB-06', 'Dosing / weighing / mixing (500 A 4P isolator WP)', 'A', '500 A TP MCCB 55 kA, ELR + shunt trip', 500, '2×4C×150 + 2×1C×95 ECC', 250, 3.90, 240.0, 'Process / production line', 'Essential'),
+    Fd('RYB-07', 'SMDB-BH (batch house)', 'A', '300 A TP MCCB 55 kA', 300, '4C×300 + 1C×150 ECC', 255, 3.31, 161.16, 'Process / production line', 'Essential'),
+    Fd('RYB-08', 'SMDB-PA (production area)', 'A', '500 A TP MCCB 55 kA', 500, '2×4C×185 + 2×1C×95 ECC', 100, 2.83, 247.95, 'Process / production line', 'Essential'),
+    Fd('RYB-09', 'Raw material silo loading (225 A 4P isolator WP)', 'A', '225 A TP MCCB 55 kA, ELR + shunt trip', 225, '4C×185 + 1C×95 ECC', 260, 3.53, 120.0, 'Process / production line', 'Non-essential'),
+    Fd('RYB-10', 'Roll earth system (500 A 4P isolator WP)', 'A', '500 A TP MCCB 55 kA, ELR + shunt trip', 500, '2×4C×185 + 2×1C×95 ECC', 265, 3.88, 260.0, 'Other', 'Essential'),
+    Fd('RYB-11', 'Boogie furnace-01 (225 A 4P isolator WP)', 'A', '225 A TP MCCB 55 kA, ELR + shunt trip', 225, '4C×120 + 1C×70 ECC', 170, 3.29, 120.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-12', 'Boogie furnace-02 (225 A 4P isolator WP)', 'A', '225 A TP MCCB 55 kA, ELR + shunt trip', 225, '4C×120 + 1C×70 ECC', 175, 3.38, 120.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-13', 'Capacitor bank', 'A', '1600 A TP ACB 55 kA', 1600, '7×1C×630 + 2×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential'),
+  ],
+};
 const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name = `LV Panel-${n}`) => ({
   id: `LV${n}`, name, transformer: tr, kva, substation: ss, dg, dgKva: dg ? 1650 : 0, volts: 415, pf: 0.9, configured: false, busbar: '',
   sections: [{ id: 'A', name: 'Section-A' }],
@@ -77,14 +100,20 @@ const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name 
   couplers: [], feeders: [],
 });
 export const DEFAULT_LV = { panels: [
-  LV1, LV2, stub(3, 'TR-3', 2000, 'SS-1', false), stub(7, 'TR-7', 2000, 'SS-1', false),
+  LV1, LV2, LV3, stub(7, 'TR-7', 2000, 'SS-1', false),
   stub(4, 'TR-4', 2000, 'SS-2', false), stub(5, 'TR-5', 2000, 'SS-2', false), stub(6, 'TR-6', 2000, 'SS-2', false), stub(8, 'TR-8', 2000, 'SS-2', false),
   stub(9, 'TR-9', 2000, 'SS-2', false), stub(10, 'TR-10', 2000, 'SS-2', false), stub(11, 'TR-11', 500, 'SS-2', false, 'Station / auxiliary panel'),
 ] };
 
 async function getPanels(): Promise<any[]> {
   const c: any = await HvConfig.findOne({ key: 'lv' }).lean();
-  return JSON.parse(JSON.stringify(c?.data?.panels || DEFAULT_LV.panels));
+  const defs: any[] = JSON.parse(JSON.stringify(DEFAULT_LV.panels));
+  if (!c?.data?.panels) return defs;
+  // saved layout wins, except "SLD pending" panels that now have drawing data in the defaults; new default panels are added
+  const saved: any[] = JSON.parse(JSON.stringify(c.data.panels));
+  const merged = saved.map(p => { const d = defs.find(x => x.id === p.id); return d && !p.configured && d.configured ? d : p; });
+  defs.forEach(d => { if (!merged.some(p => p.id === d.id)) merged.push(d); });
+  return merged;
 }
 async function savePanels(panels: any[], by: string) {
   const cur: any = await HvConfig.findOne({ key: 'lv' }).lean();
