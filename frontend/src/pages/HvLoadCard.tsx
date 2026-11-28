@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Zap, Plus, Trash2, RotateCcw, Save, AlertTriangle, CheckCircle2, Power, Settings2, Activity } from 'lucide-react';
+import { Zap, Plus, Trash2, RotateCcw, Save, AlertTriangle, CheckCircle2, Power, Settings2, Activity, FileText, Share2 } from 'lucide-react';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import { COMPANY_NAME, COMPANY_LOC } from '../config/dept';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { compsOf, defaultHvComps, type Comp } from '../utils/electricalBom';
@@ -242,6 +245,7 @@ function HvDetails({ cfg, lv }: { cfg: Cfg; lv: Record<string, LvTrLoad> }) {
 type Basis = 'latest' | 'peak' | 'mdl' | 'tcl' | 'lvest' | 'lvconn';
 const PRI_SHORT: Record<Prio, string> = { Critical: 'Critical', Essential: 'Essential', 'Non-essential': 'Non-essential' };
 function FailureView({ cfg, readings, lv }: { cfg: Cfg; readings: Reading[]; lv: Record<string, LvTrLoad> }) {
+  const { user } = useAuth();
   const hasLv = Object.keys(lv).length > 0;
   const [basis, setBasis] = useState<Basis>(readings.length ? 'latest' : hasLv ? 'lvest' : 'mdl');
   const [keep, setKeep] = useState<Set<Prio>>(new Set(PRIOS));      // priorities picked up through the bus coupler (all feeders of the failed incomer's bus)
@@ -305,6 +309,72 @@ function FailureView({ cfg, readings, lv }: { cfg: Cfg; readings: Reading[]; lv:
     st.groups.filter(g => g.status === 'ok').forEach(g => steps.push(`Watch ${g.fedBy!.code} ${g.fedBy!.name}: ${n1(g.amps)} A of ${g.fedBy!.capacityA} A (${n0(g.pct)}%)${g.pct > 100 ? ' — OVERLOADED, shed more load' : g.pct > 85 ? ' — high, monitor closely' : ''}.`));
     steps.push('When the failed incomer is restored: open the bus coupler FIRST, then close the incomer (never parallel two EWE incomers), then restore shed feeders one by one.');
   }
+
+  // ── Emergency switching instruction (PDF): what stays ON / OFF for the scenario on screen ──
+  const buildPdf = (): jsPDF => {
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const W = doc.internal.pageSize.getWidth(), now = new Date();
+    const when = now.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const basisName = ({ lvest: 'LV load card — estimated (demand factors)', lvconn: 'LV load card — connected', mdl: 'Design max. demand (MDL)', tcl: 'Total connected load (TCL)', latest: 'Latest reading', peak: 'Peak reading' } as Record<string, string>)[basis] || basis;
+    const head = (t: string, y: number) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(30, 41, 59); doc.text(t, 12, y); doc.setTextColor(0); };
+    const next = (gap = 7) => { let y = (doc as any).lastAutoTable.finalY + gap; if (y > 270) { doc.addPage(); y = 16; } return y; };
+    const onOff = (txt: string) => (d: any) => { if (d.section !== 'body') return; const v = String(d.cell.raw); if (d.column.dataKey === txt || d.column.index === Number(txt)) {
+      if (/^(ON|CLOSE)/.test(v)) { d.cell.styles.textColor = [21, 128, 61]; d.cell.styles.fontStyle = 'bold'; } else if (/^(OFF|OPEN|FAILED)/.test(v)) { d.cell.styles.textColor = [185, 28, 28]; d.cell.styles.fontStyle = 'bold'; } } };
+    // title block
+    doc.setFillColor(185, 28, 28); doc.rect(0, 0, W, 20, 'F');
+    doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.text('EMERGENCY SWITCHING INSTRUCTION', 12, 9);
+    doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.text(`${COMPANY_NAME} · ${cfg.voltageKv} kV switching station & LV panels · ${COMPANY_LOC}`, 12, 15); doc.setTextColor(0);
+    doc.setFontSize(9);
+    const failedTxt = cfg.incomers.filter(i => failed.has(i.id)).map(i => `${i.code} ${i.name}`).join(', ') || 'none';
+    const lines = [`Date / time: ${when}`, `Prepared by: ${user?.name || ''}`, `Failed incomer(s): ${failedTxt}`,
+      `Bus couplers: ${cfg.couplers.map(c => `${c.id} ${closed.has(c.id) ? 'CLOSE' : 'OPEN'}`).join(' · ')}`, `Load basis: ${basisName}`,
+      `Plant load ${n0(total)} kW · supplied ${n0(st.supplied)} kW · disconnected ${n0(total - st.supplied)} kW · through coupler ${n0(xferKept)} kW`];
+    lines.forEach((l, k) => doc.text(l, 12, 27 + k * 5));
+    // 1. HV breakers
+    let y = 27 + lines.length * 5 + 4; head('1. HV switchgear (11 kV) — breaker positions', y);
+    const hvRows: any[] = [];
+    cfg.buses.forEach(b => {
+      const g = st.busGroup[b.id];
+      cfg.incomers.filter(i => i.bus === b.id).forEach(i => { const mine = g?.fedBy?.id === i.id; hvRows.push([i.code, `${i.name} (incomer)`, b.name, failed.has(i.id) ? 'OFF — FAILED / OPEN' : mine ? 'ON' : 'OFF', mine ? n0(g.loadKw) : '0', mine ? `${n1(g.amps)} A · ${n0(g.pct)}%` : '']); });
+      cfg.feeders.filter(f => f.bus === b.id).forEach(f => { const on = !f.spare && !shed.has(f.code) && g?.status === 'ok' && load(f) > 0 || (!f.spare && !shed.has(f.code) && g?.status === 'ok' && !lv[f.transformer]);
+        const pk = keepOf(f); hvRows.push([f.code, `${f.name}${f.transformer ? ` -> ${f.transformer}` : ''}`, b.name, f.spare ? 'OFF (spare)' : on ? 'ON' : 'OFF', on ? n0(load(f)) : '0', f.spare ? '' : shed.has(f.code) ? 'feeder tripped (load shedding)' : g?.status !== 'ok' ? 'bus de-energised' : !on ? 'no LV load selected' : PRIOS.filter(p => pk.has(p)).map(p => p === 'Non-essential' ? 'Non-ess' : p).join(' + ')]); });
+    });
+    cfg.couplers.forEach(c => hvRows.push([c.id, `${c.name} (${c.between.map(x => cfg.buses.find(b => b.id === x)?.name).join(' <-> ')})`, '', closed.has(c.id) ? 'CLOSE' : 'OPEN', closed.has(c.id) ? n0(st.flows[c.id] || 0) : '', closed.has(c.id) ? 'bus coupler in line' : '']));
+    autoTable(doc, { startY: y + 2, head: [['Panel', 'Description', 'Bus', 'Position', 'Load kW', 'Remarks / loads connected']], body: hvRows, theme: 'grid',
+      styles: { fontSize: 8, cellPadding: 1.4 }, headStyles: { fillColor: [30, 41, 59] }, columnStyles: { 0: { cellWidth: 14, fontStyle: 'bold' }, 3: { cellWidth: 32 }, 4: { halign: 'right', cellWidth: 16 } }, margin: { left: 12, right: 12 }, didParseCell: onOff('3') });
+    // 2. LV breakers
+    y = next(); head('2. LV panels (415 V) — outgoing feeder breakers', y);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(100); doc.text('Keep the breakers marked ON closed; switch OFF (and keep OFF) the breakers marked OFF before the bus coupler is closed.', 12, y + 4.5); doc.setTextColor(0);
+    let first = true, nOn = 0, nOff = 0;
+    cfg.feeders.filter(f => f.transformer && lv[f.transformer]).forEach(f => {
+      const t = lv[f.transformer], g = st.busGroup[f.bus], live = g?.status === 'ok' && !shed.has(f.code), pk = keepOf(f);
+      const rows = t.feeders.map(x => { const on = live && pk.has(x.priority); on ? nOn++ : nOff++; const kw = basis === 'lvconn' ? x.conn : x.est;
+        return [x.code, x.name, x.priority === 'Non-essential' ? 'Non-ess' : x.priority, on ? 'ON' : 'OFF', on ? n1(kw) : '0']; });
+      const onKw = t.feeders.filter(x => live && pk.has(x.priority)).reduce((s2, x) => s2 + (basis === 'lvconn' ? x.conn : x.est), 0);
+      const yy = first ? y + 8 : next(5); first = false;
+      autoTable(doc, { startY: yy, head: [[{ content: `${f.transformer} · ${t.panel} — fed from HV ${f.code} (${cfg.buses.find(b => b.id === f.bus)?.name}) · ${live ? `${n0(onKw)} kW connected` : 'HV feeder OFF — whole panel OFF'}`, colSpan: 5 }], ['Feeder', 'Load', 'Priority', 'Breaker', 'kW']],
+        body: rows, theme: 'grid', styles: { fontSize: 7.6, cellPadding: 1.1 }, headStyles: { fillColor: live ? [71, 85, 105] : [185, 28, 28], fontSize: 8 }, margin: { left: 12, right: 12 },
+        columnStyles: { 0: { cellWidth: 16 }, 2: { cellWidth: 20 }, 3: { cellWidth: 16 }, 4: { cellWidth: 16, halign: 'right' } }, didParseCell: onOff('3') });
+    });
+    // 3. sequence
+    y = next(); head('3. Switching sequence', y); y += 2;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+    steps.forEach((s2, k) => { const wrapped = doc.splitTextToSize(`${k + 1}. ${s2.replace(/↔/g, '<->').replace(/→/g, '->').replace(/⚠\s*/g, 'WARNING: ')}`, W - 24); if (y + wrapped.length * 4 > 282) { doc.addPage(); y = 16; } doc.text(wrapped, 12, y + 4); y += wrapped.length * 4 + 1.5; });
+    // 4. sign-off
+    if (y > 250) { doc.addPage(); y = 16; }
+    y += 6; head(`Summary: LV breakers ON ${nOn} · OFF ${nOff}`, y); y += 10;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+    [['Prepared by', user?.name || ''], ['Approved by (Manager / Deputy)', ''], ['Carried out by (shift engineer)', '']].forEach(([l, v], k) => { const x = 12 + k * 63; doc.text(l, x, y); doc.line(x, y + 12, x + 56, y + 12); doc.setFontSize(8); doc.text(v || 'Name / signature / time', x, y + 16); doc.setFontSize(9); });
+    const pages = doc.getNumberOfPages();
+    for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(120); doc.text(`Emergency switching · ${when} · page ${i} of ${pages}`, W - 12, 292, { align: 'right' }); doc.setTextColor(0); }
+    return doc;
+  };
+  const pdfName = () => `Emergency_switching_${cfg.incomers.filter(i => failed.has(i.id)).map(i => i.code).join('_') || 'normal'}_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.pdf`;
+  const canShare = typeof navigator !== 'undefined' && !!(navigator as any).canShare && (() => { try { return (navigator as any).canShare({ files: [new File([new Blob(['x'])], 'x.pdf', { type: 'application/pdf' })] }); } catch { return false; } })();
+  const sharePdf = async () => {
+    const file = new File([buildPdf().output('blob')], pdfName(), { type: 'application/pdf' });
+    try { await (navigator as any).share({ files: [file], title: 'Emergency switching instruction', text: `Incomer failure: ${cfg.incomers.filter(i => failed.has(i.id)).map(i => i.code).join(', ')}` }); } catch { /* cancelled */ }
+  };
   return (
     <>
       <div className="glass-card" style={{ padding: '12px 16px', display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center', fontSize: 12 }}>
@@ -318,6 +388,8 @@ function FailureView({ cfg, readings, lv }: { cfg: Cfg; readings: Reading[]; lv:
         <div style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
           {manual && <button style={btn('#EFF6FF', '#BFDBFE', '#1D4ED8')} onClick={() => setManual(null)}><RotateCcw size={11}/> Use suggested couplers</button>}
           <button style={btn('#FFF7ED', '#FED7AA', '#C2410C')} onClick={suggestShed} disabled={!st.groups.some(g => g.pct > 100)}>Suggest load shedding</button>
+          <button style={btn('#B91C1C', '#B91C1C', '#fff')} disabled={!failed.size} title={failed.size ? 'PDF for the team: breakers ON / OFF, loads and switching sequence' : 'Tick a failed incomer first'} onClick={() => buildPdf().save(pdfName())}><FileText size={11}/> Emergency switching PDF</button>
+          {canShare && failed.size > 0 && <button style={btn('#fff', '#FCA5A5', '#B91C1C')} onClick={sharePdf}><Share2 size={11}/> Share</button>}
           {shed.size > 0 && <button style={btn('#fff', '#E2E8F0', '#334155')} onClick={() => setShed(new Set())}>Restore all feeders</button>}
         </div>
       </div>
