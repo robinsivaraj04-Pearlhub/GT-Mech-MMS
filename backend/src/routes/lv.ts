@@ -111,6 +111,24 @@ const LV4 = {
     Fd('RYB-08', 'Capacitor bank 825 kVAr (detuned, harmonic filter)', 'A', '2000 A TP ACB 55 kA', 2000, '11×1C×630 + 3×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 825 }),
   ],
 };
+// LV Panel-5 from the TR-5 LV SLD (Sub Station-2, no DG)
+const LV5 = {
+  id: 'LV5', name: 'LV Panel-5', transformer: 'TR-5', kva: 2000, substation: 'SS-2', dg: false, dgKva: 0, volts: 415, pf: 0.9, configured: true,
+  busbar: '415 V, 3200 A TPN+E, 55 kA, 1 section, tinned copper 3×10×80 mm, Form 4',
+  sections: [{ id: 'A', name: 'Main bus' }],
+  incomers: [{ id: 'IN1', name: 'Incomer-1 (TR-5)', source: 'Transformer', section: 'A', breaker: '3200 A 4P ACB', ratingA: 3200 }],
+  couplers: [],
+  feeders: [
+    Fd('RYB-01', 'Blower-1 (800 A 4P isolator WP)', 'A', '800 A TP MCCB 55 kA, ELR + shunt trip', 800, '2×4C×300 + 2×1C×150 ECC', 150, 2.78, 450.0, 'Process / production line', 'Essential'),
+    Fd('RYB-02', 'Blower-2 (800 A panel)', 'A', '800 A TP MCCB 55 kA, ELR + shunt trip', 800, '2×4C×300 + 2×1C×150 ECC', 144, 2.68, 450.0, 'Process / production line', 'Essential'),
+    Fd('RYB-03', 'Blower-3 (630 A panel)', 'A', '630 A TP MCCB 55 kA, ELR + shunt trip', 630, '2×4C×185 + 2×1C×95 ECC', 143, 2.62, 315.0, 'Process / production line', 'Essential'),
+    Fd('RYB-04', 'SMDB-ETP/RO', 'A', '200 A TP MCCB 55 kA', 200, '2×4C×300 + 2×1C×150 ECC', 198, 3.49, 112.8, 'Pumps / cooling water', 'Essential'),
+    Fd('RYB-05', 'Solar glass washing machine pump (40 A 4P isolator WP)', 'A', '40 A TP MCCB 55 kA, ELCB 40 A / 30 mA', 40, '4C×50 + 1C×25 ECC', 200, 3.77, 15.0, 'Pumps / cooling water', 'Non-essential'),
+    Fd('RYB-06', 'Tempering oven-2 – furnace bottom heater (1000 A 4P isolator WP)', 'A', '1000 A TP ACB 55 kA', 1000, '7×1C×630 + 2×1C×300 ECC', 180, 1.02, 479.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-07', 'Tempering oven-3 – furnace top heater (800 A 4P isolator WP)', 'A', '800 A TP MCCB 55 kA', 800, '7×1C×630 + 2×1C×300 ECC', 170, 3.53, 446.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-08', 'Capacitor bank 950 kVAr (detuned, harmonic filter)', 'A', '2000 A TP ACB 55 kA', 2000, '11×1C×630 + 3×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 950 }),
+  ],
+};
 const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name = `LV Panel-${n}`) => ({
   id: `LV${n}`, name, transformer: tr, kva, substation: ss, dg, dgKva: dg ? 1650 : 0, volts: 415, pf: 0.9, configured: false, busbar: '',
   sections: [{ id: 'A', name: 'Section-A' }],
@@ -119,7 +137,7 @@ const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name 
 });
 export const DEFAULT_LV = { panels: [
   LV1, LV2, LV3, stub(7, 'TR-7', 2000, 'SS-1', false),
-  LV4, stub(5, 'TR-5', 2000, 'SS-2', false), stub(6, 'TR-6', 2000, 'SS-2', false), stub(8, 'TR-8', 2000, 'SS-2', false),
+  LV4, LV5, stub(6, 'TR-6', 2000, 'SS-2', false), stub(8, 'TR-8', 2000, 'SS-2', false),
   stub(9, 'TR-9', 2000, 'SS-2', false), stub(10, 'TR-10', 2000, 'SS-2', false), stub(11, 'TR-11', 500, 'SS-2', false, 'Station / auxiliary panel'),
 ] };
 
