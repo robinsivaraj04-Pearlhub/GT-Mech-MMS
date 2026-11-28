@@ -41,6 +41,7 @@ export default defineConfig(({ mode }) => {
           ],
         },
         workbox: {
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5 MB — large bundle due to jsPDF
           globPatterns: ['**/*.{js,css,html,svg,ico}'],
           runtimeCaching: [
             {
