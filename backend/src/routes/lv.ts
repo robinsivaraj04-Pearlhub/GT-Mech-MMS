@@ -243,6 +243,31 @@ async function savePanels(panels: any[], by: string) {
 }
 
 router.get('/config', async (_req, res) => res.json({ panels: await getPanels() }));
+
+// Energy-cost settings for the Area Load Card: EWE tariff classes, operating hours, default demand factor
+export const DEFAULT_LV_SETTINGS = {
+  hoursPerDay: 24, daysPerMonth: 30, defaultDf: 0.7, classBasis: 'monthly', method: 'class',
+  tariff: [
+    { cls: 'A', min: 0, max: 264000, fils: 45 }, { cls: 'A', min: 264001, max: 528000, fils: 42 }, { cls: 'B', min: 528001, max: 2640000, fils: 40 },
+    { cls: 'C', min: 2640001, max: 5280000, fils: 38 }, { cls: 'D', min: 5280001, max: 10000000, fils: 35 }, { cls: 'E', min: 10000001, max: 20000000, fils: 32 },
+    { cls: 'F', min: 20000001, max: 30000000, fils: 29 }, { cls: 'G', min: 30000001, max: 999999999, fils: 26 },
+  ],
+};
+router.get('/settings', async (_req, res) => {
+  const c: any = await HvConfig.findOne({ key: 'lv-settings' }).lean();
+  res.json({ ...DEFAULT_LV_SETTINGS, ...(c?.data || {}), updatedBy: c?.updatedBy || '' });
+});
+router.put('/settings', async (req, res) => {
+  if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can change the tariff / energy settings' });
+  const b = req.body || {}, n = (v: any) => Number(v);
+  const tariff = Array.isArray(b.tariff) ? b.tariff.map((t: any) => ({ cls: String(t.cls || '').trim(), min: n(t.min), max: n(t.max), fils: n(t.fils) })) : DEFAULT_LV_SETTINGS.tariff;
+  if (!tariff.length || tariff.some((t: any) => !t.cls || isNaN(t.min) || isNaN(t.max) || isNaN(t.fils) || t.max < t.min || t.fils <= 0)) return res.status(400).json({ message: 'Check the tariff rows (class, min, max, fils / kWh)' });
+  const data = { hoursPerDay: Math.min(24, Math.max(0, n(b.hoursPerDay) || 24)), daysPerMonth: Math.min(31, Math.max(1, n(b.daysPerMonth) || 30)),
+    defaultDf: Math.min(1, Math.max(0, isNaN(n(b.defaultDf)) ? 0.7 : n(b.defaultDf))), classBasis: b.classBasis === 'yearly' ? 'yearly' : 'monthly', method: b.method === 'slab' ? 'slab' : 'class', tariff };
+  const by = await who(req), cur: any = await HvConfig.findOne({ key: 'lv-settings' }).lean();
+  if (cur) await HvConfig.findByIdAndUpdate(String(cur._id), { $set: { data, updatedBy: by } }); else await HvConfig.create({ key: 'lv-settings', data, updatedBy: by });
+  res.json({ ...data, updatedBy: by });
+});
 router.put('/config/:panel', async (req, res) => {
   if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can change an LV panel layout' });
   const p = req.body || {};
