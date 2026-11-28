@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Zap, Plus, Trash2, Download, RotateCcw, Save, AlertTriangle, CheckCircle2, Settings2, History, Activity, Fuel, Building2 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { Zap, Plus, Trash2, RotateCcw, Save, AlertTriangle, CheckCircle2, Settings2, Activity, Fuel, Building2 } from 'lucide-react';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
-import { PRIORITIES, PRI_C, SQ3, n0, n1, fmtDT, localNow, pctC, chip, btn, inp, kwOf, ampOf, type Val } from './HvLoadCard';
+import { compsOf, defaultLvComps, type Comp } from '../utils/electricalBom';
+import ComponentEditor, { compSummary } from '../components/energy/ComponentEditor';
+import { PRIORITIES, PRI_C, SQ3, n0, n1, fmtDT, pctC, chip, btn, inp, kwOf, ampOf, type Val } from './HvLoadCard';
 
 // Energy → LV Load Card: one 415 V panel per transformer (SS-1 / SS-2), transformer + DG incomers, bus sections, bus coupler, outgoing feeders
 
 interface Section { id: string; name: string }
-interface Inc { id: string; name: string; source: 'Transformer' | 'DG'; section: string; breaker: string; ratingA: number }
-interface Cpl { id: string; name: string; between: [string, string]; breaker: string; ratingA: number; normally: 'Open' | 'Closed' }
-interface Fdr { code: string; name: string; section: string; breaker: string; ratingA: number; cable: string; lengthM: number; vdPct: number; connectedKw: number; loadType: string; priority: string; area: string; spare: boolean; kvar?: number }
+interface Inc { id: string; name: string; source: 'Transformer' | 'DG'; section: string; breaker: string; ratingA: number; components?: Comp[] }
+interface Cpl { id: string; name: string; between: [string, string]; breaker: string; ratingA: number; normally: 'Open' | 'Closed'; components?: Comp[] }
+interface Fdr { code: string; name: string; section: string; breaker: string; ratingA: number; cable: string; lengthM: number; vdPct: number; connectedKw: number; loadType: string; priority: string; area: string; spare: boolean; kvar?: number; components?: Comp[] }
 interface GenLoad { tcl: number; df: number; md: number; pf: number; kva: number }
 interface Panel { id: string; name: string; transformer: string; kva: number; substation: string; dg: boolean; dgName?: string; dgKva: number; trDetails?: string; location?: string; drawingTotalKw?: number; genLoad?: GenLoad; volts: number; pf: number; configured: boolean; busbar: string; sections: Section[]; incomers: Inc[]; couplers: Cpl[]; feeders: Fdr[] }
 interface Reading { id: string; panel: string; at: string; shift: string; takenBy: string; volts?: number; incomers: Record<string, Val>; feeders: Record<string, Val>; couplers: Record<string, string>; remarks: string; recordedBy: string; recordedById: string }
@@ -122,22 +123,19 @@ function LvSld({ p, st, on, closed, shed, inc, fdr, onIncomer, onCoupler, onFeed
   );
 }
 
-type Tab = 'live' | 'entry' | 'dg' | 'feeders' | 'history';
+type Tab = 'live' | 'dg' | 'feeders';
 export default function LvLoadCard() {
   const { user } = useAuth();
   const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
-  const canEnter = isManager || user?.role === 'shift_engineer';
   const [panels, setPanels] = useState<Panel[]>([]);
-  const [readings, setReadings] = useState<Reading[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [pid, setPid] = useState('LV1');
   const [tab, setTab] = useState<Tab>('live');
-  const [selId, setSelId] = useState('');
   const load = async () => {
     setLoading(true); setError('');
-    try { const [c, r] = await Promise.all([apiFetch('/api/lv/config'), apiFetch('/api/lv/readings')]); setPanels(c.panels); setReadings(r); }
+    try { setPanels((await apiFetch('/api/lv/config')).panels); }
     catch (e: any) { setError(e?.message || 'Could not load the LV load card'); } finally { setLoading(false); }
   };
   useEffect(() => { load(); }, []);
@@ -145,11 +143,8 @@ export default function LvLoadCard() {
   if (loading) return <div className="glass-card" style={{ padding: 30, textAlign: 'center', color: '#64748B' }}>Loading LV load card…</div>;
   const p = panels.find(x => x.id === pid) || panels[0];
   if (error || !p) return <div className="glass-card" style={{ padding: 30, textAlign: 'center', color: '#B91C1C' }}>{error || 'No LV panels'}<div style={{ marginTop: 10 }}><button className="btn-secondary" onClick={load}>Retry</button></div></div>;
-  const pr = readings.filter(r => r.panel === p.id);
-  const sel = pr.find(r => r.id === selId) || pr[0];
-  const latestKw = (x: Panel) => { const r = readings.find(y => y.panel === x.id); return r ? x.incomers.reduce((a, i) => a + (kwOf(r.incomers[i.id], kv(x, r), x.pf) || 0), 0) : undefined; };
-  const TABS: [Tab, string, JSX.Element][] = [['live', 'Load card', <Activity size={14}/>], ['entry', 'Enter reading', <Plus size={14}/>], ['dg', p.dg ? 'Transformer / DG changeover' : 'Incomer / coupler study', <Fuel size={14}/>],
-    ['feeders', 'Feeders & load types', <Settings2 size={14}/>], ['history', 'Reading history', <History size={14}/>]];
+  const TABS: [Tab, string, JSX.Element][] = [['live', 'SLD & feeder details', <Activity size={14}/>], ['dg', p.dg ? 'Transformer / DG changeover' : 'Incomer / coupler study', <Fuel size={14}/>],
+    ['feeders', 'Feeders & components', <Settings2 size={14}/>]];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="glass-card" style={{ padding: '14px 18px' }}>
@@ -159,10 +154,10 @@ export default function LvLoadCard() {
         </div>
         {['SS-1', 'SS-2'].map(ss => <div key={ss} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
           <span style={{ width: 92, fontSize: 11, fontWeight: 800, color: SS_C[ss][1] }}>Sub Station-{ss.slice(3)}</span>
-          {panels.filter(x => x.substation === ss).map(x => { const k = latestKw(x); return <button key={x.id} onClick={() => { setPid(x.id); setSelId(''); }}
+          {panels.filter(x => x.substation === ss).map(x => { return <button key={x.id} onClick={() => setPid(x.id)}
             style={{ padding: '5px 10px', borderRadius: 8, cursor: 'pointer', border: `1.5px solid ${x.id === p.id ? SS_C[ss][1] : '#E2E8F0'}`, background: x.id === p.id ? SS_C[ss][0] : '#fff', textAlign: 'left' }}>
             <div style={{ fontSize: 12, fontWeight: 800, color: '#1E293B' }}>{x.transformer} {x.dg && <span style={{ fontSize: 9, color: '#B45309', fontWeight: 800 }}>+{x.dgName || 'DG'}</span>}</div>
-            <div style={{ fontSize: 10, color: x.configured ? '#64748B' : '#D97706' }}>{x.configured ? (k !== undefined ? `${n0(k)} kW` : `${x.feeders.length} feeders`) : 'SLD pending'}</div></button>; })}
+            <div style={{ fontSize: 10, color: x.configured ? '#64748B' : '#D97706' }}>{x.configured ? `${x.feeders.length} feeders · ${n0(x.feeders.reduce((a, f) => a + f.connectedKw, 0))} kW` : 'SLD pending'}</div></button>; })}
         </div>)}
       </div>
       <div className="glass-card" style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -170,19 +165,16 @@ export default function LvLoadCard() {
           <div style={{ fontSize: 11, color: '#64748B' }}>{p.busbar || 'Busbar details not entered'} · {p.feeders.length} outgoing feeders · connected {n0(p.feeders.reduce((a, f) => a + f.connectedKw, 0))} kW{p.drawingTotalKw ? ` (drawing total ${n1(p.drawingTotalKw)} kW)` : ''}{p.location ? ` · ${p.location}` : ''}</div>
           {(p.trDetails || p.dg) && <div style={{ fontSize: 11, color: '#64748B' }}>{p.trDetails}{p.dg ? `${p.trDetails ? ' · ' : ''}${p.dgName || 'DG'} ${p.dgKva ? p.dgKva + ' kVA' : ''} 415 V` : ''}{p.genLoad ? ` · Generator load: TCL ${n1(p.genLoad.tcl)} kW × DF ${p.genLoad.df} = MD ${n1(p.genLoad.md)} kW, PF ${p.genLoad.pf} → ${n1(p.genLoad.kva)} kVA` : ''}</div>}</div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 3, background: '#F1F5F9', padding: 3, borderRadius: 8, flexWrap: 'wrap' }}>
-          {TABS.filter(([k]) => k !== 'entry' || canEnter).map(([k, t, ic]) => <button key={k} onClick={() => setTab(k)} style={{ padding: '6px 11px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5, background: tab === k ? '#fff' : 'transparent', color: tab === k ? '#1E293B' : '#64748B' }}>{ic}{t}</button>)}
+          {TABS.map(([k, t, ic]) => <button key={k} onClick={() => setTab(k)} style={{ padding: '6px 11px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5, background: tab === k ? '#fff' : 'transparent', color: tab === k ? '#1E293B' : '#64748B' }}>{ic}{t}</button>)}
         </div>
       </div>
       {!p.configured && tab !== 'feeders' && <div className="glass-card" style={{ padding: '10px 16px', background: '#FFFBEB', border: '1px solid #FDE68A', color: '#92400E', fontSize: 12 }}>
-        The LV single-line diagram for {p.transformer} is not entered yet.{isManager ? ' Add its sections, incomers and feeders in “Feeders & load types”.' : ''}</div>}
-      {tab === 'live' && <Live p={p} pr={pr} sel={sel} setSelId={setSelId} goEntry={canEnter && p.feeders.length ? () => setTab('entry') : undefined}/>}
-      {tab === 'entry' && canEnter && <Entry key={p.id} p={p} last={pr[0]} saving={saving} onSave={b => call(async () => { const r = await apiFetch('/api/lv/readings', { method: 'POST', body: JSON.stringify(b) }); setReadings(x => [r, ...x].sort((a, c) => +new Date(c.at) - +new Date(a.at))); setSelId(r.id); setTab('live'); })}/>}
-      {tab === 'dg' && <Study key={p.id} p={p} pr={pr}/>}
+        The LV single-line diagram for {p.transformer} is not entered yet.{isManager ? ' Add its sections, incomers and feeders in “Feeders & components”.' : ''}</div>}
+      {tab === 'live' && <LvDetails p={p}/>}
+      {tab === 'dg' && <Study key={p.id} p={p} pr={[]}/>}
       {tab === 'feeders' && <Layout key={p.id} p={p} isManager={isManager} saving={saving}
         onSave={x => call(async () => setPanels((await apiFetch(`/api/lv/config/${p.id}`, { method: 'PUT', body: JSON.stringify(x) })).panels))}
         onReset={() => call(async () => { if (!confirm(`Reset ${p.name} to its default layout?`)) return; setPanels((await apiFetch(`/api/lv/config/${p.id}/reset`, { method: 'POST' })).panels); })}/>}
-      {tab === 'history' && <Hist p={p} pr={pr} canDel={r => isManager || r.recordedById === user?.id} onView={r => { setSelId(r.id); setTab('live'); }}
-        onDelete={r => call(async () => { if (!confirm(`Delete the reading of ${fmtDT(r.at)}?`)) return; await apiFetch(`/api/lv/readings/${r.id}`, { method: 'DELETE' }); setReadings(x => x.filter(y => y.id !== r.id)); })}/>}
     </div>
   );
 }
@@ -192,94 +184,35 @@ const normalClosed = (p: Panel) => new Set(p.couplers.filter(c => c.normally ===
 const kpi = (l: string, v: string, s: string, c: string) => <div key={l} className="glass-card" style={{ padding: '10px 14px', borderLeft: `4px solid ${c}` }}><div style={{ fontSize: 11, color: '#64748B', fontWeight: 600 }}>{l}</div><div style={{ fontSize: 19, fontWeight: 800 }}>{v}</div><div style={{ fontSize: 11, color: c, fontWeight: 700 }}>{s}</div></div>;
 const grid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 };
 
-function Live({ p, pr, sel, setSelId, goEntry }: { p: Panel; pr: Reading[]; sel?: Reading; setSelId: (s: string) => void; goEntry?: () => void }) {
-  if (!sel) return <div className="glass-card" style={{ padding: 18 }}>
-    <div style={{ textAlign: 'center', color: '#64748B', marginBottom: 12 }}>No readings for {p.name} yet — showing connected load from the drawing.{goEntry && <> <button className="btn-primary" onClick={goEntry} style={{ marginLeft: 8 }}>Enter the first reading</button></>}</div>
-    {p.feeders.length > 0 && <LvSld p={p} on={normalOn(p)} closed={normalClosed(p)} inc={() => ({ note: 'no reading' })} fdr={f => ({ kw: f.connectedKw || undefined, note: 'connected' })}/>}</div>;
-  const K = kv(p, sel), prev = pr[pr.findIndex(r => r.id === sel.id) + 1];
-  const fk = (f: Fdr) => kwOf(sel.feeders[f.code], K, p.pf), fa = (f: Fdr) => { const v = sel.feeders[f.code]; return v?.a ?? (fk(f) !== undefined ? ampOf(fk(f)!, K, v?.pf ?? p.pf) : undefined); };
-  const ik = (i: Inc) => kwOf(sel.incomers[i.id], K, p.pf), ia = (i: Inc) => { const v = sel.incomers[i.id]; return v?.a ?? (ik(i) !== undefined ? ampOf(ik(i)!, K, v?.pf ?? p.pf) : undefined); };
-  const on = new Set(p.incomers.filter(i => (ik(i) || 0) > 0).map(i => i.id));
-  const closed = new Set(p.couplers.filter(c => (sel.couplers?.[c.id] || c.normally) === 'Closed').map(c => c.id));
-  const st = supply(p, on, closed, f => fk(f) || 0, new Set());
-  const ti = p.incomers.reduce((a, i) => a + (ik(i) || 0), 0), tf = p.feeders.reduce((a, f) => a + (fk(f) || 0), 0);
-  const trI = p.incomers.filter(i => i.source === 'Transformer').reduce((a, i) => a + (ik(i) || 0), 0), dgI = ti - trI;
-  const dk = (a?: Val, b?: Val) => a?.kwh !== undefined && b?.kwh !== undefined ? a.kwh - b.kwh : undefined;
+function LvDetails({ p }: { p: Panel }) {
+  const conn = p.feeders.reduce((a, f) => a + f.connectedKw, 0), kvar = p.feeders.reduce((a, f) => a + (f.kvar || 0), 0);
+  const md = p.genLoad?.md ?? conn * 0.7;
+  const fc = (f: Fdr) => compsOf(f, () => defaultLvComps(f));
+  const cableM = p.feeders.reduce((a, f) => a + (f.lengthM || 0), 0);
+  if (!p.feeders.length) return null;
   return (
     <>
-      <div className="glass-card" style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12 }}>
-        <b>Reading:</b><select value={sel.id} onChange={e => setSelId(e.target.value)} style={{ ...inp, width: 'auto' }}>{pr.map(r => <option key={r.id} value={r.id}>{fmtDT(r.at)}{r.shift ? ` · ${r.shift}` : ''}{r.takenBy ? ` · ${r.takenBy}` : ''}</option>)}</select>
-        <span style={{ color: '#64748B' }}>{n0(K * 1000)} V{p.couplers.map(c => ` · ${c.id} ${sel.couplers?.[c.id] || c.normally}`).join('')}</span>
-        {sel.remarks && <span style={{ color: '#B45309' }}>Remarks: {sel.remarks}</span>}
-        {goEntry && <button className="btn-primary" onClick={goEntry} style={{ marginLeft: 'auto', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Plus size={13}/> New reading</button>}
-      </div>
       <div style={grid}>
-        {kpi('Total load', `${n0(ti)} kW`, `${n0(ampOf(ti, K, p.pf))} A @ ${n0(K * 1000)} V`, '#0369A1')}
-        {kpi(`${p.transformer} loading`, `${n0(trI / p.pf / p.kva * 100)}%`, `${n0(trI)} kW of ${p.kva} kVA`, pctC(trI / p.pf / p.kva * 100))}
-        {p.dg && kpi('On DG', `${n0(dgI)} kW`, p.dgKva ? `${n0(dgI / p.pf / p.dgKva * 100)}% of ${p.dgKva} kVA` : 'DG kVA not set', dgI ? '#D97706' : '#64748B')}
-        {kpi('Feeders total', `${n0(tf)} kW`, ti ? `difference ${n0(ti - tf)} kW (${n1((ti - tf) / ti * 100)}%)` : '', Math.abs(ti - tf) > ti * 0.05 ? '#D97706' : '#15803D')}
-        {kpi('Connected load', `${n0(p.feeders.reduce((a, f) => a + f.connectedKw, 0))} kW`, `running ${n0(tf / (p.feeders.reduce((a, f) => a + f.connectedKw, 0) || 1) * 100)}% of connected`, '#7C3AED')}
+        {kpi('Connected load', `${n0(conn)} kW`, `${p.feeders.length} outgoing feeders`, '#0369A1')}
+        {kpi('Max. demand (est.)', `${n0(md)} kW`, `${p.genLoad ? 'from generator schedule' : 'connected × 0.7'} · ${n0(md / p.pf / p.kva * 100)}% of ${p.kva} kVA`, pctC(md / p.pf / p.kva * 100))}
+        {p.dg && kpi(`${p.dgName || 'DG'} rating`, `${p.dgKva || '?'} kVA`, p.dgKva ? `max. demand = ${n0(md / p.pf / p.dgKva * 100)}% of DG` : 'enter DG kVA', '#D97706')}
+        {kpi('Capacitor bank', kvar ? `${n0(kvar)} kVAr` : '—', 'detuned, harmonic filter', '#7C3AED')}
+        {kpi('Feeder cable route', `${n0(cableM)} m`, 'sum of feeder lengths', '#15803D')}
       </div>
-      <div className="glass-card" style={{ padding: 14 }}><LvSld p={p} st={st} on={on} closed={closed} inc={i => ({ kw: ik(i), a: ia(i), note: 'no reading' })} fdr={f => ({ kw: fk(f), a: fa(f) })}/></div>
+      <div className="glass-card" style={{ padding: 14 }}><LvSld p={p} on={normalOn(p)} closed={normalClosed(p)} inc={i => ({ note: i.source === 'DG' ? 'standby' : 'normal supply' })} fdr={f => ({ kw: f.connectedKw || undefined, note: 'connected' })}/></div>
       <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
-        <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 1100 }}>
-          <thead><tr><th>Feeder</th><th>Name</th><th>Section</th><th>Load type</th><th>Breaker</th><th style={{ textAlign: 'right' }}>Current A</th><th style={{ textAlign: 'right' }}>Breaker %</th><th style={{ textAlign: 'right' }}>PF</th><th style={{ textAlign: 'right' }}>Load kW</th><th style={{ textAlign: 'right' }}>Connected kW</th><th style={{ textAlign: 'right' }}>kWh meter</th><th style={{ textAlign: 'right' }}>kWh since last</th></tr></thead>
+        <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 1250 }}>
+          <thead><tr><th>Feeder</th><th>Name</th><th>Section</th><th>Load type</th><th>Breaker</th><th>Cable</th><th style={{ textAlign: 'right' }}>Length m</th><th style={{ textAlign: 'right' }}>VD %</th><th style={{ textAlign: 'right' }}>Connected kW</th><th>Components (make)</th></tr></thead>
           <tbody>
-            {p.incomers.map(i => { const v = sel.incomers[i.id], a = ia(i), d = dk(v, prev?.incomers[i.id]); return <tr key={i.id} style={{ background: i.source === 'DG' ? '#FFFBEB' : '#F0F9FF' }}>
-              <td><b>{i.id}</b></td><td><b>{i.name}</b></td><td>{p.sections.find(s => s.id === i.section)?.name}</td><td>{i.source === 'DG' ? 'DG supply' : 'Transformer supply'}</td><td>{i.breaker}</td>
-              <td style={{ textAlign: 'right', fontWeight: 700 }}>{a !== undefined ? n0(a) : '—'}</td><td style={{ textAlign: 'right', color: a !== undefined ? pctC(a / i.ratingA * 100) : undefined, fontWeight: 700 }}>{a !== undefined ? `${n0(a / i.ratingA * 100)}%` : ''}</td><td style={{ textAlign: 'right' }}>{v?.pf ?? ''}</td>
-              <td style={{ textAlign: 'right', fontWeight: 800 }}>{ik(i) !== undefined ? n0(ik(i)!) : '—'}</td><td/><td style={{ textAlign: 'right' }}>{v?.kwh !== undefined ? n0(v.kwh) : ''}</td><td style={{ textAlign: 'right' }}>{d !== undefined ? n0(d) : ''}</td></tr>; })}
-            {p.feeders.map(f => { const v = sel.feeders[f.code], a = fa(f), d = dk(v, prev?.feeders[f.code]); return <tr key={f.code}>
-              <td>{f.code}</td><td>{f.name}{f.area && <div style={{ fontSize: 10, color: '#64748B' }}>{f.area}</div>}</td><td style={{ whiteSpace: 'nowrap' }}>{p.sections.find(s => s.id === f.section)?.name}</td><td>{f.loadType} {chip(f.priority, PRI_C[f.priority] || PRI_C.Essential)}</td><td>{f.breaker}</td>
-              <td style={{ textAlign: 'right' }}>{a !== undefined ? n0(a) : '—'}</td><td style={{ textAlign: 'right', color: a !== undefined && f.ratingA ? pctC(a / f.ratingA * 100) : undefined, fontWeight: 700 }}>{a !== undefined && f.ratingA ? `${n0(a / f.ratingA * 100)}%` : ''}</td><td style={{ textAlign: 'right' }}>{v?.pf ?? ''}</td>
-              <td style={{ textAlign: 'right', fontWeight: 700 }}>{fk(f) !== undefined ? n0(fk(f)!) : '—'}</td><td style={{ textAlign: 'right', color: '#64748B' }}>{f.connectedKw ? n1(f.connectedKw) : ''}</td><td style={{ textAlign: 'right' }}>{v?.kwh !== undefined ? n0(v.kwh) : ''}</td><td style={{ textAlign: 'right' }}>{d !== undefined ? n0(d) : ''}</td></tr>; })}
+            {p.incomers.map(i => <tr key={i.id} style={{ background: i.source === 'DG' ? '#FFFBEB' : '#F0F9FF' }}><td><b>{i.id}</b></td><td><b>{i.name}</b></td><td style={{ whiteSpace: 'nowrap' }}>{p.sections.find(s => s.id === i.section)?.name}</td><td>{i.source === 'DG' ? 'DG supply' : 'Transformer supply'}</td><td>{i.breaker}</td><td/><td/><td/><td/><td style={{ fontSize: 11, color: '#475569' }}>{compSummary(compsOf(i, () => defaultLvComps(i)))}</td></tr>)}
+            {p.couplers.map(c => <tr key={c.id} style={{ background: '#F8FAFC' }}><td><b>{c.id}</b></td><td>{c.name} (normally {c.normally.toLowerCase()})</td><td>{c.between.join(' ↔ ')}</td><td>Bus coupler</td><td>{c.breaker}</td><td/><td/><td/><td/><td style={{ fontSize: 11, color: '#475569' }}>{compSummary(compsOf(c, () => defaultLvComps(c)))}</td></tr>)}
+            {p.feeders.map(f => <tr key={f.code}><td>{f.code}</td><td>{f.name}{f.area && <div style={{ fontSize: 10, color: '#64748B' }}>{f.area}</div>}</td><td style={{ whiteSpace: 'nowrap' }}>{p.sections.find(s => s.id === f.section)?.name}</td><td>{f.loadType} {chip(f.priority, PRI_C[f.priority] || PRI_C.Essential)}</td>
+              <td>{f.breaker}</td><td>{f.cable}</td><td style={{ textAlign: 'right' }}>{f.lengthM || ''}</td><td style={{ textAlign: 'right', color: f.vdPct > 3.5 ? '#D97706' : undefined }}>{f.vdPct || ''}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{f.connectedKw ? n1(f.connectedKw) : f.kvar ? `${f.kvar} kVAr` : ''}</td>
+              <td style={{ fontSize: 11, color: '#475569' }}>{compSummary(fc(f))}</td></tr>)}
           </tbody>
         </table>
       </div>
     </>
-  );
-}
-
-type Row = { a: string; kw: string; pf: string; kwh: string };
-const BR: Row = { a: '', kw: '', pf: '', kwh: '' };
-function Entry({ p, last, saving, onSave }: { p: Panel; last?: Reading; saving: boolean; onSave: (b: any) => void }) {
-  const [at, setAt] = useState(localNow()); const [shift, setShift] = useState(''); const [takenBy, setTakenBy] = useState(''); const [remarks, setRemarks] = useState('');
-  const [volts, setVolts] = useState(String(p.volts || 415));
-  const [cpl, setCpl] = useState<Record<string, string>>(Object.fromEntries(p.couplers.map(c => [c.id, last?.couplers?.[c.id] || c.normally])));
-  const [rows, setRows] = useState<Record<string, Row>>({});
-  const r = (k: string) => rows[k] || BR;
-  const set = (k: string, f: keyof Row, v: string) => setRows(x => ({ ...x, [k]: { ...(x[k] || BR), [f]: v } }));
-  const toVal = (x: Row): Val => Object.fromEntries((['a', 'kw', 'pf', 'kwh'] as const).filter(f => x[f] !== '' && !isNaN(Number(x[f]))).map(f => [f, Number(x[f])]));
-  const calc = (k: string) => kwOf(toVal(r(k)), (Number(volts) || 415) / 1000, p.pf);
-  const num = (k: string, f: keyof Row, ph?: string) => <input type="number" step="any" min={0} value={r(k)[f]} placeholder={ph} onChange={e => set(k, f, e.target.value)} style={{ ...inp, textAlign: 'right' }}/>;
-  const lastKwh = (v?: Val) => v?.kwh !== undefined ? `last ${n0(v.kwh)}` : '';
-  const ti = p.incomers.reduce((a, i) => a + (calc(i.id) || 0), 0), tf = p.feeders.reduce((a, f) => a + (calc(f.code) || 0), 0);
-  if (!p.feeders.length) return <div className="glass-card" style={{ padding: 24, textAlign: 'center', color: '#64748B' }}>Add the feeders of {p.name} first (Feeders & load types).</div>;
-  return (
-    <div className="glass-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div style={{ ...grid, fontSize: 12 }}>
-        <label>Date & time *<input type="datetime-local" value={at} onChange={e => setAt(e.target.value)} style={inp}/></label>
-        <label>Shift<select value={shift} onChange={e => setShift(e.target.value)} style={inp}><option value="">—</option>{['Morning', 'Evening', 'Night', 'Day', 'General'].map(s => <option key={s}>{s}</option>)}</select></label>
-        <label>Taken by<input value={takenBy} onChange={e => setTakenBy(e.target.value)} placeholder="(me)" style={inp}/></label>
-        <label>Bus voltage (V)<input type="number" value={volts} onChange={e => setVolts(e.target.value)} style={inp}/></label>
-        {p.couplers.map(c => <label key={c.id}>{c.id} bus coupler<select value={cpl[c.id]} onChange={e => setCpl(x => ({ ...x, [c.id]: e.target.value }))} style={inp}><option>Open</option><option>Closed</option></select></label>)}
-      </div>
-      <div style={{ fontSize: 11, color: '#64748B' }}>Enter the current (A) — kW = √3 × V × A × PF (PF {p.pf} if blank). If the meter shows kW, type it. Leave the DG incomer blank when it is off.</div>
-      <div style={{ overflow: 'auto' }}>
-        <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 880 }}>
-          <thead><tr><th>Feeder</th><th>Name</th><th>Load type</th><th style={{ width: 90 }}>Current A</th><th style={{ width: 90 }}>kW (meter)</th><th style={{ width: 70 }}>PF</th><th style={{ width: 130 }}>kWh meter</th><th style={{ textAlign: 'right', width: 80 }}>Load kW</th></tr></thead>
-          <tbody>
-            {p.incomers.map(i => <tr key={i.id} style={{ background: i.source === 'DG' ? '#FFFBEB' : '#F0F9FF' }}><td><b>{i.id}</b></td><td><b>{i.name}</b></td><td>{i.source} · {i.ratingA} A</td><td>{num(i.id, 'a')}</td><td>{num(i.id, 'kw')}</td><td>{num(i.id, 'pf', String(p.pf))}</td><td>{num(i.id, 'kwh', lastKwh(last?.incomers?.[i.id]))}</td><td style={{ textAlign: 'right', fontWeight: 800 }}>{calc(i.id) !== undefined ? n0(calc(i.id)!) : ''}</td></tr>)}
-            {p.feeders.map(f => <tr key={f.code}><td>{f.code}</td><td>{f.name}</td><td>{f.loadType}</td><td>{num(f.code, 'a')}</td><td>{num(f.code, 'kw')}</td><td>{num(f.code, 'pf', String(p.pf))}</td><td>{num(f.code, 'kwh', lastKwh(last?.feeders?.[f.code]))}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{calc(f.code) !== undefined ? n0(calc(f.code)!) : ''}</td></tr>)}
-            <tr><td colSpan={7} style={{ textAlign: 'right', fontWeight: 700, color: '#475569' }}>Incomers {n0(ti)} kW · feeders {n0(tf)} kW{ti ? ` · difference ${n0(ti - tf)} kW` : ''}</td><td style={{ textAlign: 'right', fontWeight: 800 }}>{n0(tf)}</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <label style={{ fontSize: 12 }}>Remarks<input value={remarks} onChange={e => setRemarks(e.target.value)} placeholder="e.g. Running on DG 14:05–14:40" style={inp}/></label>
-      <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button className="btn-primary" disabled={saving} style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-        onClick={() => onSave({ panel: p.id, at: new Date(at).toISOString(), shift, takenBy, remarks, volts: Number(volts) || undefined, couplers: cpl,
-          incomers: Object.fromEntries(p.incomers.map(i => [i.id, toVal(r(i.id))])), feeders: Object.fromEntries(p.feeders.map(f => [f.code, toVal(r(f.code))])) })}><Save size={14}/>{saving ? 'Saving…' : 'Save reading'}</button></div>
-    </div>
   );
 }
 
@@ -329,7 +262,7 @@ function Study({ p, pr }: { p: Panel; pr: Reading[] }) {
         <div><b>Sources available:</b> {p.incomers.map(i => <label key={i.id} style={{ marginLeft: 10, cursor: 'pointer', fontWeight: 700, color: avail.has(i.id) ? '#15803D' : '#DC2626' }}><input type="checkbox" checked={avail.has(i.id)} onChange={() => { setAvail(tog(avail, i.id)); setManual(null); setShed(new Set()); }}/> {i.name}</label>)}</div>
         {p.dg && <label><b>DG rating kVA</b> <input type="number" min={0} value={dgKva || ''} placeholder="enter" onChange={e => setDgKva(Number(e.target.value) || 0)} style={{ ...inp, width: 90, display: 'inline-block' }}/></label>}
         <div><b>Load basis:</b> <select value={basis} onChange={e => { setBasis(e.target.value as Basis); setShed(new Set()); }} style={{ ...inp, width: 'auto' }}>
-          <option value="latest">Latest reading{latest ? ` (${fmtDT(latest.at)})` : ''}</option><option value="peak">Peak of all readings</option><option value="design">Connected load × demand factor</option></select></div>
+          {pr.length > 0 && <><option value="latest">Latest reading{latest ? ` (${fmtDT(latest.at)})` : ''}</option><option value="peak">Peak of all readings</option></>}<option value="design">Connected load × demand factor</option></select></div>
         {basis !== 'latest' && <label><b>Demand factor</b> <input type="number" step="0.05" min={0.1} max={1} value={df} onChange={e => setDf(Number(e.target.value) || 0.7)} style={{ ...inp, width: 70, display: 'inline-block' }}/></label>}
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
           {manual && <button style={btn('#EFF6FF', '#BFDBFE', '#1D4ED8')} onClick={() => setManual(null)}><RotateCcw size={11}/> Use suggestion</button>}
@@ -372,6 +305,10 @@ function Layout({ p, isManager, saving, onSave, onReset }: { p: Panel; isManager
   const T = (v: any, on: (s: string) => void, type = 'text', w?: number) => ro ? <span>{v}</span> : <input type={type} value={v ?? ''} onChange={e => on(e.target.value)} style={{ ...inp, ...(w ? { width: w } : {}), ...(type === 'number' ? { textAlign: 'right' } : {}) }}/>;
   const S = (v: string, opts: [string, string][], on: (s: string) => void) => ro ? <span>{opts.find(o => o[0] === v)?.[1] || v}</span> : <select value={v} onChange={e => on(e.target.value)} style={inp}>{opts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>;
   const secOpts: [string, string][] = d.sections.map(s => [s.id, s.name]);
+  const [open, setOpen] = useState('');
+  const cbtn = (key: string, comps: Comp[], saved: boolean) => <button style={btn(open === key ? '#EFF6FF' : '#fff', open === key ? '#93C5FD' : '#E2E8F0', saved ? '#1D4ED8' : '#B45309')} onClick={() => setOpen(open === key ? '' : key)}>{comps.length} items{saved ? '' : ' *'}</button>;
+  const setComps = (k: 'feeders' | 'incomers' | 'couplers', i: number, cs: Comp[]) => setD(x => ({ ...x, [k]: (x[k] as any[]).map((o, j) => j === i ? { ...o, components: cs } : o) }));
+  const editor = (k: 'feeders' | 'incomers' | 'couplers', i: number, o: any, span: number) => open === k[0] + i && <tr key={'cmp' + k + i}><td colSpan={span}><ComponentEditor comps={compsOf(o, () => defaultLvComps(o))} ro={ro} isDefault={!o.components?.length} onChange={x => setComps(k, i, x)}/></td></tr>;
   const nextSec = String.fromCharCode(65 + d.sections.length);
   const head = (t: string, add?: () => void) => <div style={{ padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 8, borderBottom: '1px solid #E5E7EB' }}><b style={{ fontSize: 13 }}>{t}</b>{isManager && add && <button style={{ ...btn('#fff', '#E2E8F0', '#334155'), marginLeft: 'auto' }} onClick={add}><Plus size={11}/> Add</button>}</div>;
   const X = (k: 'feeders' | 'incomers' | 'sections' | 'couplers', i: number) => isManager && <td><button style={btn('#fff', '#FECACA', '#DC2626')} onClick={() => del(k, i)}><Trash2 size={11}/></button></td>;
@@ -406,30 +343,30 @@ function Layout({ p, isManager, saving, onSave, onReset }: { p: Panel; isManager
             {d.sections.map((s, i) => <tr key={i}><td style={{ width: 40 }}><b>{s.id}</b></td><td>{T(s.name, v => upArr('sections', i, 'name', v))}</td>{X('sections', i)}</tr>)}
           </tbody></table>
           {head('Bus couplers', d.sections.length > 1 ? () => setD(x => ({ ...x, couplers: [...x.couplers, { id: `BC-${x.couplers.length + 1}`, name: 'Bus coupler', between: [x.sections[0].id, x.sections[1].id], breaker: '', ratingA: 0, normally: 'Closed' }] })) : undefined)}
-          <table className="data-table" style={{ fontSize: 12, width: '100%' }}><thead><tr><th>No.</th><th>From</th><th>To</th><th>Breaker</th><th>A</th><th>Normally</th>{isManager && <th/>}</tr></thead><tbody>
-            {d.couplers.map((c, i) => <tr key={i}><td>{T(c.id, v => upArr('couplers', i, 'id', v), 'text', 70)}</td><td>{S(c.between[0], secOpts, v => upArr('couplers', i, 'between', [v, c.between[1]]))}</td><td>{S(c.between[1], secOpts, v => upArr('couplers', i, 'between', [c.between[0], v]))}</td>
-              <td>{T(c.breaker, v => upArr('couplers', i, 'breaker', v))}</td><td>{T(c.ratingA, v => upArr('couplers', i, 'ratingA', Number(v) || 0), 'number', 70)}</td><td>{S(c.normally, [['Closed', 'Closed'], ['Open', 'Open']], v => upArr('couplers', i, 'normally', v))}</td>{X('couplers', i)}</tr>)}
+          <table className="data-table" style={{ fontSize: 12, width: '100%' }}><thead><tr><th>No.</th><th>From</th><th>To</th><th>Breaker</th><th>A</th><th>Normally</th><th>Parts</th>{isManager && <th/>}</tr></thead><tbody>
+            {d.couplers.map((c, i) => [<tr key={i}><td>{T(c.id, v => upArr('couplers', i, 'id', v), 'text', 70)}</td><td>{S(c.between[0], secOpts, v => upArr('couplers', i, 'between', [v, c.between[1]]))}</td><td>{S(c.between[1], secOpts, v => upArr('couplers', i, 'between', [c.between[0], v]))}</td>
+              <td>{T(c.breaker, v => upArr('couplers', i, 'breaker', v))}</td><td>{T(c.ratingA, v => upArr('couplers', i, 'ratingA', Number(v) || 0), 'number', 70)}</td><td>{S(c.normally, [['Closed', 'Closed'], ['Open', 'Open']], v => upArr('couplers', i, 'normally', v))}</td><td>{cbtn('c' + i, compsOf(c, () => defaultLvComps(c)), !!c.components?.length)}</td>{X('couplers', i)}</tr>, editor('couplers', i, c, 8)])}
           </tbody></table>
         </div>
         <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
           {head('Incomers', () => setD(x => ({ ...x, incomers: [...x.incomers, { id: `IN${x.incomers.length + 1}`, name: `Incomer-${x.incomers.length + 1}`, source: 'Transformer', section: x.sections[0]?.id || 'A', breaker: '', ratingA: 0 }] })))}
-          <table className="data-table" style={{ fontSize: 12, width: '100%' }}><thead><tr><th>Name</th><th>Source</th><th>Section</th><th>Breaker</th><th>A</th>{isManager && <th/>}</tr></thead><tbody>
-            {d.incomers.map((c, i) => <tr key={i}><td>{T(c.name, v => upArr('incomers', i, 'name', v))}</td><td>{S(c.source, [['Transformer', 'Transformer'], ['DG', 'DG']], v => upArr('incomers', i, 'source', v))}</td><td>{S(c.section, secOpts, v => upArr('incomers', i, 'section', v))}</td>
-              <td>{T(c.breaker, v => upArr('incomers', i, 'breaker', v))}</td><td>{T(c.ratingA, v => upArr('incomers', i, 'ratingA', Number(v) || 0), 'number', 75)}</td>{X('incomers', i)}</tr>)}
+          <table className="data-table" style={{ fontSize: 12, width: '100%' }}><thead><tr><th>Name</th><th>Source</th><th>Section</th><th>Breaker</th><th>A</th><th>Parts</th>{isManager && <th/>}</tr></thead><tbody>
+            {d.incomers.map((c, i) => [<tr key={i}><td>{T(c.name, v => upArr('incomers', i, 'name', v))}</td><td>{S(c.source, [['Transformer', 'Transformer'], ['DG', 'DG']], v => upArr('incomers', i, 'source', v))}</td><td>{S(c.section, secOpts, v => upArr('incomers', i, 'section', v))}</td>
+              <td>{T(c.breaker, v => upArr('incomers', i, 'breaker', v))}</td><td>{T(c.ratingA, v => upArr('incomers', i, 'ratingA', Number(v) || 0), 'number', 75)}</td><td>{cbtn('i' + i, compsOf(c, () => defaultLvComps(c)), !!c.components?.length)}</td>{X('incomers', i)}</tr>, editor('incomers', i, c, 7)])}
           </tbody></table>
         </div>
       </div>
       <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
-        {head('Outgoing feeders — load type & priority drop-downs (priority sets the load-shedding order: Non-essential first, Critical never)', () => setD(x => ({ ...x, feeders: [...x.feeders, { code: `RYB-${String(x.feeders.length + 1).padStart(2, '0')}`, name: '', section: x.sections[x.sections.length - 1]?.id || 'A', breaker: '', ratingA: 0, cable: '', lengthM: 0, vdPct: 0, connectedKw: 0, loadType: 'Other', priority: 'Essential', area: '', spare: false }] })))}
+        {head('Outgoing feeders — load type & priority drop-downs, components per breaker (* = worked out from the SLD, make not entered yet)', () => setD(x => ({ ...x, feeders: [...x.feeders, { code: `RYB-${String(x.feeders.length + 1).padStart(2, '0')}`, name: '', section: x.sections[x.sections.length - 1]?.id || 'A', breaker: '', ratingA: 0, cable: '', lengthM: 0, vdPct: 0, connectedKw: 0, loadType: 'Other', priority: 'Essential', area: '', spare: false }] })))}
         <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 1450 }}>
-          <thead><tr><th style={{ width: 80 }}>Feeder</th><th>Name / load</th><th style={{ width: 100 }}>Section</th><th style={{ width: 190 }}>Load type</th><th style={{ width: 120 }}>Priority</th><th>Breaker</th><th style={{ width: 70 }}>A</th><th>Cable</th><th style={{ width: 70 }}>Length m</th><th style={{ width: 65 }}>VD %</th><th style={{ width: 85 }}>Connected kW</th><th>Area</th>{isManager && <th/>}</tr></thead>
-          <tbody>{d.feeders.map((f, i) => <tr key={i}>
+          <thead><tr><th style={{ width: 80 }}>Feeder</th><th>Name / load</th><th style={{ width: 100 }}>Section</th><th style={{ width: 190 }}>Load type</th><th style={{ width: 120 }}>Priority</th><th>Breaker</th><th style={{ width: 70 }}>A</th><th>Cable</th><th style={{ width: 70 }}>Length m</th><th style={{ width: 65 }}>VD %</th><th style={{ width: 85 }}>Connected kW</th><th>Area</th><th style={{ width: 80 }}>Components</th>{isManager && <th/>}</tr></thead>
+          <tbody>{d.feeders.map((f, i) => [<tr key={i}>
             <td>{T(f.code, v => upArr('feeders', i, 'code', v.toUpperCase()), 'text', 75)}</td><td>{T(f.name, v => upArr('feeders', i, 'name', v))}</td><td>{S(f.section, secOpts, v => upArr('feeders', i, 'section', v))}</td>
             <td>{ro ? f.loadType : <select value={f.loadType} onChange={e => upArr('feeders', i, 'loadType', e.target.value)} style={inp}>{[...new Set([...LV_LOAD_TYPES, f.loadType])].map(t => <option key={t}>{t}</option>)}</select>}</td>
             <td>{ro ? chip(f.priority, PRI_C[f.priority] || PRI_C.Essential) : <select value={f.priority} onChange={e => upArr('feeders', i, 'priority', e.target.value)} style={{ ...inp, color: (PRI_C[f.priority] || PRI_C.Essential)[1], fontWeight: 700 }}>{PRIORITIES.map(x => <option key={x}>{x}</option>)}</select>}</td>
             <td>{T(f.breaker, v => upArr('feeders', i, 'breaker', v))}</td><td>{T(f.ratingA, v => upArr('feeders', i, 'ratingA', Number(v) || 0), 'number')}</td><td>{T(f.cable, v => upArr('feeders', i, 'cable', v))}</td>
-            <td>{T(f.lengthM, v => upArr('feeders', i, 'lengthM', Number(v) || 0), 'number')}</td><td>{T(f.vdPct, v => upArr('feeders', i, 'vdPct', Number(v) || 0), 'number')}</td><td>{T(f.connectedKw, v => upArr('feeders', i, 'connectedKw', Number(v) || 0), 'number')}</td><td>{T(f.area, v => upArr('feeders', i, 'area', v))}</td>{X('feeders', i)}</tr>)}
-            <tr style={{ fontWeight: 800, background: '#F8FAFC' }}><td colSpan={10} style={{ textAlign: 'right' }}>Total connected</td><td style={{ textAlign: 'right' }}>{n1(d.feeders.reduce((a, f) => a + (f.connectedKw || 0), 0))}</td><td colSpan={isManager ? 2 : 1}/></tr>
+            <td>{T(f.lengthM, v => upArr('feeders', i, 'lengthM', Number(v) || 0), 'number')}</td><td>{T(f.vdPct, v => upArr('feeders', i, 'vdPct', Number(v) || 0), 'number')}</td><td>{T(f.connectedKw, v => upArr('feeders', i, 'connectedKw', Number(v) || 0), 'number')}</td><td>{T(f.area, v => upArr('feeders', i, 'area', v))}</td><td>{cbtn('f' + i, compsOf(f, () => defaultLvComps(f)), !!f.components?.length)}</td>{X('feeders', i)}</tr>, editor('feeders', i, f, 14)])}
+            <tr style={{ fontWeight: 800, background: '#F8FAFC' }}><td colSpan={10} style={{ textAlign: 'right' }}>Total connected</td><td style={{ textAlign: 'right' }}>{n1(d.feeders.reduce((a, f) => a + (f.connectedKw || 0), 0))}</td><td colSpan={isManager ? 3 : 2}/></tr>
           </tbody>
         </table>
       </div>
@@ -437,44 +374,3 @@ function Layout({ p, isManager, saving, onSave, onReset }: { p: Panel; isManager
   );
 }
 
-function Hist({ p, pr, canDel, onView, onDelete }: { p: Panel; pr: Reading[]; canDel: (r: Reading) => boolean; onView: (r: Reading) => void; onDelete: (r: Reading) => void }) {
-  const [from, setFrom] = useState(''); const [to, setTo] = useState('');
-  const rows = pr.filter(r => (!from || r.at.slice(0, 10) >= from) && (!to || r.at.slice(0, 10) <= to));
-  const pts = [...p.incomers.map(i => ({ key: i.id, label: i.name, inc: true })), ...p.feeders.map(f => ({ key: f.code, label: `${f.code} ${f.name}`, inc: false }))];
-  const g = (r: Reading, x: { key: string; inc: boolean }) => (x.inc ? r.incomers : r.feeders)?.[x.key];
-  const cons = pts.map(x => { const w = rows.filter(r => g(r, x)?.kwh !== undefined); return { ...x, kwh: w.length < 2 ? undefined : g(w[0], x)!.kwh! - g(w[w.length - 1], x)!.kwh! }; });
-  const exportXl = () => {
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.map(r => { const o: any = { 'Date & time': fmtDT(r.at), Shift: r.shift, 'Taken by': r.takenBy, Volts: r.volts ?? '' };
-      p.couplers.forEach(c => o[c.id] = r.couplers?.[c.id] || ''); pts.forEach(x => { const v = g(r, x); o[`${x.key} A`] = v?.a ?? ''; const k = kwOf(v, kv(p, r), p.pf); o[`${x.key} kW`] = k !== undefined ? Math.round(k) : ''; o[`${x.key} kWh`] = v?.kwh ?? ''; });
-      o.Remarks = r.remarks; return o; })), 'Readings');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cons.map(c => ({ Point: c.label, 'kWh in period': c.kwh ?? '' }))), 'Consumption');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(p.feeders.map(f => ({ Feeder: f.code, Name: f.name, Section: f.section, 'Load type': f.loadType, Priority: f.priority, Breaker: f.breaker, 'Rating A': f.ratingA, Cable: f.cable, 'Length m': f.lengthM, 'VD %': f.vdPct, 'Connected kW': f.connectedKw }))), 'Feeders');
-    XLSX.writeFile(wb, `LV_Load_Card_${p.transformer}_${new Date().toISOString().slice(0, 10)}.xlsx`);
-  };
-  return (
-    <>
-      <div className="glass-card" style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12 }}>
-        <b>From</b><input type="date" value={from} onChange={e => setFrom(e.target.value)} style={{ ...inp, width: 'auto' }}/><b>To</b><input type="date" value={to} onChange={e => setTo(e.target.value)} style={{ ...inp, width: 'auto' }}/>
-        <span style={{ color: '#64748B' }}>{rows.length} reading(s)</span>
-        <button className="btn-secondary" onClick={exportXl} disabled={!rows.length} style={{ marginLeft: 'auto', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Download size={13}/> Excel</button>
-      </div>
-      <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
-        <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 900 }}>
-          <thead><tr><th>Date & time</th><th>Shift</th><th>Taken by</th>{p.incomers.map(i => <th key={i.id} style={{ textAlign: 'right' }}>{i.name} kW</th>)}<th style={{ textAlign: 'right' }}>Feeders kW</th><th>Remarks</th><th/></tr></thead>
-          <tbody>{rows.length ? rows.map(r => <tr key={r.id}><td style={{ whiteSpace: 'nowrap' }}>{fmtDT(r.at)}</td><td>{r.shift}</td><td>{r.takenBy}</td>
-            {p.incomers.map(i => { const k = kwOf(r.incomers?.[i.id], kv(p, r), p.pf); return <td key={i.id} style={{ textAlign: 'right', fontWeight: 700 }}>{k !== undefined ? n0(k) : '—'}</td>; })}
-            <td style={{ textAlign: 'right' }}>{n0(p.feeders.reduce((a, f) => a + (kwOf(r.feeders?.[f.code], kv(p, r), p.pf) || 0), 0))}</td><td>{r.remarks}</td>
-            <td style={{ whiteSpace: 'nowrap' }}><button style={btn('#EFF6FF', '#BFDBFE', '#1D4ED8')} onClick={() => onView(r)}>View</button> {canDel(r) && <button style={btn('#fff', '#FECACA', '#DC2626')} onClick={() => onDelete(r)}><Trash2 size={11}/></button>}</td></tr>)
-            : <tr><td colSpan={6 + p.incomers.length} style={{ textAlign: 'center', color: '#94A3B8', padding: 20 }}>No readings in this period</td></tr>}</tbody>
-        </table>
-      </div>
-      <div className="glass-card" style={{ padding: 0 }}>
-        <div style={{ padding: '10px 14px', fontWeight: 800, fontSize: 13, borderBottom: '1px solid #E5E7EB' }}>Energy consumption in the period (kWh meter: last − first)</div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 8, padding: 12 }}>
-          {cons.map(c => <div key={c.key} style={{ border: '1px solid #E2E8F0', borderRadius: 8, padding: '6px 10px', background: c.inc ? '#F0F9FF' : '#fff' }}><div style={{ fontSize: 11, color: '#64748B' }}>{c.label}</div><div style={{ fontSize: 15, fontWeight: 800 }}>{c.kwh !== undefined ? `${n0(c.kwh)} kWh` : <span style={{ color: '#CBD5E1', fontSize: 12 }}>need 2 kWh readings</span>}</div></div>)}
-        </div>
-      </div>
-    </>
-  );
-}
