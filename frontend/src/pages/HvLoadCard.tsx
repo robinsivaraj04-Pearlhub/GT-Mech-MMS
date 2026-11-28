@@ -86,9 +86,9 @@ function bestCouplers(cfg: Cfg, failed: Set<string>, load: (f: Feeder) => number
 interface SldProps {
   cfg: Cfg; st?: Study; failed?: Set<string>; closed: Set<string>; shed?: Set<string>;
   inc: (i: Incomer) => { kw?: number; a?: number; extra?: string }; fdr: (f: Feeder) => { kw?: number; a?: number; extra?: string; design?: boolean; prio?: { p: Prio; kw: number; on: boolean }[] };
-  onIncomer?: (i: Incomer) => void; onCoupler?: (c: Coupler) => void; onFeeder?: (f: Feeder) => void;
+  onIncomer?: (i: Incomer) => void; onCoupler?: (c: Coupler) => void; onFeeder?: (f: Feeder) => void; onPrio?: (f: Feeder, p: Prio) => void;
 }
-function Sld({ cfg, st, failed, closed, shed, inc, fdr, onIncomer, onCoupler, onFeeder }: SldProps) {
+function Sld({ cfg, st, failed, closed, shed, inc, fdr, onIncomer, onCoupler, onFeeder, onPrio }: SldProps) {
   const cols = cfg.buses.flatMap((b, i) => i ? ['74px', `${Math.max(2, cfg.feeders.filter(f => f.bus === b.id).length)}fr`] : [`${Math.max(2, cfg.feeders.filter(f => f.bus === b.id).length)}fr`]).join(' ');
   const busColor = (b: string) => { const g = st?.busGroup[b]; return !st ? '#2563EB' : g?.status === 'dead' ? '#DC2626' : g?.status === 'parallel' ? '#9333EA' : '#16A34A'; };
   return (
@@ -136,7 +136,11 @@ function Sld({ cfg, st, failed, closed, shed, inc, fdr, onIncomer, onCoupler, on
                       <div style={{ fontSize: 9, color: '#0369A1', lineHeight: 1.2, minHeight: 22, overflow: 'hidden' }}>{f.loadType}</div>
                       <div style={{ fontSize: 13, fontWeight: 800, color: shed?.has(f.code) ? '#DC2626' : off ? '#94A3B8' : '#0F172A', textDecoration: shed?.has(f.code) ? 'line-through' : 'none' }}>{v.kw !== undefined ? n0(v.kw) : '—'}<span style={{ fontSize: 9, fontWeight: 600 }}> kW</span></div>
                       <div style={{ fontSize: 9, color: '#64748B' }}>{v.a !== undefined ? `${n1(v.a)} A` : v.extra || ' '}{v.design ? ' (design)' : ''}</div>
-                      {v.prio && <div style={{ marginTop: 3, borderTop: '1px dashed #E2E8F0', paddingTop: 2 }}>{v.prio.map(x => <div key={x.p} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 8.5, lineHeight: 1.35, color: x.on ? (PRI_C[x.p] || PRI_C.Essential)[1] : '#CBD5E1', textDecoration: x.on ? 'none' : 'line-through', fontWeight: 700 }}><span>{x.p === 'Non-essential' ? 'Non-ess.' : x.p}</span><span>{n0(x.kw)}</span></div>)}</div>}
+                      {v.prio && <div style={{ marginTop: 3, borderTop: '1px dashed #E2E8F0', paddingTop: 2 }}>{v.prio.map(x => { const [bg, c] = PRI_C[x.p] || PRI_C.Essential; return <span key={x.p} role={onPrio ? 'button' : undefined} title={onPrio ? (x.on ? `Disconnect ${x.p} load of ${f.code}` : `Connect ${x.p} load of ${f.code}`) : ''}
+                        onClick={onPrio ? e => { e.stopPropagation(); onPrio(f, x.p); } : undefined}
+                        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, fontSize: 8.5, lineHeight: 1.3, margin: '1px 0', padding: '1px 3px', borderRadius: 4, cursor: onPrio ? 'pointer' : 'default',
+                          background: x.on ? bg : 'transparent', border: `1px solid ${x.on ? c : '#E2E8F0'}`, color: x.on ? c : '#94A3B8', textDecoration: x.on ? 'none' : 'line-through', fontWeight: 700 }}>
+                        <span style={{ whiteSpace: 'nowrap' }}>{onPrio ? (x.on ? '☑' : '☐') : ''}{({ Critical: 'Crit', Essential: 'Ess', 'Non-essential': 'Non-ess' } as Record<Prio, string>)[x.p]}</span><span style={{ whiteSpace: 'nowrap' }}>{n0(x.kw)}</span></span>; })}</div>}
                       {trPct !== undefined && <div style={{ height: 4, background: '#E2E8F0', borderRadius: 2, marginTop: 3 }}><div style={{ width: `${Math.min(100, trPct)}%`, height: 4, borderRadius: 2, background: pctC(trPct) }}/></div>}
                       {shed?.has(f.code) && <div style={{ fontSize: 9, fontWeight: 800, color: '#DC2626' }}>SHED</div>}
                     </button>
@@ -240,7 +244,8 @@ const PRI_SHORT: Record<Prio, string> = { Critical: 'Critical', Essential: 'Esse
 function FailureView({ cfg, readings, lv }: { cfg: Cfg; readings: Reading[]; lv: Record<string, LvTrLoad> }) {
   const hasLv = Object.keys(lv).length > 0;
   const [basis, setBasis] = useState<Basis>(readings.length ? 'latest' : hasLv ? 'lvest' : 'mdl');
-  const [keep, setKeep] = useState<Set<Prio>>(new Set(PRIOS));      // priorities picked up through the bus coupler
+  const [keep, setKeep] = useState<Set<Prio>>(new Set(PRIOS));      // priorities picked up through the bus coupler (all feeders of the failed incomer's bus)
+  const [fKeep, setFKeep] = useState<Record<string, Set<Prio>>>({});   // per-feeder choice (overrides the above)
   const [failed, setFailed] = useState<Set<string>>(new Set([cfg.incomers[0]?.id].filter(Boolean)));
   const [shed, setShed] = useState<Set<string>>(new Set());
   const [manual, setManual] = useState<Set<string> | null>(null);
@@ -259,7 +264,8 @@ function FailureView({ cfg, readings, lv }: { cfg: Cfg; readings: Reading[]; lv:
     const r = loadInfoReading(f); return { kw: scale(r.kw), design: r.design };
   };
   const transferred = (bus: string) => cfg.incomers.some(i => i.bus === bus && failed.has(i.id));   // own incomer failed → fed through a coupler
-  const keepOf = (f: Feeder) => transferred(f.bus) ? keep : new Set(PRIOS);
+  const keepOf = (f: Feeder): Set<Prio> => fKeep[f.code] ?? (transferred(f.bus) ? keep : new Set(PRIOS));
+  const togglePrio = (f: Feeder, p: Prio) => { const n = new Set(keepOf(f)); n.has(p) ? n.delete(p) : n.add(p); setFKeep(x => ({ ...x, [f.code]: n })); setManual(null); };
   const loadInfo = (f: Feeder): { kw: number; design: boolean } => { const x = prioKw(f); return { kw: sumPrio(x.kw, keepOf(f)), design: x.design }; };
   const loadInfoReading = (f: Feeder): { kw: number; design: boolean } => {
     const v = basis === 'peak' ? (peak[f.code] || undefined) : kwOf(latest?.feeders?.[f.code], latest?.busKv?.[f.bus] || cfg.voltageKv, cfg.pf);
@@ -290,10 +296,10 @@ function FailureView({ cfg, readings, lv }: { cfg: Cfg; readings: Reading[]; lv:
     cfg.incomers.filter(i => failed.has(i.id)).forEach(i => steps.push(`Confirm ${i.code} ${i.name} breaker is OPEN (tripped) and racked out / earthed as required — no back-feed to EWE.`));
     if (st.lost > 0) steps.push(`⚠ ${n0(st.lost)} kW cannot be restored — no healthy incomer can reach ${st.groups.filter(g => g.status === 'dead').flatMap(g => g.buses).map(b => cfg.buses.find(x => x.id === b)?.name).join(', ')}.`);
     if (shed.size) steps.push(`Before closing the coupler, trip / keep OFF the shed feeders: ${[...shed].join(', ')}.`);
-    const off = PRIOS.filter(p => !keep.has(p));
-    if (off.length && closed.size) cfg.feeders.filter(f => transferred(f.bus) && lv[f.transformer]).forEach(f => {
+    cfg.feeders.filter(f => lv[f.transformer] && !shed.has(f.code)).forEach(f => {
+      const off = PRIOS.filter(p => !keepOf(f).has(p)); if (!off.length) return;
       const list = lv[f.transformer].feeders.filter(x => off.includes(x.priority) && x.conn > 0);
-      if (list.length) steps.push(`Before closing the coupler, open these ${off.join(' / ')} LV feeders on ${f.transformer} (${f.code}): ${list.map(x => `${x.code} ${x.name}`).join('; ')}.`);
+      if (list.length) steps.push(`${transferred(f.bus) && closed.size ? 'Before closing the coupler, open' : 'Keep OFF'} these ${off.join(' / ')} LV feeders on ${f.transformer} (${f.code}): ${list.map(x => `${x.code} ${x.name}`).join('; ')}.`);
     });
     cfg.couplers.filter(c => closed.has(c.id)).forEach(c => { const g = st.busGroup[c.between[0]]; steps.push(`Close bus coupler ${c.id} (${cfg.buses.find(b => b.id === c.between[0])?.name} ↔ ${cfg.buses.find(b => b.id === c.between[1])?.name}) — transfers ${n0(st.flows[c.id] || 0)} kW, fed from ${g?.fedBy?.code} ${g?.fedBy?.name}.`); });
     st.groups.filter(g => g.status === 'ok').forEach(g => steps.push(`Watch ${g.fedBy!.code} ${g.fedBy!.name}: ${n1(g.amps)} A of ${g.fedBy!.capacityA} A (${n0(g.pct)}%)${g.pct > 100 ? ' — OVERLOADED, shed more load' : g.pct > 85 ? ' — high, monitor closely' : ''}.`));
@@ -302,11 +308,11 @@ function FailureView({ cfg, readings, lv }: { cfg: Cfg; readings: Reading[]; lv:
   return (
     <>
       <div className="glass-card" style={{ padding: '12px 16px', display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center', fontSize: 12 }}>
-        <div><b>Failed incomer(s):</b> {cfg.incomers.map(i => <label key={i.id} style={{ marginLeft: 10, cursor: 'pointer', fontWeight: 700, color: failed.has(i.id) ? '#DC2626' : '#334155' }}><input type="checkbox" checked={failed.has(i.id)} onChange={() => { setFailed(toggle(failed, i.id)); setManual(null); setShed(new Set()); }}/> {i.code} {i.name}</label>)}</div>
+        <div><b>Failed incomer(s):</b> {cfg.incomers.map(i => <label key={i.id} style={{ marginLeft: 10, cursor: 'pointer', fontWeight: 700, color: failed.has(i.id) ? '#DC2626' : '#334155' }}><input type="checkbox" checked={failed.has(i.id)} onChange={() => { setFailed(toggle(failed, i.id)); setManual(null); setShed(new Set()); setFKeep({}); }}/> {i.code} {i.name}</label>)}</div>
         <div><b>Load basis:</b> <select value={basis} onChange={e => { setBasis(e.target.value as Basis); setShed(new Set()); }} style={{ ...inp, width: 'auto' }}>
           {readings.length > 0 && <><option value="latest">Latest reading{latest ? ` (${fmtDT(latest.at)})` : ''}</option><option value="peak">Peak of all readings</option></>}{hasLv && <><option value="lvest">LV load card — estimated (demand factors)</option><option value="lvconn">LV load card — connected</option></>}<option value="mdl">Design max. demand (MDL)</option><option value="tcl">Total connected load (TCL)</option></select></div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}><b>Load taken through the bus coupler:</b>
-          {PRIOS.map(p => { const on = keep.has(p), [bg, c] = PRI_C[p] || PRI_C.Essential; return <button key={p} onClick={() => { const n = new Set(keep); on ? n.delete(p) : n.add(p); setKeep(n); setManual(null); setShed(new Set()); }}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}><b>All feeders of the failed incomer's bus:</b>
+          {PRIOS.map(p => { const on = keep.has(p), [bg, c] = PRI_C[p] || PRI_C.Essential; return <button key={p} onClick={() => { const n = new Set(keep); on ? n.delete(p) : n.add(p); setKeep(n); setFKeep(x => Object.fromEntries(Object.entries(x).filter(([code]) => !cfg.feeders.some(f => f.code === code && transferred(f.bus))))); setManual(null); setShed(new Set()); }}
             style={{ padding: '4px 10px', borderRadius: 14, border: `1.5px solid ${on ? c : '#CBD5E1'}`, background: on ? bg : '#fff', color: on ? c : '#94A3B8', fontWeight: 800, fontSize: 11, cursor: 'pointer' }}>{on ? '✓ ' : ''}{PRI_SHORT[p]} <span style={{ fontWeight: 600 }}>{n0(cfg.feeders.filter(f => transferred(f.bus)).reduce((s2, f) => s2 + prioKw(f).kw[p], 0))} kW</span></button>; })}
         </div>
         <div style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
@@ -319,19 +325,19 @@ function FailureView({ cfg, readings, lv }: { cfg: Cfg; readings: Reading[]; lv:
         {[['Total plant load', `${n0(total)} kW`, `${n1(ampOf(total, cfg.voltageKv, cfg.pf))} A @ ${cfg.voltageKv} kV, PF ${cfg.pf}`, '#0369A1'],
           ['Load supplied', `${n0(st.supplied)} kW`, `${total ? n0(st.supplied / total * 100) : 0}% of plant load`, st.supplied >= total - 1 ? '#15803D' : '#D97706'],
           ['Load lost (dead bus)', `${n0(st.lost)} kW`, st.lost ? 'no healthy source' : 'all buses energised', st.lost ? '#DC2626' : '#15803D'],
-          ['Load shed', `${n0(st.shed + (xferAll - xfer.reduce((s, f) => s + load(f), 0)))} kW`, `${shed.size ? `${shed.size} HV feeder(s) · ` : ''}${PRIOS.filter(p => !keep.has(p)).length ? `${PRIOS.filter(p => !keep.has(p)).join(' / ')} off on transferred bus` : 'none by priority'}`, shed.size || keep.size < 3 ? '#C2410C' : '#64748B'],
+          ['Load shed', `${n0(st.shed + cfg.feeders.filter(f => !shed.has(f.code)).reduce((s, f) => s + sumPrio(prioKw(f).kw) - load(f), 0))} kW`, `${shed.size ? `${shed.size} HV feeder(s) tripped · ` : ''}${cfg.feeders.filter(f => keepOf(f).size < 3).length} feeder(s) with loads disconnected`, shed.size || cfg.feeders.some(f => keepOf(f).size < 3) ? '#C2410C' : '#64748B'],
           ...(failed.size ? [['Taken through coupler', `${n0(xferKept)} kW`, `of ${n0(xferAll)} kW on the failed incomer's bus`, '#7C3AED']] : []),
           ['Healthy incomer capacity', `${n0(healthyCap)} kW`, `${cfg.incomers.length - failed.size} of ${cfg.incomers.length} incomers`, healthyCap >= total ? '#15803D' : '#DC2626'],
         ].map(([l, v, s, c]) => <div key={l} className="glass-card" style={{ padding: '10px 14px', borderLeft: `4px solid ${c}` }}><div style={{ fontSize: 11, color: '#64748B', fontWeight: 600 }}>{l}</div><div style={{ fontSize: 19, fontWeight: 800, color: '#0F172A' }}>{v}</div><div style={{ fontSize: 11, color: c, fontWeight: 700 }}>{s}</div></div>)}
       </div>
       {st.parallel && <div className="glass-card" style={{ padding: '10px 16px', background: '#FAF5FF', border: '1px solid #D8B4FE', color: '#7E22CE', fontWeight: 700, fontSize: 13 }}><AlertTriangle size={14} style={{ verticalAlign: -2 }}/> Interlock: this coupler arrangement parallels two healthy EWE incomers — not permitted. Open one coupler.</div>}
       <div className="glass-card" style={{ padding: 14 }}>
-        <div style={{ fontSize: 11, color: '#64748B', marginBottom: 8 }}>Click an incomer to fail / restore it, a bus coupler to open / close it (the suggestion is pre-selected), a feeder to shed / restore it. Green bus = energised, red = dead. Under each feeder: its LV load by priority — struck-through priorities are not taken through the bus coupler.</div>
+        <div style={{ fontSize: 11, color: '#64748B', marginBottom: 8 }}>Click an incomer to fail / restore it, a bus coupler to open / close it (the suggestion is pre-selected), a feeder to shed / restore it. Green bus = energised, red = dead. Under each feeder: its LV load by priority — click Critical / Essential / Non-ess. to connect (☑) or disconnect (☐) that part of the feeder's load; the buttons above set all feeders of the failed incomer's bus at once.</div>
         <Sld cfg={c2} st={st} failed={failed} closed={closed} shed={shed}
           inc={i => { const g = st.busGroup[i.bus]; return failed.has(i.id) ? {} : g?.fedBy?.id === i.id ? { kw: g.loadKw, a: g.amps } : { extra: 'parallel' }; }}
           fdr={f => { const x = loadInfo(f), pk = prioKw(f).kw, k = keepOf(f); return { kw: x.kw || (f.spare ? undefined : 0), a: x.kw ? ampOf(x.kw, cfg.voltageKv, cfg.pf) : undefined, design: x.design && basis !== 'mdl' && basis !== 'tcl' && !f.spare,
             prio: f.spare ? undefined : PRIOS.map(p => ({ p, kw: pk[p], on: k.has(p) })) }; }}
-          onIncomer={i => { setFailed(toggle(failed, i.id)); setManual(null); setShed(new Set()); }} onCoupler={c => setManual(toggle(closed, c.id))} onFeeder={f => setShed(toggle(shed, f.code))}/>
+          onIncomer={i => { setFailed(toggle(failed, i.id)); setManual(null); setShed(new Set()); setFKeep({}); }} onCoupler={c => setManual(toggle(closed, c.id))} onFeeder={f => setShed(toggle(shed, f.code))} onPrio={togglePrio}/>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: 14 }}>
         <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
