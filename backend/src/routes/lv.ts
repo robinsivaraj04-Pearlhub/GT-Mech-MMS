@@ -163,6 +163,23 @@ const LV7 = {
     Fd('RYB-06', 'Capacitor bank 650 kVAr (detuned, harmonic filter)', 'A', '1200 A TP ACB 55 kA', 1200, '11×1C×630 + 3×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 650 }),
   ],
 };
+// LV Panel-8 from the TR-8 LV SLD (Sub Station-2, no DG)
+const LV8 = {
+  id: 'LV8', name: 'LV Panel-8', transformer: 'TR-8', kva: 2000, substation: 'SS-2', dg: false, dgKva: 0, volts: 415, pf: 0.9, configured: true,
+  busbar: '415 V, 3200 A TPN+E, 55 kA, 1 section, tinned copper 3×10×80 mm, Form 4',
+  sections: [{ id: 'A', name: 'Main bus' }],
+  incomers: [{ id: 'IN1', name: 'Incomer-1 (TR-8)', source: 'Transformer', section: 'A', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL)', ratingA: 3200 }],
+  couplers: [],
+  feeders: [
+    Fd('RYB-01', 'CP1 heating equipment – tempering greenhouse glass line (1200 A 4P isolator WP)', 'A', '1200 A TP ACB 55 kA, ELR + shunt trip', 1200, '7×1C×630 + 2×1C×300 ECC', 140, 0.95, 600.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-02', 'CP2 heating equipment – tempering greenhouse glass line (1200 A 4P isolator WP)', 'A', '1200 A TP ACB 55 kA, ELR + shunt trip', 1200, '7×1C×630 + 2×1C×300 ECC', 130, 0.89, 600.0, 'Furnace / melting', 'Essential'),
+    Fd('RYB-03', 'SMDB-LA-GF (labour accommodation, ground floor)', 'A', '300 A TP MCCB 55 kA', 300, '4C×240 + 1C×120 ECC', 170, 2.48, 157.37, 'Lighting & small power', 'Essential'),
+    Fd('RYB-04', 'SMDB-LA-FF (labour accommodation, first floor)', 'A', '200 A TP MCCB 55 kA', 200, '4C×120 + 1C×70 ECC', 180, 3.01, 103.29, 'Lighting & small power', 'Essential'),
+    Fd('RYB-05', 'SMDB-LA-SF (labour accommodation, second floor)', 'A', '200 A TP MCCB 55 kA', 200, '4C×120 + 1C×70 ECC', 185, 3.21, 107.49, 'Lighting & small power', 'Essential'),
+    Fd('RYB-06', 'SMDB-2-LL (service block)', 'A', '200 A TP MCCB 55 kA', 200, '4C×70 + 1C×35 ECC', 20, 0.61, 95.86, 'Office / admin building', 'Essential'),
+    Fd('RYB-07', 'Capacitor bank 700 kVAr (detuned, harmonic filter)', 'A', '1600 A TP ACB 55 kA', 1600, '7×1C×630 + 2×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 700 }),
+  ],
+};
 const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name = `LV Panel-${n}`) => ({
   id: `LV${n}`, name, transformer: tr, kva, substation: ss, dg, dgKva: dg ? 1650 : 0, volts: 415, pf: 0.9, configured: false, busbar: '',
   sections: [{ id: 'A', name: 'Section-A' }],
@@ -171,7 +188,7 @@ const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name 
 });
 export const DEFAULT_LV = { panels: [
   LV1, LV2, LV3, LV7,
-  LV4, LV5, LV6, stub(8, 'TR-8', 2000, 'SS-2', false),
+  LV4, LV5, LV6, LV8,
   stub(9, 'TR-9', 2000, 'SS-2', false), stub(10, 'TR-10', 2000, 'SS-2', false), stub(11, 'TR-11', 500, 'SS-2', false, 'Station / auxiliary panel'),
 ] };
 
