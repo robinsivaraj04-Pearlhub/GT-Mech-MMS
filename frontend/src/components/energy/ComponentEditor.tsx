@@ -27,4 +27,4 @@ export default function ComponentEditor({ comps, ro, onChange, isDefault }: { co
   );
 }
 /** one-line summary for tables: "MCCB 630 A TP, 55 kA (ABB) · cable 60 m" */
-export const compSummary = (comps: Comp[]) => comps.filter(x => x.item !== 'Capacitor bank').map(x => `${x.item === 'Power cable' || x.item === 'HV cable' ? 'Cable' : x.item}${x.make ? ` (${x.make}${x.model ? ' ' + x.model : ''})` : ''}${x.unit === 'm' ? ` ${x.qty || '?'} m` : x.qty > 1 ? ` ×${x.qty}` : ''}`).join(' · ');
+export const compSummary = (comps: Comp[]) => comps.filter(x => x.item !== 'Capacitor bank').map(x => x.unit === 'm' ? `${/earth/i.test(x.item) ? 'Earth' : 'Cable'} ${x.spec}${x.make ? ` (${x.make})` : ''} – ${x.qty || '?'} m` : `${x.item}${x.make ? ` (${x.make}${x.model ? ' ' + x.model : ''})` : ''}${x.qty > 1 ? ` ×${x.qty}` : ''}`).join(' · ');
