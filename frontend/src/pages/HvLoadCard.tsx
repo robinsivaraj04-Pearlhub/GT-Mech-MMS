@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Zap, Plus, Trash2, RotateCcw, Save, AlertTriangle, CheckCircle2, Power, Settings2, Activity, FileText, Share2 } from 'lucide-react';
+import { Zap, Plus, Trash2, RotateCcw, Save, AlertTriangle, CheckCircle2, Power, Settings2, Activity, FileText, Share2, ClipboardList, FolderOpen } from 'lucide-react';
 import jsPDF from 'jspdf';
 import { COMPANY_NAME } from '../config/dept';
 import { apiFetch } from '../utils/api';
@@ -157,7 +157,12 @@ function Sld({ cfg, st, failed, closed, shed, inc, fdr, onIncomer, onCoupler, on
   );
 }
 
-type Tab = 'live' | 'failure' | 'feeders';
+type Tab = 'live' | 'failure' | 'plan' | 'feeders';
+/** stored emergency plan for one incomer-failure case */
+interface EmPlan { key: string; failed: string[]; closed: string[]; keep: Prio[]; fKeep: Record<string, Prio[]>; shed: string[]; basis: string; capA: Record<string, number>; notes: string;
+  summary?: { total: number; supplied: number; lost: number; through: number; couplers: string[]; incomers: { code: string; name: string; failed: boolean; kw: number; pct: number }[]; lvOff: number; lvOn: number };
+  savedBy?: string; savedAt?: string }
+const planKeyOf = (ids: Iterable<string>) => [...ids].sort().join('+');
 
 export default function HvLoadCard() {
   const { user } = useAuth();
@@ -168,12 +173,14 @@ export default function HvLoadCard() {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [tab, setTab] = useState<Tab>('live');
+  const [plans, setPlans] = useState<Record<string, EmPlan>>({});
+  const [openPlan, setOpenPlan] = useState<{ plan: Partial<EmPlan>; n: number } | null>(null);
 
   const load = async () => {
     setLoading(true); setError('');
     try {
-      const [c, l, st] = await Promise.all([apiFetch('/api/hv/config'), apiFetch('/api/lv/config').catch(() => null), apiFetch('/api/lv/settings').catch(() => null)]);
-      setCfg(c); setLv(l ? lvByTransformer(l.panels, st?.defaultDf ?? 0.7) : {});
+      const [c, l, st, pl] = await Promise.all([apiFetch('/api/hv/config'), apiFetch('/api/lv/config').catch(() => null), apiFetch('/api/lv/settings').catch(() => null), apiFetch('/api/hv/plans').catch(() => ({}))]);
+      setCfg(c); setLv(l ? lvByTransformer(l.panels, st?.defaultDf ?? 0.7) : {}); setPlans(pl || {});
     }
     catch (e: any) { setError(e?.message || 'Could not load the HV load card'); } finally { setLoading(false); }
   };
@@ -183,7 +190,7 @@ export default function HvLoadCard() {
   if (loading) return <div className="glass-card" style={{ padding: 30, textAlign: 'center', color: '#64748B' }}>Loading HV load card…</div>;
   if (error || !cfg) return <div className="glass-card" style={{ padding: 30, textAlign: 'center', color: '#B91C1C' }}>{error}<div style={{ marginTop: 10 }}><button className="btn-secondary" onClick={load}>Retry</button></div></div>;
 
-  const TABS: [Tab, string, JSX.Element][] = [['live', 'SLD & feeder details', <Activity size={14}/>], ['failure', 'Incomer failure / Bus coupler', <AlertTriangle size={14}/>],
+  const TABS: [Tab, string, JSX.Element][] = [['live', 'SLD & feeder details', <Activity size={14}/>], ['failure', 'Incomer failure / Bus coupler', <AlertTriangle size={14}/>], ['plan', 'Emergency plan', <ClipboardList size={14}/>],
     ['feeders', 'Feeders & components', <Settings2 size={14}/>]];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -196,7 +203,11 @@ export default function HvLoadCard() {
         </div>
       </div>
       {tab === 'live' && <HvDetails cfg={cfg} lv={lv}/>}
-      {tab === 'failure' && <FailureView cfg={cfg} readings={[]} lv={lv}/>}
+      {tab === 'failure' && <FailureView key={openPlan ? `p${openPlan.n}` : 'free'} cfg={cfg} readings={[]} lv={lv} init={openPlan?.plan} isManager={isManager} plans={plans}
+        onSavePlan={pl => call(async () => { setPlans(await apiFetch(`/api/hv/plans/${encodeURIComponent(pl.key)}`, { method: 'PUT', body: JSON.stringify(pl) })); })}/>}
+      {tab === 'plan' && <PlanView cfg={cfg} plans={plans} isManager={isManager} saving={saving}
+        onOpen={pl => { setOpenPlan({ plan: pl, n: Date.now() }); setTab('failure'); }}
+        onDelete={key => call(async () => { if (!confirm('Delete this emergency plan?')) return; setPlans(await apiFetch(`/api/hv/plans/${encodeURIComponent(key)}`, { method: 'DELETE' })); })}/>}
       {tab === 'feeders' && <FeedersView cfg={cfg} isManager={isManager} saving={saving}
         onSave={(c) => call(async () => setCfg(await apiFetch('/api/hv/config', { method: 'PUT', body: JSON.stringify(c) })))}
         onReset={() => call(async () => { if (!confirm('Reset the layout, feeder load types and capacities back to the SLD defaults?')) return; setCfg(await apiFetch('/api/hv/config/reset', { method: 'POST' })); })}/>}
@@ -243,16 +254,17 @@ function HvDetails({ cfg, lv }: { cfg: Cfg; lv: Record<string, LvTrLoad> }) {
 // ── Incomer failure → bus-coupler transfer study ─────────────────────
 type Basis = 'latest' | 'peak' | 'mdl' | 'tcl' | 'lvest' | 'lvconn';
 const PRI_SHORT: Record<Prio, string> = { Critical: 'Critical', Essential: 'Essential', 'Non-essential': 'Non-essential' };
-function FailureView({ cfg, readings, lv }: { cfg: Cfg; readings: Reading[]; lv: Record<string, LvTrLoad> }) {
+function FailureView({ cfg, readings, lv, init, isManager, plans, onSavePlan }: { cfg: Cfg; readings: Reading[]; lv: Record<string, LvTrLoad>; init?: Partial<EmPlan>; isManager: boolean; plans: Record<string, EmPlan>; onSavePlan: (p: EmPlan) => void }) {
   const { user } = useAuth();
   const hasLv = Object.keys(lv).length > 0;
-  const [basis, setBasis] = useState<Basis>(readings.length ? 'latest' : hasLv ? 'lvest' : 'mdl');
-  const [keep, setKeep] = useState<Set<Prio>>(new Set(PRIOS));      // priorities picked up through the bus coupler (all feeders of the failed incomer's bus)
-  const [fKeep, setFKeep] = useState<Record<string, Set<Prio>>>({});   // per-feeder choice (overrides the above)
-  const [failed, setFailed] = useState<Set<string>>(new Set([cfg.incomers[0]?.id].filter(Boolean)));
-  const [shed, setShed] = useState<Set<string>>(new Set());
-  const [manual, setManual] = useState<Set<string> | null>(null);
-  const [capA, setCapA] = useState<Record<string, number>>(Object.fromEntries(cfg.incomers.map(i => [i.id, i.capacityA])));
+  const [basis, setBasis] = useState<Basis>((init?.basis as Basis) || (readings.length ? 'latest' : hasLv ? 'lvest' : 'mdl'));
+  const [keep, setKeep] = useState<Set<Prio>>(new Set(init?.keep || PRIOS));      // priorities picked up through the bus coupler (all feeders of the failed incomer's bus)
+  const [fKeep, setFKeep] = useState<Record<string, Set<Prio>>>(Object.fromEntries(Object.entries(init?.fKeep || {}).map(([k, v]) => [k, new Set(v)])));   // per-feeder choice (overrides the above)
+  const [failed, setFailed] = useState<Set<string>>(new Set(init?.failed || [cfg.incomers[0]?.id].filter(Boolean)));
+  const [shed, setShed] = useState<Set<string>>(new Set(init?.shed || []));
+  const [notes, setNotes] = useState(init?.notes || '');
+  const [manual, setManual] = useState<Set<string> | null>(init?.closed ? new Set(init.closed) : null);
+  const [capA, setCapA] = useState<Record<string, number>>({ ...Object.fromEntries(cfg.incomers.map(i => [i.id, i.capacityA])), ...(init?.capA || {}) });
   const c2: Cfg = useMemo(() => ({ ...cfg, incomers: cfg.incomers.map(i => ({ ...i, capacityA: capA[i.id] || i.capacityA })) }), [cfg, capA]);
   const latest = readings[0];
   const peak = useMemo(() => Object.fromEntries(cfg.feeders.map(f => [f.code, Math.max(0, ...readings.map(r => kwOf(r.feeders?.[f.code], r.busKv?.[f.bus] || cfg.voltageKv, cfg.pf) || 0))])), [cfg, readings]);
@@ -437,12 +449,26 @@ function FailureView({ cfg, readings, lv }: { cfg: Cfg; readings: Reading[]; lv:
     doc.addPage(); pageHead('3. Switching sequence', `Failed incomer(s): ${cfg.incomers.filter(i => failed.has(i.id)).map(i => `${i.code} ${i.name}`).join(', ') || 'none'} · bus couplers ${cfg.couplers.map(c => `${c.id} ${closed.has(c.id) ? 'CLOSE' : 'OPEN'}`).join(', ')}`);
     let y = 31; doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
     steps.forEach((s2, k) => { const ws = doc.splitTextToSize(`${k + 1}. ${s2.replace(/↔/g, '<->').replace(/→/g, '->').replace(/⚠\s*/g, 'WARNING: ')}`, W - 2 * M); if (y + ws.length * 4 > H - 40) { doc.addPage(); y = 20; } doc.setTextColor(0); doc.text(ws, M, y); y += ws.length * 4 + 1.5; });
+    if (notes.trim()) { y += 3; txt('Plan instructions', M, y, 10, { bold: true, color: PURPLE }); y += 4.5; doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(0);
+      const ws = doc.splitTextToSize(notes.replace(/↔/g, '<->').replace(/→/g, '->'), W - 2 * M); doc.text(ws, M, y); y += ws.length * 4 + 2; }
     y += 4; txt(`Summary: LV breakers ON ${nOn} · OFF ${nOff} · plant ${n0(total)} kW · supplied ${n0(st.supplied)} kW`, M, y, 10, { bold: true }); y += 10;
     [['Prepared by', user?.name || ''], ['Approved by (Manager / Deputy)', ''], ['Carried out by (shift engineer)', '']].forEach(([l, v], k) => { const xx = M + k * 90;
       txt(l, xx, y, 9); line(xx, y + 12, xx + 80, y + 12, DARK, 0.3); txt(v || 'Name / signature / time', xx, y + 16, 7.5, { color: [100, 116, 139] }); });
     const pages = doc.getNumberOfPages();
     for (let i = 1; i <= pages; i++) { doc.setPage(i); txt(`Emergency switching · ${when} · page ${i} of ${pages}`, W - M, H - 4, 7, { color: [120, 120, 120], align: 'right' }); }
     return doc;
+  };
+  const caseKey = planKeyOf(failed), existing = plans[caseKey];
+  const caseName = cfg.incomers.filter(i => failed.has(i.id)).map(i => i.name.replace(/^EWE\s*/, '')).join(' & ');
+  const savePlan = () => {
+    if (!failed.size) return;
+    if (existing && !confirm(`Replace the stored plan for ${caseName} failure (saved ${existing.savedAt ? new Date(existing.savedAt).toLocaleString('en-GB') : ''})?`)) return;
+    let lvOn = 0, lvOff = 0;
+    cfg.feeders.filter(f => f.transformer && lv[f.transformer]).forEach(f => { const g = st.busGroup[f.bus], live = g?.status === 'ok' && !shed.has(f.code), pk = keepOf(f);
+      lv[f.transformer].feeders.forEach(x => (live && pk.has(x.priority) ? lvOn++ : lvOff++)); });
+    onSavePlan({ key: caseKey, failed: [...failed], closed: [...closed], keep: [...keep], fKeep: Object.fromEntries(Object.entries(fKeep).map(([k, v]) => [k, [...v]])), shed: [...shed], basis, capA, notes,
+      summary: { total, supplied: st.supplied, lost: st.lost, through: xferKept, couplers: cfg.couplers.filter(c => closed.has(c.id)).map(c => c.id),
+        incomers: c2.incomers.map(i => { const g = st.busGroup[i.bus], mine = g?.fedBy?.id === i.id; return { code: i.code, name: i.name, failed: failed.has(i.id), kw: mine ? g.loadKw : 0, pct: mine ? g.pct : 0 }; }), lvOn, lvOff } });
   };
   const pdfName = () => `Emergency_switching_${cfg.incomers.filter(i => failed.has(i.id)).map(i => i.code).join('_') || 'normal'}_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.pdf`;
   const canShare = typeof navigator !== 'undefined' && !!(navigator as any).canShare && (() => { try { return (navigator as any).canShare({ files: [new File([new Blob(['x'])], 'x.pdf', { type: 'application/pdf' })] }); } catch { return false; } })();
@@ -464,6 +490,7 @@ function FailureView({ cfg, readings, lv }: { cfg: Cfg; readings: Reading[]; lv:
           {manual && <button style={btn('#EFF6FF', '#BFDBFE', '#1D4ED8')} onClick={() => setManual(null)}><RotateCcw size={11}/> Use suggested couplers</button>}
           <button style={btn('#FFF7ED', '#FED7AA', '#C2410C')} onClick={suggestShed} disabled={!st.groups.some(g => g.pct > 100)}>Suggest load shedding</button>
           <button style={btn('#B91C1C', '#B91C1C', '#fff')} disabled={!failed.size} title={failed.size ? 'PDF for the team: breakers ON / OFF, loads and switching sequence' : 'Tick a failed incomer first'} onClick={() => buildPdf().save(pdfName())}><FileText size={11}/> Emergency switching PDF</button>
+          {isManager && <button style={btn('#fff', '#C4B5FD', '#6D28D9')} disabled={!failed.size} title="Store this arrangement as the emergency plan for this failure case" onClick={savePlan}><Save size={11}/> {existing ? 'Update' : 'Save as'} emergency plan</button>}
           {canShare && failed.size > 0 && <button style={btn('#fff', '#FCA5A5', '#B91C1C')} onClick={sharePdf}><Share2 size={11}/> Share</button>}
           {shed.size > 0 && <button style={btn('#fff', '#E2E8F0', '#334155')} onClick={() => setShed(new Set())}>Restore all feeders</button>}
         </div>
@@ -504,8 +531,60 @@ function FailureView({ cfg, readings, lv }: { cfg: Cfg; readings: Reading[]; lv:
           <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>{st.lost || st.overload ? <AlertTriangle size={15} color="#DC2626"/> : <CheckCircle2 size={15} color="#16A34A"/>} Switching sequence</div>
           {failed.size ? <ol style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: '#334155', lineHeight: 1.6 }}>{steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
             : <div style={{ fontSize: 12, color: '#64748B' }}>All incomers healthy — couplers {cfg.couplers.map(c => c.id).join(' / ')} stay {cfg.couplers.map(c => c.normally).join(' / ')}. Tick an incomer above to study its failure.</div>}
+          {failed.size > 0 && <div style={{ marginTop: 10 }}>
+            <div style={{ fontSize: 12, fontWeight: 800, color: '#6D28D9' }}>Emergency plan — {caseName} failure {existing ? <span style={{ fontWeight: 600, color: '#15803D' }}>· stored {existing.savedAt ? new Date(existing.savedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : ''}</span> : <span style={{ fontWeight: 600, color: '#B45309' }}>· not stored yet</span>}</div>
+            <textarea value={notes} onChange={e => setNotes(e.target.value)} readOnly={!isManager} rows={4} placeholder={isManager ? 'Instructions for the team: who to call (EWE / manager), DG start, process stop order, special checks…' : 'No instructions stored'}
+              style={{ ...inp, marginTop: 4, resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.4 }}/>
+          </div>}
         </div>
       </div>
+    </>
+  );
+}
+
+// ── Emergency plans: one card per failure case ──────────────────────
+function PlanView({ cfg, plans, isManager, saving, onOpen, onDelete }: { cfg: Cfg; plans: Record<string, EmPlan>; isManager: boolean; saving: boolean; onOpen: (p: Partial<EmPlan>) => void; onDelete: (key: string) => void }) {
+  const ids = cfg.incomers.map(i => i.id);
+  const cases: string[][] = [...ids.map(i => [i]), ...ids.flatMap((a, k) => ids.slice(k + 1).map(b => [a, b]))];
+  const extra = Object.keys(plans).filter(k => !cases.some(c => planKeyOf(c) === k)).map(k => k.split('+'));
+  const nm = (id: string) => cfg.incomers.find(i => i.id === id);
+  const card = (c: string[]) => {
+    const key = planKeyOf(c), p = plans[key], s = p?.summary, worst = c.length > 1;
+    return <div key={key} className="glass-card" style={{ padding: 14, borderTop: `4px solid ${p ? '#16A34A' : worst ? '#DC2626' : '#D97706'}`, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+        <div style={{ flex: 1 }}><div style={{ fontSize: 14, fontWeight: 800, color: '#1E293B' }}>{c.map(id => nm(id)?.name.replace(/^EWE\s*/, '')).join(' & ')} failure</div>
+          <div style={{ fontSize: 11, color: '#64748B' }}>{c.map(id => `${nm(id)?.code} (${cfg.buses.find(b => b.id === nm(id)?.bus)?.name})`).join(' + ')}{worst ? ' · worst case' : ''}</div></div>
+        {chip(p ? 'PLAN READY' : 'NOT PREPARED', p ? ['#DCFCE7', '#15803D'] : ['#FEF3C7', '#B45309'])}
+      </div>
+      {p && s ? <>
+        <div style={{ fontSize: 12, color: '#334155', lineHeight: 1.6 }}>
+          <div><b>Close coupler:</b> {s.couplers.length ? s.couplers.join(', ') : 'none'} · <b>through coupler:</b> {n0(s.through)} kW</div>
+          <div><b>Supplied:</b> {n0(s.supplied)} of {n0(s.total)} kW{s.lost ? <span style={{ color: '#DC2626' }}> · {n0(s.lost)} kW on dead bus</span> : ''}</div>
+          <div><b>LV breakers:</b> <span style={{ color: '#15803D', fontWeight: 700 }}>{s.lvOn} ON</span> · <span style={{ color: '#DC2626', fontWeight: 700 }}>{s.lvOff} OFF</span> · keep {p.keep.map(x => x === 'Non-essential' ? 'Non-ess' : x).join(' + ') || 'none'}{Object.keys(p.fKeep || {}).length ? ` (+${Object.keys(p.fKeep).length} feeder choices)` : ''}</div>
+          <div>{s.incomers.map(i => <span key={i.code} style={{ marginRight: 10, color: i.failed ? '#DC2626' : pctC(i.pct), fontWeight: 700 }}>{i.code} {i.failed ? 'FAILED' : `${n0(i.pct)}%`}</span>)}</div>
+        </div>
+        {p.notes && <div style={{ fontSize: 12, background: '#FAF5FF', border: '1px solid #E9D5FF', borderRadius: 8, padding: '6px 8px', whiteSpace: 'pre-wrap', color: '#3B0764' }}>{p.notes}</div>}
+        <div style={{ fontSize: 10, color: '#94A3B8' }}>Saved by {String(p.savedBy || '').replace(/\s*\(.*\)$/, '')} · {p.savedAt ? new Date(p.savedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</div>
+        <div style={{ display: 'flex', gap: 6, marginTop: 'auto' }}>
+          <button className="btn-primary" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }} onClick={() => onOpen(p)}><FolderOpen size={13}/> Open plan / PDF</button>
+          {isManager && <button style={btn('#fff', '#FECACA', '#DC2626')} disabled={saving} onClick={() => onDelete(key)}><Trash2 size={11}/> Delete</button>}
+        </div>
+      </> : <>
+        <div style={{ fontSize: 12, color: '#64748B' }}>No plan stored for this case yet.{isManager ? ' Prepare it in the failure study: set the couplers and the Critical / Essential / Non-ess loads per feeder, write the instructions, then press "Save as emergency plan".' : ' Ask the Manager / Deputy to prepare it.'}</div>
+        <div style={{ marginTop: 'auto' }}><button className="btn-secondary" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }} onClick={() => onOpen({ failed: c })}><AlertTriangle size={13}/> {isManager ? 'Prepare plan' : 'Open failure study'}</button></div>
+      </>}
+    </div>;
+  };
+  return (
+    <>
+      <div className="glass-card" style={{ padding: '12px 16px', fontSize: 12, color: '#334155' }}>
+        <b style={{ fontSize: 14 }}>Emergency plans</b> — one stored plan per incomer-failure case. In an emergency open the case, check the diagram and press <b>Emergency switching PDF</b> (or Share) for the team.
+        <span style={{ marginLeft: 6, color: '#64748B' }}>{Object.keys(plans).length} of {cases.length} cases prepared.</span>
+      </div>
+      <div style={{ fontSize: 12, fontWeight: 800, color: '#B45309', margin: '2px 2px -6px' }}>Single incomer failure</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>{cases.filter(c => c.length === 1).map(card)}</div>
+      <div style={{ fontSize: 12, fontWeight: 800, color: '#DC2626', margin: '2px 2px -6px' }}>Two incomers failed (worst case)</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>{[...cases.filter(c => c.length === 2), ...extra].map(card)}</div>
     </>
   );
 }
