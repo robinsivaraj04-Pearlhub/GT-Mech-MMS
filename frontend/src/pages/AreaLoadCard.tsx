@@ -13,9 +13,9 @@ import { LV_AREAS } from './LvLoadCard';
 // E&I Load Card → Consumption & Costing (mode 'cost'): energy (daily / monthly / yearly) and EWE cost of that estimated load, tariff & hours.
 
 const NA = 'Not assigned';
-const n0 = (x: number) => Math.round(x).toLocaleString('en-IN');
-const n1 = (x: number) => (Math.round(x * 10) / 10).toLocaleString('en-IN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const n2 = (x: number) => x.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const n0 = (x: number) => Math.round(x).toLocaleString('en-US');
+const n1 = (x: number) => (Math.round(x * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const n2 = (x: number) => x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const inp: React.CSSProperties = { padding: '6px 8px', border: '1px solid #CBD5E1', borderRadius: 6, fontSize: 12, background: '#fff' };
 const AREA_C = ['#2563EB', '#DC2626', '#7C3AED', '#D97706', '#0891B2', '#16A34A', '#DB2777', '#0D9488', '#CA8A04', '#4F46E5', '#64748B', '#9333EA', '#475569'];
 const DF_OPTS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
