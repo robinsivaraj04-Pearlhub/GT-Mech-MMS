@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Zap, Plus, Trash2, RotateCcw, Save, AlertTriangle, CheckCircle2, Power, Settings2, Activity, FileText, Share2 } from 'lucide-react';
 import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import { COMPANY_NAME, COMPANY_LOC } from '../config/dept';
+import { COMPANY_NAME } from '../config/dept';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { compsOf, defaultHvComps, type Comp } from '../utils/electricalBom';
@@ -312,61 +311,137 @@ function FailureView({ cfg, readings, lv }: { cfg: Cfg; readings: Reading[]; lv:
 
   // ── Emergency switching instruction (PDF): what stays ON / OFF for the scenario on screen ──
   const buildPdf = (): jsPDF => {
-    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-    const W = doc.internal.pageSize.getWidth(), now = new Date();
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 10, now = new Date();
     const when = now.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    const basisName = ({ lvest: 'LV load card — estimated (demand factors)', lvconn: 'LV load card — connected', mdl: 'Design max. demand (MDL)', tcl: 'Total connected load (TCL)', latest: 'Latest reading', peak: 'Peak reading' } as Record<string, string>)[basis] || basis;
-    const head = (t: string, y: number) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(30, 41, 59); doc.text(t, 12, y); doc.setTextColor(0); };
-    const next = (gap = 7) => { let y = (doc as any).lastAutoTable.finalY + gap; if (y > 270) { doc.addPage(); y = 16; } return y; };
-    const onOff = (txt: string) => (d: any) => { if (d.section !== 'body') return; const v = String(d.cell.raw); if (d.column.dataKey === txt || d.column.index === Number(txt)) {
-      if (/^(ON|CLOSE)/.test(v)) { d.cell.styles.textColor = [21, 128, 61]; d.cell.styles.fontStyle = 'bold'; } else if (/^(OFF|OPEN|FAILED)/.test(v)) { d.cell.styles.textColor = [185, 28, 28]; d.cell.styles.fontStyle = 'bold'; } } };
-    // title block
-    doc.setFillColor(185, 28, 28); doc.rect(0, 0, W, 20, 'F');
-    doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.text('EMERGENCY SWITCHING INSTRUCTION', 12, 9);
-    doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.text(`${COMPANY_NAME} · ${cfg.voltageKv} kV switching station & LV panels · ${COMPANY_LOC}`, 12, 15); doc.setTextColor(0);
-    doc.setFontSize(9);
-    const failedTxt = cfg.incomers.filter(i => failed.has(i.id)).map(i => `${i.code} ${i.name}`).join(', ') || 'none';
-    const lines = [`Date / time: ${when}`, `Prepared by: ${user?.name || ''}`, `Failed incomer(s): ${failedTxt}`,
-      `Bus couplers: ${cfg.couplers.map(c => `${c.id} ${closed.has(c.id) ? 'CLOSE' : 'OPEN'}`).join(' · ')}`, `Load basis: ${basisName}`,
-      `Plant load ${n0(total)} kW · supplied ${n0(st.supplied)} kW · disconnected ${n0(total - st.supplied)} kW · through coupler ${n0(xferKept)} kW`];
-    lines.forEach((l, k) => doc.text(l, 12, 27 + k * 5));
-    // 1. HV breakers
-    let y = 27 + lines.length * 5 + 4; head('1. HV switchgear (11 kV) — breaker positions', y);
-    const hvRows: any[] = [];
-    cfg.buses.forEach(b => {
-      const g = st.busGroup[b.id];
-      cfg.incomers.filter(i => i.bus === b.id).forEach(i => { const mine = g?.fedBy?.id === i.id; hvRows.push([i.code, `${i.name} (incomer)`, b.name, failed.has(i.id) ? 'OFF — FAILED / OPEN' : mine ? 'ON' : 'OFF', mine ? n0(g.loadKw) : '0', mine ? `${n1(g.amps)} A · ${n0(g.pct)}%` : '']); });
-      cfg.feeders.filter(f => f.bus === b.id).forEach(f => { const on = !f.spare && !shed.has(f.code) && g?.status === 'ok' && load(f) > 0 || (!f.spare && !shed.has(f.code) && g?.status === 'ok' && !lv[f.transformer]);
-        const pk = keepOf(f); hvRows.push([f.code, `${f.name}${f.transformer ? ` -> ${f.transformer}` : ''}`, b.name, f.spare ? 'OFF (spare)' : on ? 'ON' : 'OFF', on ? n0(load(f)) : '0', f.spare ? '' : shed.has(f.code) ? 'feeder tripped (load shedding)' : g?.status !== 'ok' ? 'bus de-energised' : !on ? 'no LV load selected' : PRIOS.filter(p => pk.has(p)).map(p => p === 'Non-essential' ? 'Non-ess' : p).join(' + ')]); });
+    const basisName = ({ lvest: 'LV load card - estimated (demand factors)', lvconn: 'LV load card - connected', mdl: 'Design max. demand (MDL)', tcl: 'Total connected load (TCL)', latest: 'Latest reading', peak: 'Peak reading' } as Record<string, string>)[basis] || basis;
+    type RGB = [number, number, number];
+    const GREEN: RGB = [22, 163, 74], RED: RGB = [220, 38, 38], DARK: RGB = [30, 41, 59], GREY: RGB = [148, 163, 184], PURPLE: RGB = [124, 58, 237];
+    const PRC: Record<Prio, RGB> = { Critical: [185, 28, 28], Essential: [29, 78, 216], 'Non-essential': [71, 85, 105] };
+    const txt = (t: string, x: number, y: number, size: number, opt: { bold?: boolean; color?: RGB; align?: 'left' | 'center' | 'right' } = {}) => {
+      doc.setFont('helvetica', opt.bold ? 'bold' : 'normal'); doc.setFontSize(size); doc.setTextColor(...(opt.color || DARK)); doc.text(t, x, y, { align: opt.align || 'left' }); doc.setTextColor(0); };
+    const wrap = (t: string, x: number, y: number, w: number, size: number, maxLines: number, opt: { bold?: boolean; color?: RGB } = {}) => {
+      doc.setFont('helvetica', opt.bold ? 'bold' : 'normal'); doc.setFontSize(size); let ls: string[] = doc.splitTextToSize(t, w);
+      if (ls.length > maxLines) { ls = ls.slice(0, maxLines); ls[maxLines - 1] = ls[maxLines - 1].replace(/.{0,2}$/, '..'); }
+      doc.setTextColor(...(opt.color || DARK)); ls.forEach((l, k) => doc.text(l, x, y + k * size * 0.42, { align: 'center' })); doc.setTextColor(0); return ls.length; };
+    const line = (x1: number, y1: number, x2: number, y2: number, c: RGB, w = 0.5) => { doc.setDrawColor(...c); doc.setLineWidth(w); doc.line(x1, y1, x2, y2); };
+    /** breaker symbol: filled green square = ON / closed, white square with red X = OFF / open */
+    const breaker = (cx: number, cy: number, on: boolean, sz = 3.6) => {
+      const h = sz / 2; doc.setLineWidth(0.4);
+      if (on) { doc.setFillColor(...GREEN); doc.setDrawColor(...GREEN); doc.rect(cx - h, cy - h, sz, sz, 'FD'); }
+      else { doc.setFillColor(255, 255, 255); doc.setDrawColor(...RED); doc.rect(cx - h, cy - h, sz, sz, 'FD'); doc.line(cx - h, cy - h, cx + h, cy + h); doc.line(cx - h, cy + h, cx + h, cy - h); }
+    };
+    const box = (x: number, y: number, w: number, h: number, border: RGB, fill: RGB = [255, 255, 255]) => { doc.setFillColor(...fill); doc.setDrawColor(...border); doc.setLineWidth(0.4); doc.roundedRect(x, y, w, h, 1.2, 1.2, 'FD'); };
+    const legend = (y: number) => {
+      let x = W - M - 150; breaker(x, y - 1, true); txt('ON / CLOSED - keep in service', x + 3, y, 7);
+      x += 50; breaker(x, y - 1, false); txt('OFF / OPEN - switch off & keep off', x + 3, y, 7);
+      x += 54; ['Critical', 'Essential', 'Non-essential'].forEach((p, k) => txt(p === 'Non-essential' ? 'N = Non-ess' : `${p[0]} = ${p}`, x + k * 16 - (k ? 0 : 0), y, 6.5, { bold: true, color: PRC[p as Prio] }));
+    };
+    const pageHead = (title: string, sub: string) => {
+      doc.setFillColor(185, 28, 28); doc.rect(0, 0, W, 14, 'F');
+      txt('EMERGENCY SWITCHING INSTRUCTION', M, 6.5, 12, { bold: true, color: [255, 255, 255] });
+      txt(`${COMPANY_NAME} · ${when} · failed: ${cfg.incomers.filter(i => failed.has(i.id)).map(i => i.code).join(', ') || 'none'}`, M, 11.5, 7.5, { color: [255, 255, 255] });
+      txt(title, M, 21, 11, { bold: true }); if (sub) txt(sub, M, 25.5, 7.5, { color: [71, 85, 105] }); legend(21);
+    };
+    /** priority split, one per line: "C 891" — grey and struck through when not connected */
+    const prioLine = (cx: number, y: number, kw: PrioKw, keepSet: Set<Prio>, live: boolean) => {
+      PRIOS.filter(p => kw[p] > 0.05).forEach((p, k) => { const on = live && keepSet.has(p), yy = y + k * 3;
+        txt(`${p === 'Non-essential' ? 'N' : p[0]} ${n0(kw[p])}`, cx, yy, 6, { bold: on, color: on ? PRC[p] : GREY, align: 'center' });
+        if (!on) line(cx - 5, yy - 0.9, cx + 5, yy - 0.9, GREY, 0.25); });
+    };
+    const lvOn = (f: Feeder) => { const g = st.busGroup[f.bus]; return !f.spare && !shed.has(f.code) && g?.status === 'ok' && (load(f) > 0 || !lv[f.transformer]); };
+
+    // ── page 1: scenario + HV single-line diagram ──
+    pageHead(`1. HV switchgear ${cfg.voltageKv} kV - single-line diagram`, `Load basis: ${basisName} · plant ${n0(total)} kW · supplied ${n0(st.supplied)} kW · disconnected ${n0(total - st.supplied)} kW · through coupler ${n0(xferKept)} kW · prepared by ${user?.name || ''}`);
+    const nb = cfg.buses.length, gapC = 22, cnt = cfg.buses.map(b => Math.max(2, cfg.feeders.filter(f => f.bus === b.id).length));
+    const unit = (W - 2 * M - gapC * (nb - 1)) / cnt.reduce((a2, x) => a2 + x, 0);
+    const yInc = 33, yIncBrk = 58, yBus = 66, yFBrk = 75, yFBox = 82, fBoxH = 40;
+    let x = M; const busX: Record<string, [number, number]> = {};
+    cfg.buses.forEach((b, bi) => {
+      const w = cnt[bi] * unit, g = st.busGroup[b.id], energised = g?.status === 'ok'; busX[b.id] = [x, x + w];
+      // incomer(s)
+      cfg.incomers.filter(i => i.bus === b.id).forEach(i => {
+        const cx = x + w / 2, down = failed.has(i.id), mine = g?.fedBy?.id === i.id, on = !down && mine;
+        box(cx - 30, yInc, 60, 19, down ? RED : [14, 165, 233], down ? [254, 242, 242] : [240, 249, 255]);
+        txt(`${i.code} · ${i.name}`, cx, yInc + 5, 8, { bold: true, align: 'center' });
+        txt(down ? 'FAILED - breaker OPEN' : mine ? `${n0(g.loadKw)} kW · ${n1(g.amps)} A (${n0(g.pct)}%)` : 'standby', cx, yInc + 10.5, 7.5, { bold: true, color: down ? RED : mine ? (g.pct > 100 ? RED : GREEN) : GREY, align: 'center' });
+        txt(`${i.rmu} · CT ${i.ctRatio}`, cx, yInc + 15.5, 6, { color: [100, 116, 139], align: 'center' });
+        line(cx, yInc + 19, cx, yIncBrk - 1.8, on ? GREEN : GREY, 0.6); breaker(cx, yIncBrk, on, 4.2); line(cx, yIncBrk + 2.1, cx, yBus, on ? GREEN : GREY, 0.6);
+        txt(on ? 'ON' : 'OFF', cx + 3.5, yIncBrk + 1, 7, { bold: true, color: on ? GREEN : RED });
+      });
+      // busbar
+      doc.setDrawColor(...(energised ? GREEN : RED)); doc.setLineWidth(1.6); doc.line(x + 1, yBus, x + w - 1, yBus);
+      txt(`${b.name} · ${cfg.voltageKv} kV`, x + 1, yBus - 1.8, 6.5, { bold: true });
+      txt(g?.status === 'dead' ? 'DEAD' : g?.fedBy ? `fed by ${g.fedBy.code}` : '', x + w - 1, yBus - 1.8, 6.5, { bold: true, color: energised ? GREEN : RED, align: 'right' });
+      // feeders
+      cfg.feeders.filter(f => f.bus === b.id).forEach((f, k) => {
+        const cx = x + unit * (k + 0.5), on = lvOn(f), c: RGB = f.spare ? GREY : on ? GREEN : RED;
+        line(cx, yBus, cx, yFBrk - 1.8, energised ? GREEN : GREY, 0.45); breaker(cx, yFBrk, on); line(cx, yFBrk + 1.8, cx, yFBox, on ? GREEN : GREY, 0.45);
+        box(cx - unit / 2 + 1, yFBox, unit - 2, fBoxH, c, f.spare ? [248, 250, 252] : on ? [240, 253, 244] : [254, 242, 242]);
+        txt(f.code, cx, yFBox + 4.5, 8, { bold: true, align: 'center' });
+        txt(f.spare ? 'Spare' : `${f.transformer} · ${f.kva} kVA`, cx, yFBox + 8.5, 6, { color: [71, 85, 105], align: 'center' });
+        txt(f.spare ? 'OFF' : on ? 'ON' : 'OFF', cx, yFBox + 14, 9, { bold: true, color: f.spare ? GREY : on ? GREEN : RED, align: 'center' });
+        if (!f.spare) txt(`${n0(on ? load(f) : 0)} kW`, cx, yFBox + 19, 8, { bold: true, align: 'center' });
+        if (!f.spare) prioLine(cx, yFBox + 24, prioKw(f).kw, keepOf(f), on);
+        if (!f.spare && !on) wrap(shed.has(f.code) ? 'tripped (shedding)' : g?.status !== 'ok' ? 'bus de-energised' : 'no LV load selected', cx, yFBox + 34.5, unit - 4, 5.5, 2, { color: RED });
+        else if (on && f.substation) txt(`${f.substation}${f.dg ? ' · DG' : ''}`, cx, yFBox + 37, 5.5, { color: [100, 116, 139], align: 'center' });
+      });
+      x += w + gapC;
     });
-    cfg.couplers.forEach(c => hvRows.push([c.id, `${c.name} (${c.between.map(x => cfg.buses.find(b => b.id === x)?.name).join(' <-> ')})`, '', closed.has(c.id) ? 'CLOSE' : 'OPEN', closed.has(c.id) ? n0(st.flows[c.id] || 0) : '', closed.has(c.id) ? 'bus coupler in line' : '']));
-    autoTable(doc, { startY: y + 2, head: [['Panel', 'Description', 'Bus', 'Position', 'Load kW', 'Remarks / loads connected']], body: hvRows, theme: 'grid',
-      styles: { fontSize: 8, cellPadding: 1.4 }, headStyles: { fillColor: [30, 41, 59] }, columnStyles: { 0: { cellWidth: 14, fontStyle: 'bold' }, 3: { cellWidth: 32 }, 4: { halign: 'right', cellWidth: 16 } }, margin: { left: 12, right: 12 }, didParseCell: onOff('3') });
-    // 2. LV breakers
-    y = next(); head('2. LV panels (415 V) — outgoing feeder breakers', y);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(100); doc.text('Keep the breakers marked ON closed; switch OFF (and keep OFF) the breakers marked OFF before the bus coupler is closed.', 12, y + 4.5); doc.setTextColor(0);
-    let first = true, nOn = 0, nOff = 0;
-    cfg.feeders.filter(f => f.transformer && lv[f.transformer]).forEach(f => {
-      const t = lv[f.transformer], g = st.busGroup[f.bus], live = g?.status === 'ok' && !shed.has(f.code), pk = keepOf(f);
-      const rows = t.feeders.map(x => { const on = live && pk.has(x.priority); on ? nOn++ : nOff++; const kw = basis === 'lvconn' ? x.conn : x.est;
-        return [x.code, x.name, x.priority === 'Non-essential' ? 'Non-ess' : x.priority, on ? 'ON' : 'OFF', on ? n1(kw) : '0']; });
-      const onKw = t.feeders.filter(x => live && pk.has(x.priority)).reduce((s2, x) => s2 + (basis === 'lvconn' ? x.conn : x.est), 0);
-      const yy = first ? y + 8 : next(5); first = false;
-      autoTable(doc, { startY: yy, head: [[{ content: `${f.transformer} · ${t.panel} — fed from HV ${f.code} (${cfg.buses.find(b => b.id === f.bus)?.name}) · ${live ? `${n0(onKw)} kW connected` : 'HV feeder OFF — whole panel OFF'}`, colSpan: 5 }], ['Feeder', 'Load', 'Priority', 'Breaker', 'kW']],
-        body: rows, theme: 'grid', styles: { fontSize: 7.6, cellPadding: 1.1 }, headStyles: { fillColor: live ? [71, 85, 105] : [185, 28, 28], fontSize: 8 }, margin: { left: 12, right: 12 },
-        columnStyles: { 0: { cellWidth: 16 }, 2: { cellWidth: 20 }, 3: { cellWidth: 16 }, 4: { cellWidth: 16, halign: 'right' } }, didParseCell: onOff('3') });
+    // bus couplers
+    cfg.couplers.forEach(c => {
+      const [a1, a2] = c.between, L = busX[a1], R = busX[a2]; if (!L || !R) return;
+      const x1 = L[1] - 1, x2 = R[0] + 1, cx = (x1 + x2) / 2, on = closed.has(c.id);
+      line(x1, yBus, cx - 2.3, yBus, on ? GREEN : GREY, 1.2); line(cx + 2.3, yBus, x2, yBus, on ? GREEN : GREY, 1.2); breaker(cx, yBus, on, 4.6);
+      txt(c.id, cx, yBus - 4.5, 8, { bold: true, align: 'center' }); txt(on ? 'CLOSE' : 'OPEN', cx, yBus + 6, 7.5, { bold: true, color: on ? GREEN : RED, align: 'center' });
+      if (on) txt(`${n0(st.flows[c.id] || 0)} kW`, cx, yBus + 10, 7, { bold: true, color: PURPLE, align: 'center' });
     });
-    // 3. sequence
-    y = next(); head('3. Switching sequence', y); y += 2;
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
-    steps.forEach((s2, k) => { const wrapped = doc.splitTextToSize(`${k + 1}. ${s2.replace(/↔/g, '<->').replace(/→/g, '->').replace(/⚠\s*/g, 'WARNING: ')}`, W - 24); if (y + wrapped.length * 4 > 282) { doc.addPage(); y = 16; } doc.text(wrapped, 12, y + 4); y += wrapped.length * 4 + 1.5; });
-    // 4. sign-off
-    if (y > 250) { doc.addPage(); y = 16; }
-    y += 6; head(`Summary: LV breakers ON ${nOn} · OFF ${nOff}`, y); y += 10;
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
-    [['Prepared by', user?.name || ''], ['Approved by (Manager / Deputy)', ''], ['Carried out by (shift engineer)', '']].forEach(([l, v], k) => { const x = 12 + k * 63; doc.text(l, x, y); doc.line(x, y + 12, x + 56, y + 12); doc.setFontSize(8); doc.text(v || 'Name / signature / time', x, y + 16); doc.setFontSize(9); });
+    // incomer loading strip
+    let yy = yFBox + fBoxH + 9;
+    txt('Incomer loading after transfer', M, yy, 9, { bold: true }); yy += 5;
+    c2.incomers.forEach((i, k) => { const g = st.busGroup[i.bus], mine = g?.fedBy?.id === i.id, xx = M + k * 92;
+      txt(`${i.code} ${i.name}:`, xx, yy, 7.5, { bold: true });
+      txt(failed.has(i.id) ? 'FAILED' : mine ? `${n0(g.loadKw)} kW · ${n1(g.amps)} A of ${i.capacityA} A (${n0(g.pct)}%)` : '-', xx + 40, yy, 7.5, { bold: true, color: failed.has(i.id) ? RED : mine && g.pct > 100 ? RED : GREEN }); });
+    yy += 6; txt(`Priorities through the coupler: ${PRIOS.filter(p => keep.has(p)).join(' + ') || 'none'} (per-feeder choices shown under each feeder: C = Critical, E = Essential, N = Non-essential; grey = not connected)`, M, yy, 7, { color: [71, 85, 105] });
+
+    // ── LV single-line diagrams: two transformers per page ──
+    let nOn = 0, nOff = 0, slot = 0;
+    const lvFeeders = cfg.feeders.filter(f => f.transformer && lv[f.transformer]);
+    lvFeeders.forEach(f => {
+      if (slot % 2 === 0) { doc.addPage(); pageHead('2. LV panels 415 V - outgoing feeder breakers', 'Keep the breakers shown green (ON) closed; switch OFF and keep OFF the breakers shown red (X) before the bus coupler is closed.'); }
+      const top = slot % 2 === 0 ? 30 : 30 + (H - 40) / 2; slot++;
+      const t = lv[f.transformer], g = st.busGroup[f.bus], live = lvOn(f), pk = keepOf(f), kwOf2 = (xx: { conn: number; est: number }) => basis === 'lvconn' ? xx.conn : xx.est;
+      const onKw = t.feeders.filter(xx => live && pk.has(xx.priority)).reduce((s2, xx) => s2 + kwOf2(xx), 0);
+      // transformer / incomer
+      box(M, top, 70, 15, live ? GREEN : RED, live ? [240, 253, 244] : [254, 242, 242]);
+      txt(`${f.transformer} · ${f.kva} kVA -> ${t.panel}`, M + 35, top + 5, 8, { bold: true, align: 'center' });
+      txt(`from HV ${f.code} (${cfg.buses.find(b => b.id === f.bus)?.name}) · ${f.substation || ''}`, M + 35, top + 9.5, 6.5, { color: [71, 85, 105], align: 'center' });
+      txt(live ? `${n0(onKw)} kW connected` : g?.status !== 'ok' ? 'HV bus dead - panel OFF' : 'HV feeder OFF - panel OFF', M + 35, top + 13.5, 7, { bold: true, color: live ? GREEN : RED, align: 'center' });
+      const yb = top + 24, n = t.feeders.length, fw = (W - 2 * M - 76) / Math.max(n, 1), fx0 = M + 76;
+      line(M + 35, top + 15, M + 35, yb - 2, live ? GREEN : GREY, 0.6); breaker(M + 35, yb - 4.5 + 0, live, 3.8);
+      doc.setDrawColor(...(live ? GREEN : GREY)); doc.setLineWidth(1.4); doc.line(M + 30, yb, W - M, yb);
+      txt('415 V bus', M + 38, yb - 1.5, 6.5, { bold: true, color: live ? GREEN : GREY });
+      t.feeders.forEach((xx, k) => {
+        const cx = fx0 + fw * (k + 0.5), on = live && pk.has(xx.priority); on ? nOn++ : nOff++;
+        line(cx, yb, cx, yb + 5, live ? GREEN : GREY, 0.4); breaker(cx, yb + 7, on, 3.2); line(cx, yb + 8.6, cx, yb + 11, on ? GREEN : GREY, 0.4);
+        box(cx - fw / 2 + 0.6, yb + 11, fw - 1.2, 40, on ? GREEN : RED, on ? [240, 253, 244] : [254, 242, 242]);
+        txt(xx.code, cx, yb + 15, 6.8, { bold: true, align: 'center' });
+        txt(on ? 'ON' : 'OFF', cx, yb + 20, 8, { bold: true, color: on ? GREEN : RED, align: 'center' });
+        txt(`${n1(on ? kwOf2(xx) : 0)} kW`, cx, yb + 24.5, 6.5, { bold: true, align: 'center' });
+        txt(xx.priority === 'Non-essential' ? 'Non-ess' : xx.priority, cx, yb + 28.5, 5.8, { bold: true, color: PRC[xx.priority], align: 'center' });
+        wrap(xx.name, cx, yb + 32.5, fw - 2.4, 5.2, 4);
+      });
+    });
+
+    // ── last page: switching sequence + sign-off ──
+    doc.addPage(); pageHead('3. Switching sequence', `Failed incomer(s): ${cfg.incomers.filter(i => failed.has(i.id)).map(i => `${i.code} ${i.name}`).join(', ') || 'none'} · bus couplers ${cfg.couplers.map(c => `${c.id} ${closed.has(c.id) ? 'CLOSE' : 'OPEN'}`).join(', ')}`);
+    let y = 31; doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+    steps.forEach((s2, k) => { const ws = doc.splitTextToSize(`${k + 1}. ${s2.replace(/↔/g, '<->').replace(/→/g, '->').replace(/⚠\s*/g, 'WARNING: ')}`, W - 2 * M); if (y + ws.length * 4 > H - 40) { doc.addPage(); y = 20; } doc.setTextColor(0); doc.text(ws, M, y); y += ws.length * 4 + 1.5; });
+    y += 4; txt(`Summary: LV breakers ON ${nOn} · OFF ${nOff} · plant ${n0(total)} kW · supplied ${n0(st.supplied)} kW`, M, y, 10, { bold: true }); y += 10;
+    [['Prepared by', user?.name || ''], ['Approved by (Manager / Deputy)', ''], ['Carried out by (shift engineer)', '']].forEach(([l, v], k) => { const xx = M + k * 90;
+      txt(l, xx, y, 9); line(xx, y + 12, xx + 80, y + 12, DARK, 0.3); txt(v || 'Name / signature / time', xx, y + 16, 7.5, { color: [100, 116, 139] }); });
     const pages = doc.getNumberOfPages();
-    for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(120); doc.text(`Emergency switching · ${when} · page ${i} of ${pages}`, W - 12, 292, { align: 'right' }); doc.setTextColor(0); }
+    for (let i = 1; i <= pages; i++) { doc.setPage(i); txt(`Emergency switching · ${when} · page ${i} of ${pages}`, W - M, H - 4, 7, { color: [120, 120, 120], align: 'right' }); }
     return doc;
   };
   const pdfName = () => `Emergency_switching_${cfg.incomers.filter(i => failed.has(i.id)).map(i => i.code).join('_') || 'normal'}_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.pdf`;
