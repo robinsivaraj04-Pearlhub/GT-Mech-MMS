@@ -1,0 +1,13 @@
+<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <!-- Background -->
+  <rect width="512" height="512" rx="80" fill="#1e3a5f"/>
+  <!-- Geometric logo -->
+  <polygon points="80,80 280,80 220,140 140,140" fill="#d8703c"/>
+  <polygon points="280,80 280,280 220,220 220,140" fill="#b05830"/>
+  <polygon points="80,280 280,280 220,220 140,220" fill="#a04828"/>
+  <polygon points="80,80 80,280 140,220 140,140" fill="#cc6838"/>
+  <rect x="140" y="140" width="80" height="80" fill="white"/>
+  <!-- MMS text -->
+  <text x="256" y="380" font-family="Arial,sans-serif" font-size="72" font-weight="800" fill="white" text-anchor="middle" letter-spacing="4">MMS</text>
+  <text x="256" y="440" font-family="Arial,sans-serif" font-size="28" font-weight="600" fill="#93c5fd" text-anchor="middle" letter-spacing="2">MAINTENANCE</text>
+</svg>
