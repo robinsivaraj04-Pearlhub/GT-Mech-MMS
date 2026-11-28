@@ -9,8 +9,8 @@ import { COMPANY_NAME, COMPANY_LOC } from '../config/dept';
 import { splitCable, powerSpec, earthSpec } from '../utils/electricalBom';
 import { LV_AREAS } from './LvLoadCard';
 
-// Energy → Area Load Card: every LV outgoing feeder grouped by plant area, with a demand factor per feeder (0 = not in use)
-// → estimated load → energy (daily / monthly / yearly) and EWE cost by tariff class. Areas / demand factors are saved in the LV layout.
+// E&I Load Card → Area Load Card (mode 'load'): LV feeders by plant area, demand factor per feeder (0 = not in use), estimated load, areas / UPS loads.
+// E&I Load Card → Consumption & Costing (mode 'cost'): energy (daily / monthly / yearly) and EWE cost of that estimated load, tariff & hours.
 
 const NA = 'Not assigned';
 const n0 = (x: number) => Math.round(x).toLocaleString('en-IN');
@@ -58,7 +58,7 @@ export interface UpsLoad { name: string; area: string; kw: number }
 type Edit = { area?: string; df?: number | null; upsLoads?: UpsLoad[] };
 const UPS = 'UPS', UPSN1 = 'UPS+N1';
 
-export default function AreaLoadCard() {
+export default function AreaLoadCard({ mode = 'load' }: { mode?: 'load' | 'cost' }) {
   const { user } = useAuth();
   const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
   const [panels, setPanels] = useState<any[]>([]);
@@ -139,156 +139,205 @@ export default function AreaLoadCard() {
 
   const cableTxt = (c: string) => { const s = splitCable(c); return [powerSpec(s.power), earthSpec(s.earth)].filter(Boolean).join(' + '); };
   const basisTxt = st ? `${H} h/day · ${D} days/month · EWE class ${bill.cls} (${st.classBasis} ${n0(st.classBasis === 'yearly' ? plantKwh.year : plantKwh.month)} kWh) · ${st.method === 'class' ? `${bill.rate} fils/kWh on all units` : `slab-wise, average ${n2(bill.rate)} fils/kWh`}` : '';
+  const cost = mode === 'cost';
+  const title = cost ? 'Consumption & Costing' : 'Area-wise Load Card';
+  const fileBase = cost ? 'Consumption_Costing' : 'Area_Load_Card';
   const exportXl = () => {
     const wb = XLSX.utils.book_new();
-    const line = (name: string, n: number, trs: string, kw: number, est: number, kvar = 0) => { const e = kwhOf(est); return { Area: name, Feeders: n, Transformers: trs, 'Connected kW': Math.round(kw * 10) / 10, 'Estimated kW': Math.round(est * 10) / 10,
-      'kWh / day': Math.round(e.day), 'kWh / month': Math.round(e.month), 'kWh / year': Math.round(e.year), 'AED / day': Math.round(aed(e.day)), 'AED / month': Math.round(aed(e.month)), 'AED / year': Math.round(aed(e.year)), 'Capacitor kVAr': kvar || '' }; };
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([...areas.map(a => line(a.area, a.list.length, a.trs.join(', '), a.kw, a.est, a.kvar)), line('TOTAL', rows.length, '', total, totalEst, areas.reduce((s, a) => s + a.kvar, 0)), {}, { Area: 'Basis', Feeders: basisTxt as any }]), 'Area summary');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(areas.flatMap(a => a.list.map(r => { const e = kwhOf(r.est); return { Area: a.area + (r.suggested ? ' (suggested)' : ''), Substation: r.ss, Transformer: r.tr, Feeder: r.code, Load: r.name, 'Load type': r.loadType, Priority: r.priority,
-      Breaker: r.breaker, Cable: cableTxt(r.cable), 'Length m': r.lengthM || '', 'Connected kW': r.kw, 'Demand factor': r.df, 'Estimated kW': Math.round(r.est * 10) / 10, 'kWh / month': Math.round(e.month), 'AED / month': Math.round(aed(e.month)), 'AED / year': Math.round(aed(e.year)) }; }))), 'Area-wise feeders');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet((st?.tariff || []).map(t => ({ Class: t.cls, 'Min kWh': t.min, 'Max kWh': t.max, 'Tariff (fils/kWh)': t.fils }))), 'EWE tariff');
-    XLSX.writeFile(wb, `Area_Load_Card_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    if (!cost) {
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([...areas.map(a => ({ Area: a.area, Feeders: a.list.length, Transformers: a.trs.join(', '), 'Connected kW': Math.round(a.kw * 10) / 10, 'Share %': Math.round(a.kw / (total || 1) * 1000) / 10, 'Estimated kW': Math.round(a.est * 10) / 10, 'Capacitor kVAr': a.kvar || '' })),
+        { Area: 'TOTAL', Feeders: rows.length, Transformers: '', 'Connected kW': Math.round(total * 10) / 10, 'Share %': 100, 'Estimated kW': Math.round(totalEst * 10) / 10, 'Capacitor kVAr': areas.reduce((s2, a) => s2 + a.kvar, 0) }]), 'Area summary');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(areas.flatMap(a => a.list.map(r => ({ Area: a.area + (r.suggested ? ' (suggested)' : ''), Substation: r.ss, Transformer: r.tr, Feeder: r.code, Load: r.name + (r.via ? ` (via UPS ${r.via})` : ''), 'Load type': r.loadType, Priority: r.priority,
+        Breaker: r.breaker, Cable: cableTxt(r.cable), 'Length m': r.lengthM || '', 'Connected kW': r.shownKw, 'Counted kW': r.kw, 'Demand factor': r.df, 'Estimated kW': Math.round(r.est * 10) / 10 })))), 'Area-wise feeders');
+    } else {
+      const line = (name: string, n: number, est: number) => { const e = kwhOf(est); return { Area: name, Feeders: n, 'Estimated kW': Math.round(est * 10) / 10,
+        'kWh / day': Math.round(e.day), 'kWh / month': Math.round(e.month), 'kWh / year': Math.round(e.year), 'AED / day': Math.round(aed(e.day)), 'AED / month': Math.round(aed(e.month)), 'AED / year': Math.round(aed(e.year)) }; };
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([...areas.map(a => line(a.area, a.list.length, a.est)), line('TOTAL', rows.length, totalEst), {}, { Area: 'Basis', Feeders: basisTxt as any }]), 'Consumption & cost');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(areas.flatMap(a => a.list.map(r => { const e = kwhOf(r.est); return { Area: a.area, Transformer: r.tr, Feeder: r.code, Load: r.name, 'Estimated kW': Math.round(r.est * 10) / 10,
+        'kWh / day': Math.round(e.day), 'kWh / month': Math.round(e.month), 'kWh / year': Math.round(e.year), 'AED / month': Math.round(aed(e.month)), 'AED / year': Math.round(aed(e.year)) }; }))), 'Feeder-wise');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet((st?.tariff || []).map(t => ({ Class: t.cls, 'Min kWh': t.min, 'Max kWh': t.max, 'Tariff (fils/kWh)': t.fils }))), 'EWE tariff');
+    }
+    XLSX.writeFile(wb, `${fileBase}_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
   const exportPdf = () => {
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text(`${COMPANY_NAME} — Area-wise Load Card, Energy & Cost (LV)`, 12, 14);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text(`${COMPANY_NAME} — ${title} (LV)`, 12, 14);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
     doc.text(`${COMPANY_LOC} · ${ss ? `Sub Station-${ss.slice(3)}` : 'Sub Station-1 + 2'} · connected ${n1(total)} kW · estimated ${n1(totalEst)} kW · printed ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}`, 12, 19.5);
-    doc.text(basisTxt, 12, 24);
-    const sumRow = (name: string, n: number, kw: number, est: number) => { const e = kwhOf(est); return [name, n, n1(kw), n1(est), n0(e.day), n0(e.month), n0(e.year), n0(aed(e.day)), n0(aed(e.month)), n0(aed(e.year))]; };
-    autoTable(doc, { startY: 28, head: [['Area', 'Feeders', 'Connected kW', 'Est. kW', 'kWh/day', 'kWh/month', 'kWh/year', 'AED/day', 'AED/month', 'AED/year']],
-      body: [...areas.map(a => sumRow(a.area, a.list.length, a.kw, a.est)), sumRow('TOTAL', rows.length, total, totalEst)],
-      styles: { fontSize: 8, cellPadding: 1.5, halign: 'right' }, columnStyles: { 0: { halign: 'left' } }, headStyles: { fillColor: [30, 64, 175], halign: 'right' }, margin: { left: 12, right: 12 },
-      didParseCell: d => { if (d.section === 'body' && d.row.index === areas.length) d.cell.styles.fontStyle = 'bold'; } });
-    for (const a of areas) {
-      let y = (doc as any).lastAutoTable.finalY + 8; if (y > 180) { doc.addPage(); y = 14; }
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text(`${a.area} — connected ${n1(a.kw)} kW · estimated ${n1(a.est)} kW · AED ${n0(aed(kwhOf(a.est).month))} / month`, 12, y);
-      autoTable(doc, { startY: y + 2, head: [['Transformer', 'Feeder', 'Load', 'Breaker', 'Cable', 'm', 'kW', 'DF', 'Est. kW', 'kWh/month', 'AED/month']],
-        body: [...a.list.map(r => [`${r.tr} (${r.ss})`, r.code, r.name + (r.suggested ? ' *' : ''), r.breaker, cableTxt(r.cable), r.lengthM || '', n1(r.kw), r.df.toFixed(1) + (r.df === 0 ? ' off' : ''), n1(r.est), n0(kwhOf(r.est).month), n0(aed(kwhOf(r.est).month))]),
-          ['', '', '', '', '', '', n1(a.kw), '', n1(a.est), n0(kwhOf(a.est).month), n0(aed(kwhOf(a.est).month))]],
-        styles: { fontSize: 7, cellPadding: 1.1 }, headStyles: { fillColor: [71, 85, 105] }, margin: { left: 12, right: 12 },
-        columnStyles: { 0: { cellWidth: 20 }, 1: { cellWidth: 14 }, 2: { cellWidth: 52 }, 3: { cellWidth: 40 }, 4: { cellWidth: 52 }, 5: { cellWidth: 10 }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right' }, 10: { halign: 'right' } },
-        didParseCell: d => { if (d.section === 'body' && d.row.index === a.list.length) d.cell.styles.fontStyle = 'bold'; } });
+    if (cost) doc.text(basisTxt, 12, 24);
+    const bold = (n: number) => (d: any) => { if (d.section === 'body' && d.row.index === n) d.cell.styles.fontStyle = 'bold'; };
+    if (!cost) {
+      autoTable(doc, { startY: 25, head: [['Area', 'Feeders', 'Transformers', 'Connected kW', 'Share %', 'Estimated kW']],
+        body: [...areas.map(a => [a.area, a.list.length, a.trs.join(', '), n1(a.kw), n1(a.kw / (total || 1) * 100), n1(a.est)]), ['TOTAL', rows.length, '', n1(total), '100.0', n1(totalEst)]],
+        styles: { fontSize: 8, cellPadding: 1.5 }, headStyles: { fillColor: [30, 64, 175] }, margin: { left: 12, right: 12 }, didParseCell: bold(areas.length) });
+      for (const a of areas) {
+        let y = (doc as any).lastAutoTable.finalY + 8; if (y > 180) { doc.addPage(); y = 14; }
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text(`${a.area} — connected ${n1(a.kw)} kW · estimated ${n1(a.est)} kW`, 12, y);
+        autoTable(doc, { startY: y + 2, head: [['Transformer', 'Feeder', 'Load', 'Breaker', 'Cable', 'm', 'kW', 'DF', 'Est. kW']],
+          body: [...a.list.map(r => [`${r.tr} (${r.ss})`, r.code, r.name + (r.via ? ` (via UPS ${r.via})` : '') + (r.suggested ? ' *' : ''), r.breaker, cableTxt(r.cable), r.lengthM || '', n1(r.kw), r.df.toFixed(1) + (r.df === 0 ? ' off' : ''), n1(r.est)]), ['', '', '', '', '', '', n1(a.kw), '', n1(a.est)]],
+          styles: { fontSize: 7.2, cellPadding: 1.1 }, headStyles: { fillColor: [71, 85, 105] }, margin: { left: 12, right: 12 },
+          columnStyles: { 0: { cellWidth: 22 }, 1: { cellWidth: 15 }, 2: { cellWidth: 62 }, 3: { cellWidth: 46 }, 4: { cellWidth: 62 }, 5: { cellWidth: 11 }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' } }, didParseCell: bold(a.list.length) });
+      }
+      if (nSug) doc.text('* area suggested from the feeder name — not yet confirmed', 12, Math.min(200, (doc as any).lastAutoTable.finalY + 6));
+    } else {
+      const sumRow = (name: string, n: number, est: number) => { const e = kwhOf(est); return [name, n, n1(est), n0(e.day), n0(e.month), n0(e.year), n0(aed(e.day)), n0(aed(e.month)), n0(aed(e.year))]; };
+      autoTable(doc, { startY: 28, head: [['Area', 'Feeders', 'Est. kW', 'kWh/day', 'kWh/month', 'kWh/year', 'AED/day', 'AED/month', 'AED/year']],
+        body: [...areas.map(a => sumRow(a.area, a.list.length, a.est)), sumRow('TOTAL', rows.length, totalEst)],
+        styles: { fontSize: 8.5, cellPadding: 1.6, halign: 'right' }, columnStyles: { 0: { halign: 'left' } }, headStyles: { fillColor: [30, 64, 175], halign: 'right' }, margin: { left: 12, right: 12 }, didParseCell: bold(areas.length) });
+      for (const a of areas) {
+        let y = (doc as any).lastAutoTable.finalY + 8; if (y > 180) { doc.addPage(); y = 14; }
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text(`${a.area} — ${n0(kwhOf(a.est).month)} kWh · AED ${n0(aed(kwhOf(a.est).month))} per month`, 12, y);
+        autoTable(doc, { startY: y + 2, head: [['Transformer', 'Feeder', 'Load', 'Est. kW', 'kWh/day', 'kWh/month', 'kWh/year', 'AED/month', 'AED/year']],
+          body: [...a.list.map(r => { const e = kwhOf(r.est); return [`${r.tr} (${r.ss})`, r.code, r.name, n1(r.est), n0(e.day), n0(e.month), n0(e.year), n0(aed(e.month)), n0(aed(e.year))]; }),
+            ['', '', 'Total', n1(a.est), n0(kwhOf(a.est).day), n0(kwhOf(a.est).month), n0(kwhOf(a.est).year), n0(aed(kwhOf(a.est).month)), n0(aed(kwhOf(a.est).year))]],
+          styles: { fontSize: 7.5, cellPadding: 1.1, halign: 'right' }, headStyles: { fillColor: [71, 85, 105], halign: 'right' }, margin: { left: 12, right: 12 },
+          columnStyles: { 0: { halign: 'left', cellWidth: 24 }, 1: { halign: 'left', cellWidth: 16 }, 2: { halign: 'left', cellWidth: 80 } }, didParseCell: bold(a.list.length) });
+      }
+      let y = (doc as any).lastAutoTable.finalY + 8; if (y > 165) { doc.addPage(); y = 14; }
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text('EWE tariff used', 12, y);
+      autoTable(doc, { startY: y + 2, head: [['Class', 'Min kWh', 'Max kWh', 'Fils / kWh']], body: (st?.tariff || []).map(t => [t.cls, n0(t.min), n0(t.max), t.fils]), styles: { fontSize: 7.5, cellPadding: 1.1 }, tableWidth: 110, margin: { left: 12 } });
     }
-    let y = (doc as any).lastAutoTable.finalY + 8; if (y > 165) { doc.addPage(); y = 14; }
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text('EWE tariff used', 12, y);
-    autoTable(doc, { startY: y + 2, head: [['Class', 'Min kWh', 'Max kWh', 'Fils / kWh']], body: (st?.tariff || []).map(t => [t.cls, n0(t.min), n0(t.max), t.fils]), styles: { fontSize: 7.5, cellPadding: 1.1 }, tableWidth: 110, margin: { left: 12 } });
-    if (nSug) doc.text('* area suggested from the feeder name — not yet confirmed', 12, Math.min(200, (doc as any).lastAutoTable.finalY + 6));
     const pages = doc.getNumberOfPages();
     for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setFontSize(8); doc.setTextColor(120); doc.text(`Page ${i} of ${pages}`, 267, 205); doc.setTextColor(0); }
-    doc.save(`Area_Load_Card_${new Date().toISOString().slice(0, 10)}.pdf`);
+    doc.save(`${fileBase}_${new Date().toISOString().slice(0, 10)}.pdf`);
   };
 
-  if (loading) return <div className="glass-card" style={{ padding: 30, textAlign: 'center', color: '#64748B' }}>Loading area load card…</div>;
+  if (loading) return <div className="glass-card" style={{ padding: 30, textAlign: 'center', color: '#64748B' }}>Loading…</div>;
   if (error || !st) return <div className="glass-card" style={{ padding: 30, textAlign: 'center', color: '#B91C1C' }}>{error}<div style={{ marginTop: 10 }}><button className="btn-secondary" onClick={load}>Retry</button></div></div>;
-  const kpi = (l: string, v: string, s: string, c: string) => <div key={l} className="glass-card" style={{ padding: '10px 14px', borderLeft: `4px solid ${c}` }}><div style={{ fontSize: 11, color: '#64748B', fontWeight: 600 }}>{l}</div><div style={{ fontSize: 20, fontWeight: 800 }}>{v}</div><div style={{ fontSize: 11, color: c, fontWeight: 700 }}>{s}</div></div>;
+  const kpi = (l: string, v: string, sub: string, c: string) => <div key={l} className="glass-card" style={{ padding: '10px 14px', borderLeft: `4px solid ${c}` }}><div style={{ fontSize: 11, color: '#64748B', fontWeight: 600 }}>{l}</div><div style={{ fontSize: 20, fontWeight: 800 }}>{v}</div><div style={{ fontSize: 11, color: c, fontWeight: 700 }}>{sub}</div></div>;
   const P = { day: 'Daily', month: 'Monthly', year: 'Yearly' }[period];
   const setS = (k: keyof EnergySettings, v: any) => setSt(x => x ? { ...x, [k]: v } : x);
   const totE = kwhOf(totalEst);
   const th: React.CSSProperties = { textAlign: 'right' };
+  const td: React.CSSProperties = { padding: '6px 8px' }, tdr: React.CSSProperties = { padding: '6px 8px', textAlign: 'right' };
+  const nChanges = (cost ? 0 : pending.length) + (stDirty ? 1 : 0);
+  const cols = cost ? 9 : 7;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="glass-card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <div style={{ width: 42, height: 42, borderRadius: 12, background: '#DBEAFE', color: '#1D4ED8', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><LayoutGrid size={22}/></div>
-        <div><div style={{ fontSize: 17, fontWeight: 800, color: '#1E293B' }}>Area-wise Load Card — Energy & Cost</div>
-          <div style={{ fontSize: 12, color: '#64748B' }}>LV feeders by plant area · demand factor per feeder (0 = not in use) → estimated load → energy and EWE cost · click an area for its feeders</div></div>
+        <div style={{ width: 42, height: 42, borderRadius: 12, background: cost ? '#FEE2E2' : '#DBEAFE', color: cost ? '#B91C1C' : '#1D4ED8', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{cost ? <Receipt size={22}/> : <LayoutGrid size={22}/>}</div>
+        <div><div style={{ fontSize: 17, fontWeight: 800, color: '#1E293B' }}>{title}</div>
+          <div style={{ fontSize: 12, color: '#64748B' }}>{cost
+            ? 'Energy and EWE cost of the estimated load, by area · daily / monthly / yearly · load and demand factors come from the Area Load Card'
+            : 'LV feeders grouped by plant area · connected load, demand factor per feeder (0 = not in use) and estimated load · click an area for its feeders'}</div></div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
           <button className="btn-secondary" onClick={exportXl} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Download size={13}/> Excel</button>
           <button className="btn-primary" onClick={exportPdf} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><FileText size={13}/> PDF</button>
         </div>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
-        {kpi('Connected load', `${n0(total)} kW`, `${rows.length} feeders · ${n0(kvaInstalled)} kVA installed`, '#1D4ED8')}
-        {kpi('Estimated load', `${n0(totalEst)} kW`, `${nOff} feeder(s) not in use · ${n0(totalEst / 0.9 / (kvaInstalled || 1) * 100)}% of kVA`, '#7C3AED')}
-        {kpi('Energy / month', `${n0(totE.month)} kWh`, `${n0(totE.day)} kWh / day`, '#0891B2')}
-        {kpi('EWE cost / month', `AED ${n0(aed(totE.month))}`, `AED ${n0(aed(totE.year))} / year`, '#DC2626')}
-        {kpi('Tariff', `${st.method === 'class' ? bill.rate : n2(bill.rate)} fils/kWh`, `EWE class ${bill.cls} · ${st.classBasis} basis`, '#B45309')}
-        {kpi('Area to confirm', `${nSug + nNa}`, `${nSug} suggested · ${nNa} not assigned`, nSug + nNa ? '#D97706' : '#15803D')}
+        {!cost && kpi('Connected load', `${n0(total)} kW`, `${rows.length} feeders · ${areas.filter(a => a.area !== NA).length} areas`, '#1D4ED8')}
+        {kpi('Estimated load', `${n0(totalEst)} kW`, cost ? `default demand factor ${defDf.toFixed(1)}` : `${nOff} feeder(s) not in use`, '#7C3AED')}
+        {!cost && kpi('Transformers installed', `${n0(kvaInstalled)} kVA`, `estimated = ${n0(totalEst / 0.9 / (kvaInstalled || 1) * 100)}% of kVA`, '#15803D')}
+        {!cost && kpi('Capacitor banks', `${n0(areas.reduce((s2, a) => s2 + a.kvar, 0))} kVAr`, 'power-factor correction', '#0891B2')}
+        {!cost && kpi('Area to confirm', `${nSug + nNa}`, `${nSug} suggested · ${nNa} not assigned`, nSug + nNa ? '#D97706' : '#15803D')}
+        {cost && kpi('Energy / day', `${n0(totE.day)} kWh`, `${H} h / day`, '#0891B2')}
+        {cost && kpi('Energy / month', `${n0(totE.month)} kWh`, `${D} days / month`, '#0891B2')}
+        {cost && kpi('EWE cost / month', `AED ${n0(aed(totE.month))}`, `AED ${n0(aed(totE.day))} / day`, '#DC2626')}
+        {cost && kpi('EWE cost / year', `AED ${n0(aed(totE.year))}`, `${n0(totE.year)} kWh / year`, '#DC2626')}
+        {cost && kpi('Tariff', `${st.method === 'class' ? bill.rate : n2(bill.rate)} fils/kWh`, `EWE class ${bill.cls} · ${st.classBasis} basis`, '#B45309')}
       </div>
       <div className="glass-card" style={{ padding: '10px 14px', display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', fontSize: 12 }}>
         <select value={ss} onChange={e => setSs(e.target.value)} style={inp}><option value="">Sub Station-1 + 2</option><option value="SS-1">Sub Station-1</option><option value="SS-2">Sub Station-2</option></select>
-        <div style={{ display: 'flex', gap: 3, background: '#F1F5F9', padding: 3, borderRadius: 8 }}>{(['day', 'month', 'year'] as const).map(k => <button key={k} onClick={() => setPeriod(k)} style={{ padding: '5px 11px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, background: period === k ? '#fff' : 'transparent', color: period === k ? '#1E293B' : '#64748B' }}>{{ day: 'Daily', month: 'Monthly', year: 'Yearly' }[k]}</button>)}</div>
-        <button className="btn-secondary" onClick={() => setShowTariff(!showTariff)} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Receipt size={13}/> Tariff & hours</button>
+        {cost && <div style={{ display: 'flex', gap: 3, background: '#F1F5F9', padding: 3, borderRadius: 8 }}>{(['day', 'month', 'year'] as const).map(k => <button key={k} onClick={() => setPeriod(k)} style={{ padding: '5px 11px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, background: period === k ? '#fff' : 'transparent', color: period === k ? '#1E293B' : '#64748B' }}>{{ day: 'Daily', month: 'Monthly', year: 'Yearly' }[k]}</button>)}</div>}
+        {cost && <button className="btn-secondary" onClick={() => setShowTariff(!showTariff)} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Receipt size={13}/> Tariff & hours</button>}
+        {!cost && <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>Default demand factor <select value={st.defaultDf} disabled={!isManager} onChange={e => setS('defaultDf', Number(e.target.value))} style={{ ...inp, padding: '5px 6px' }}>{DF_OPTS.map(d => <option key={d} value={d}>{d.toFixed(1)}</option>)}</select></label>}
         <button className="btn-secondary" onClick={() => setOpen(open.size ? new Set() : new Set(areas.map(a => a.area)))} style={{ fontSize: 12 }}>{open.size ? 'Collapse all' : 'Expand all'}</button>
-        {isManager && nSug > 0 && <button className="btn-secondary" onClick={acceptSuggestions} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Wand2 size={13}/> Accept {nSug} suggested areas</button>}
-        {isManager && (pending.length > 0 || stDirty) && <button className="btn-primary" disabled={saving} onClick={saveAll} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Save size={13}/>{saving ? 'Saving…' : `Save ${pending.length + (stDirty ? 1 : 0)} change${pending.length + (stDirty ? 1 : 0) > 1 ? 's' : ''}`}</button>}
+        {!cost && isManager && nSug > 0 && <button className="btn-secondary" onClick={acceptSuggestions} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Wand2 size={13}/> Accept {nSug} suggested areas</button>}
+        {isManager && nChanges > 0 && <button className="btn-primary" disabled={saving} onClick={saveAll} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Save size={13}/>{saving ? 'Saving…' : `Save ${nChanges} change${nChanges > 1 ? 's' : ''}`}</button>}
         <div style={{ position: 'relative', marginLeft: 'auto' }}><Search size={13} style={{ position: 'absolute', left: 8, top: 9, color: '#94A3B8' }}/><input value={q} onChange={e => setQ(e.target.value)} placeholder="Search load, feeder, TR…" style={{ ...inp, paddingLeft: 26, width: 210 }}/></div>
       </div>
-      {showTariff && <div className="glass-card" style={{ padding: 14, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16, fontSize: 12 }}>
+      {cost && showTariff && <div className="glass-card" style={{ padding: 14, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16, fontSize: 12 }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, alignContent: 'start' }}>
           <b style={{ gridColumn: '1 / -1', fontSize: 13 }}>Energy basis {!isManager && <span style={{ fontWeight: 400, color: '#64748B' }}>(view only)</span>}</b>
           <label>Operating hours / day<input type="number" min={0} max={24} value={st.hoursPerDay} disabled={!isManager} onChange={e => setS('hoursPerDay', Number(e.target.value) || 0)} style={{ ...inp, width: '100%' }}/></label>
           <label>Days / month<input type="number" min={1} max={31} value={st.daysPerMonth} disabled={!isManager} onChange={e => setS('daysPerMonth', Number(e.target.value) || 30)} style={{ ...inp, width: '100%' }}/></label>
-          <label>Default demand factor<select value={st.defaultDf} disabled={!isManager} onChange={e => setS('defaultDf', Number(e.target.value))} style={{ ...inp, width: '100%' }}>{DF_OPTS.map(d => <option key={d} value={d}>{d.toFixed(1)}</option>)}</select></label>
           <label>Tariff class decided on<select value={st.classBasis} disabled={!isManager} onChange={e => setS('classBasis', e.target.value)} style={{ ...inp, width: '100%' }}><option value="monthly">Monthly consumption</option><option value="yearly">Yearly consumption</option></select></label>
-          <label style={{ gridColumn: '1 / -1' }}>Cost method<select value={st.method} disabled={!isManager} onChange={e => setS('method', e.target.value)} style={{ ...inp, width: '100%' }}><option value="class">Class rate on all units (whole consumption at the class rate)</option><option value="slab">Slab-wise (each band at its own rate)</option></select></label>
-          <div style={{ gridColumn: '1 / -1', color: '#64748B' }}>Feeders without their own demand factor use the default. Plant total sets the EWE class; every area is costed at the resulting rate ({st.method === 'class' ? bill.rate : n2(bill.rate)} fils/kWh).</div>
+          <label>Cost method<select value={st.method} disabled={!isManager} onChange={e => setS('method', e.target.value)} style={{ ...inp, width: '100%' }}><option value="class">Class rate on all units</option><option value="slab">Slab-wise (each band at its own rate)</option></select></label>
+          <div style={{ gridColumn: '1 / -1', color: '#64748B' }}>The plant's total consumption sets the EWE class; once a limit is crossed every unit is charged at that class rate ({st.method === 'class' ? bill.rate : n2(bill.rate)} fils/kWh), and each area is costed at that rate.</div>
         </div>
         <div>
           <b style={{ fontSize: 13 }}>EWE tariff</b>
           <table className="data-table" style={{ fontSize: 12, width: '100%', marginTop: 6 }}>
             <thead><tr><th>Class</th><th style={th}>Min kWh</th><th style={th}>Max kWh</th><th style={th}>Fils / kWh</th></tr></thead>
-            <tbody>{st.tariff.map((t, i) => <tr key={i} style={{ background: t.cls === bill.cls && t.fils === (st.method === 'class' ? bill.rate : t.fils) && st.method === 'class' ? '#FEF3C7' : undefined }}>
+            <tbody>{st.tariff.map((t, i) => <tr key={i} style={{ background: st.method === 'class' && t.cls === bill.cls && t.fils === bill.rate ? '#FEF3C7' : undefined }}>
               {(['cls', 'min', 'max', 'fils'] as const).map(k => <td key={k} style={k === 'cls' ? {} : th}>{isManager ? <input value={t[k]} type={k === 'cls' ? 'text' : 'number'} onChange={e => setS('tariff', st.tariff.map((x, j) => j === i ? { ...x, [k]: k === 'cls' ? e.target.value : Number(e.target.value) } : x))} style={{ ...inp, width: k === 'cls' ? 50 : 110, textAlign: k === 'cls' ? 'left' : 'right', padding: '3px 6px' }}/> : k === 'cls' ? t.cls : n0(t[k] as number)}</td>)}
             </tr>)}</tbody>
           </table>
         </div>
       </div>}
       <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
-        <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 1150 }}>
+        <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: cost ? 1050 : 860 }}>
           <thead>
-            <tr><th style={{ width: 28 }} rowSpan={2}/><th rowSpan={2}>Area</th><th rowSpan={2} style={th}>Feeders</th><th rowSpan={2} style={{ width: '18%' }}>Share of connected</th><th rowSpan={2} style={th}>Connected kW</th><th rowSpan={2} style={th}>Estimated kW</th>
-              <th colSpan={3} style={{ textAlign: 'center', background: '#ECFEFF' }}>Energy kWh</th><th colSpan={3} style={{ textAlign: 'center', background: '#FEF2F2' }}>EWE cost AED</th></tr>
-            <tr><th style={{ ...th, background: '#ECFEFF' }}>Daily</th><th style={{ ...th, background: '#ECFEFF' }}>Monthly</th><th style={{ ...th, background: '#ECFEFF' }}>Yearly</th><th style={{ ...th, background: '#FEF2F2' }}>Daily</th><th style={{ ...th, background: '#FEF2F2' }}>Monthly</th><th style={{ ...th, background: '#FEF2F2' }}>Yearly</th></tr>
+            {cost ? <>
+              <tr><th style={{ width: 28 }} rowSpan={2}/><th rowSpan={2}>Area</th><th rowSpan={2} style={th}>Feeders</th><th rowSpan={2} style={th}>Estimated kW</th>
+                <th colSpan={3} style={{ textAlign: 'center', background: '#ECFEFF' }}>Energy kWh</th><th colSpan={3} style={{ textAlign: 'center', background: '#FEF2F2' }}>EWE cost AED</th></tr>
+              <tr><th style={{ ...th, background: '#ECFEFF' }}>Daily</th><th style={{ ...th, background: '#ECFEFF' }}>Monthly</th><th style={{ ...th, background: '#ECFEFF' }}>Yearly</th><th style={{ ...th, background: '#FEF2F2' }}>Daily</th><th style={{ ...th, background: '#FEF2F2' }}>Monthly</th><th style={{ ...th, background: '#FEF2F2' }}>Yearly</th></tr>
+            </> : <tr><th style={{ width: 28 }}/><th>Area</th><th style={th}>Feeders</th><th style={{ width: '28%' }}>Share of connected</th><th style={th}>Connected kW</th><th style={th}>Estimated kW</th><th style={th}>% of total est.</th></tr>}
           </thead>
           <tbody>
             {areas.map((a, ai) => { const op = open.has(a.area), c = a.area === NA ? '#94A3B8' : AREA_C[ai % AREA_C.length], e = kwhOf(a.est); return [
               <tr key={a.area} onClick={() => toggle(a.area)} style={{ cursor: 'pointer', background: op ? '#F8FAFC' : undefined }}>
                 <td>{op ? <ChevronDown size={15}/> : <ChevronRight size={15}/>}</td>
-                <td><span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: c, marginRight: 8 }}/><b style={{ fontSize: 13 }}>{a.area}</b>{a.sug > 0 && <span style={{ marginLeft: 8, fontSize: 10, color: '#B45309', fontWeight: 700 }}>{a.sug} suggested</span>}<div style={{ fontSize: 10, color: '#64748B', marginLeft: 18 }}>{a.trs.join(', ')}</div></td>
+                <td><span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: c, marginRight: 8 }}/><b style={{ fontSize: 13 }}>{a.area}</b>{!cost && a.sug > 0 && <span style={{ marginLeft: 8, fontSize: 10, color: '#B45309', fontWeight: 700 }}>{a.sug} suggested</span>}<div style={{ fontSize: 10, color: '#64748B', marginLeft: 18 }}>{a.trs.join(', ')}</div></td>
                 <td style={th}>{a.list.length}</td>
-                <td><div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><div style={{ flex: 1, height: 8, background: '#F1F5F9', borderRadius: 4 }}><div style={{ width: `${a.kw / max * 100}%`, height: 8, borderRadius: 4, background: c }}/></div><span style={{ width: 40, textAlign: 'right', fontSize: 11, color: '#475569' }}>{n1(a.kw / (total || 1) * 100)}%</span></div></td>
-                <td style={th}>{n1(a.kw)}{a.kvar ? <div style={{ fontSize: 10, color: '#0891B2' }}>{n0(a.kvar)} kVAr</div> : null}</td>
-                <td style={{ ...th, fontWeight: 800, fontSize: 13 }}>{n1(a.est)}</td>
-                <td style={th}>{n0(e.day)}</td><td style={th}>{n0(e.month)}</td><td style={th}>{n0(e.year)}</td>
-                <td style={th}>{n0(aed(e.day))}</td><td style={{ ...th, fontWeight: 700 }}>{n0(aed(e.month))}</td><td style={th}>{n0(aed(e.year))}</td>
+                {cost ? <>
+                  <td style={{ ...th, fontWeight: 800, fontSize: 13 }}>{n1(a.est)}</td>
+                  <td style={th}>{n0(e.day)}</td><td style={th}>{n0(e.month)}</td><td style={th}>{n0(e.year)}</td>
+                  <td style={th}>{n0(aed(e.day))}</td><td style={{ ...th, fontWeight: 700 }}>{n0(aed(e.month))}</td><td style={th}>{n0(aed(e.year))}</td>
+                </> : <>
+                  <td><div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><div style={{ flex: 1, height: 8, background: '#F1F5F9', borderRadius: 4 }}><div style={{ width: `${a.kw / max * 100}%`, height: 8, borderRadius: 4, background: c }}/></div><span style={{ width: 40, textAlign: 'right', fontSize: 11, color: '#475569' }}>{n1(a.kw / (total || 1) * 100)}%</span></div></td>
+                  <td style={th}>{n1(a.kw)}{a.kvar ? <div style={{ fontSize: 10, color: '#0891B2' }}>{n0(a.kvar)} kVAr</div> : null}</td>
+                  <td style={{ ...th, fontWeight: 800, fontSize: 13 }}>{n1(a.est)}</td>
+                  <td style={th}>{n1(a.est / (totalEst || 1) * 100)}%</td>
+                </>}
               </tr>,
-              op && <tr key={a.area + '-d'}><td/><td colSpan={11} style={{ padding: '4px 8px 12px' }}>
-                <table style={{ width: '100%', minWidth: isManager ? 1480 : 1320, fontSize: 12, borderCollapse: 'collapse', background: '#fff', border: '1px solid #E2E8F0' }}>
-                  <thead><tr style={{ background: '#F8FAFC', color: '#64748B', textAlign: 'left' }}>{['Transformer', 'Feeder', 'Load', 'Breaker', 'Cable', 'm', 'Connected kW', 'Demand factor', 'Est. kW', `${P} kWh`, `${P} AED`, ...(isManager ? ['Area'] : [])].map(h => <th key={h} style={{ padding: '6px 8px', fontSize: 11, textAlign: /kW|kWh|AED|^m$/.test(h) ? 'right' : 'left', minWidth: ({ Load: 250, Breaker: 190, Cable: 230, Transformer: 80 } as Record<string, number>)[h] }}>{h}</th>)}</tr></thead>
+              op && <tr key={a.area + '-d'}><td/><td colSpan={cols} style={{ padding: '4px 8px 12px' }}>
+                {cost ? <table style={{ width: '100%', minWidth: 900, fontSize: 12, borderCollapse: 'collapse', background: '#fff', border: '1px solid #E2E8F0' }}>
+                  <thead><tr style={{ background: '#F8FAFC', color: '#64748B', textAlign: 'left' }}>{['Transformer', 'Feeder', 'Load', 'Connected kW', 'Demand factor', 'Est. kW', `${P} kWh`, `${P} AED`].map(h => <th key={h} style={{ padding: '6px 8px', fontSize: 11, textAlign: /kW|kWh|AED|factor/.test(h) ? 'right' : 'left', minWidth: h === 'Load' ? 260 : undefined }}>{h}</th>)}</tr></thead>
                   <tbody>
-                    {a.list.map(r => { const sc = splitCable(r.cable), re = kwhOf(r.est)[period], off = r.df === 0 || !!r.redundant, ed = isManager && !r.via; return [<tr key={r.panelId + r.code + (r.via ? '-u' + r.vIdx : '')} style={{ borderTop: '1px solid #F1F5F9', opacity: off ? 0.55 : 1, background: r.via ? '#F5F3FF' : undefined }}>
-                      <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}><b>{r.tr}</b> <span style={{ fontSize: 10, color: '#64748B' }}>{r.ss}</span></td>
-                      <td style={{ padding: '6px 8px' }}>{r.code}</td>
-                      <td style={{ padding: '6px 8px' }}>{r.name}{r.suggested && <span style={{ marginLeft: 6, fontSize: 10, color: '#B45309', fontWeight: 700 }}>area suggested</span>}
+                    {a.list.map(r => { const re = kwhOf(r.est)[period], off = r.df === 0 || !!r.redundant; return <tr key={r.panelId + r.code + (r.via ? '-u' + r.vIdx : '')} style={{ borderTop: '1px solid #F1F5F9', opacity: off ? 0.55 : 1, background: r.via ? '#F5F3FF' : undefined }}>
+                      <td style={{ ...td, whiteSpace: 'nowrap' }}><b>{r.tr}</b> <span style={{ fontSize: 10, color: '#64748B' }}>{r.ss}</span></td><td style={td}>{r.code}</td>
+                      <td style={td}>{r.name}{r.via && <div style={{ fontSize: 10, color: '#6D28D9', fontWeight: 700 }}>via UPS · {r.via}</div>}{r.redundant && <div style={{ fontSize: 10, color: '#6D28D9' }}>N+1 redundant — not counted</div>}</td>
+                      <td style={tdr}>{n1(r.kw)}</td><td style={{ ...tdr, color: off ? '#B91C1C' : undefined }}>{off ? '0 — not in use' : r.df.toFixed(1)}</td>
+                      <td style={{ ...tdr, fontWeight: 700 }}>{n1(r.est)}</td><td style={tdr}>{n0(re)}</td><td style={{ ...tdr, fontWeight: 700 }}>{n0(aed(re))}</td>
+                    </tr>; })}
+                    <tr style={{ background: '#F8FAFC', fontWeight: 800 }}><td colSpan={3} style={{ ...td, textAlign: 'right' }}>{a.area} total</td><td style={tdr}>{n1(a.kw)}</td><td/><td style={tdr}>{n1(a.est)}</td><td style={tdr}>{n0(kwhOf(a.est)[period])}</td><td style={tdr}>{n0(aed(kwhOf(a.est)[period]))}</td></tr>
+                  </tbody>
+                </table>
+                : <table style={{ width: '100%', minWidth: isManager ? 1380 : 1220, fontSize: 12, borderCollapse: 'collapse', background: '#fff', border: '1px solid #E2E8F0' }}>
+                  <thead><tr style={{ background: '#F8FAFC', color: '#64748B', textAlign: 'left' }}>{['Transformer', 'Feeder', 'Load', 'Breaker', 'Cable', 'm', 'Connected kW', 'Demand factor', 'Est. kW', ...(isManager ? ['Area'] : [])].map(h => <th key={h} style={{ padding: '6px 8px', fontSize: 11, textAlign: /kW|^m$/.test(h) ? 'right' : 'left', minWidth: ({ Load: 250, Breaker: 190, Cable: 230, Transformer: 80 } as Record<string, number>)[h] }}>{h}</th>)}</tr></thead>
+                  <tbody>
+                    {a.list.map(r => { const sc = splitCable(r.cable), off = r.df === 0 || !!r.redundant, ed = isManager && !r.via; return [<tr key={r.panelId + r.code + (r.via ? '-u' + r.vIdx : '')} style={{ borderTop: '1px solid #F1F5F9', opacity: off ? 0.55 : 1, background: r.via ? '#F5F3FF' : undefined }}>
+                      <td style={{ ...td, whiteSpace: 'nowrap' }}><b>{r.tr}</b> <span style={{ fontSize: 10, color: '#64748B' }}>{r.ss}</span></td>
+                      <td style={td}>{r.code}</td>
+                      <td style={td}>{r.name}{r.suggested && <span style={{ marginLeft: 6, fontSize: 10, color: '#B45309', fontWeight: 700 }}>area suggested</span>}
                         {r.via ? <div style={{ fontSize: 10, color: '#6D28D9', fontWeight: 700 }}>via UPS · {r.via}</div> : <div style={{ fontSize: 10, color: r.priority === 'Critical' ? '#B91C1C' : '#64748B' }}>{r.loadType} · {r.priority}</div>}
                         {r.redundant && <div style={{ fontSize: 10, color: '#6D28D9', fontWeight: 700 }}>N+1 redundant supply — not counted (load is counted on the UPS feeder)</div>}
                         {r.ups && <div style={{ fontSize: 10, color: '#6D28D9', fontWeight: 700 }}>{r.kw === 0 && r.shownKw !== 0 || r.ups.some(l => l.name || l.kw) ? `UPS load ${n1(r.ups.reduce((s2, l) => s2 + (Number(l.kw) || 0), 0))} kW counted in its areas (feeder ${n1(r.shownKw)} kW not counted)` : 'UPS loads not defined yet — feeder kW counted here'}</div>}</td>
-                      <td style={{ padding: '6px 8px' }}>{r.breaker}</td>
-                      <td style={{ padding: '6px 8px', fontSize: 11 }}>{sc.power && <div>{powerSpec(sc.power)}</div>}{sc.earth && <div style={{ color: '#15803D' }}>{earthSpec(sc.earth)}</div>}</td>
-                      <td style={{ padding: '6px 8px', textAlign: 'right' }}>{r.lengthM || ''}</td>
-                      <td style={{ padding: '6px 8px', textAlign: 'right' }}>{r.shownKw ? n1(r.shownKw) : r.kvar ? `${r.kvar} kVAr` : '0'}{r.shownKw !== r.kw && <div style={{ fontSize: 10, color: '#6D28D9' }}>counted {n1(r.kw)}</div>}</td>
-                      <td style={{ padding: '6px 8px' }} onClick={e => e.stopPropagation()}>{ed
+                      <td style={td}>{r.breaker}</td>
+                      <td style={{ ...td, fontSize: 11 }}>{sc.power && <div>{powerSpec(sc.power)}</div>}{sc.earth && <div style={{ color: '#15803D' }}>{earthSpec(sc.earth)}</div>}</td>
+                      <td style={tdr}>{r.lengthM || ''}</td>
+                      <td style={tdr}>{r.shownKw ? n1(r.shownKw) : r.kvar ? `${r.kvar} kVAr` : '0'}{r.shownKw !== r.kw && <div style={{ fontSize: 10, color: '#6D28D9' }}>counted {n1(r.kw)}</div>}</td>
+                      <td style={td} onClick={e => e.stopPropagation()}>{ed
                         ? <select value={edits[`${r.panelId}|${r.code}`]?.df === null ? '' : r.dfOwn ? String(r.df) : ''} onChange={e => setEdit(r, { df: e.target.value === '' ? null : Number(e.target.value) })} style={{ ...inp, padding: '4px 6px', minWidth: 120, color: off ? '#B91C1C' : undefined, fontWeight: r.dfOwn ? 700 : 400 }}>
                             <option value="">Default ({defDf.toFixed(1)})</option>{DF_OPTS.map(d => <option key={d} value={String(d)}>{d === 0 ? '0 — not in use' : d.toFixed(1)}</option>)}</select>
                         : <span style={{ color: off ? '#B91C1C' : undefined, fontWeight: r.dfOwn ? 700 : 400 }}>{off ? '0 — not in use' : r.df.toFixed(1)}{!r.dfOwn && ' (default)'}</span>}</td>
-                      <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700 }}>{n1(r.est)}</td>
-                      <td style={{ padding: '6px 8px', textAlign: 'right' }}>{n0(re)}</td>
-                      <td style={{ padding: '6px 8px', textAlign: 'right' }}>{n0(aed(re))}</td>
-                      {isManager && <td style={{ padding: '6px 8px' }} onClick={e => e.stopPropagation()}>{r.via ? <span style={{ fontSize: 11, color: '#6D28D9' }}>edit on the UPS feeder</span> : <select value={edits[`${r.panelId}|${r.code}`]?.area ?? r.saved} onChange={e => setEdit(r, { area: e.target.value })} style={{ ...inp, padding: '4px 6px', minWidth: 150 }}>
+                      <td style={{ ...tdr, fontWeight: 700 }}>{n1(r.est)}</td>
+                      {isManager && <td style={td} onClick={e => e.stopPropagation()}>{r.via ? <span style={{ fontSize: 11, color: '#6D28D9' }}>edit on the UPS feeder</span> : <select value={edits[`${r.panelId}|${r.code}`]?.area ?? r.saved} onChange={e => setEdit(r, { area: e.target.value })} style={{ ...inp, padding: '4px 6px', minWidth: 150 }}>
                         <option value="">{r.suggested ? `— (suggested: ${r.area})` : '— not assigned —'}</option>{[...new Set([...LV_AREAS, ...(r.saved ? [r.saved] : [])])].map(o => <option key={o}>{o}</option>)}</select>}</td>}
-                    </tr>, r.ups && <tr key={r.panelId + r.code + '-ups'}><td/><td colSpan={isManager ? 11 : 10} style={{ padding: '2px 8px 10px' }}><UpsEditor loads={r.ups} ro={!isManager} onChange={l => setEdit(r, { upsLoads: l })}/></td></tr>]; })}
-                    <tr style={{ background: '#F8FAFC', fontWeight: 800 }}><td colSpan={6} style={{ padding: '6px 8px', textAlign: 'right' }}>{a.area} total</td><td style={{ padding: '6px 8px', textAlign: 'right' }}>{n1(a.kw)}</td><td/><td style={{ padding: '6px 8px', textAlign: 'right' }}>{n1(a.est)}</td>
-                      <td style={{ padding: '6px 8px', textAlign: 'right' }}>{n0(kwhOf(a.est)[period])}</td><td style={{ padding: '6px 8px', textAlign: 'right' }}>{n0(aed(kwhOf(a.est)[period]))}</td>{isManager && <td/>}</tr>
+                    </tr>, r.ups && <tr key={r.panelId + r.code + '-ups'}><td/><td colSpan={isManager ? 9 : 8} style={{ padding: '2px 8px 10px' }}><UpsEditor loads={r.ups} ro={!isManager} onChange={l => setEdit(r, { upsLoads: l })}/></td></tr>]; })}
+                    <tr style={{ background: '#F8FAFC', fontWeight: 800 }}><td colSpan={6} style={{ ...td, textAlign: 'right' }}>{a.area} total</td><td style={tdr}>{n1(a.kw)}</td><td/><td style={tdr}>{n1(a.est)}</td>{isManager && <td/>}</tr>
                   </tbody>
-                </table>
+                </table>}
               </td></tr>,
             ]; })}
-            <tr style={{ background: '#EFF6FF', fontWeight: 800, fontSize: 13 }}><td/><td>TOTAL LOAD<div style={{ fontSize: 10, color: '#64748B', fontWeight: 600 }}>{[...new Set(rows.map(r => r.tr))].length} transformers</div></td><td style={th}>{rows.length}</td><td/><td style={th}>{n1(total)}</td><td style={th}>{n1(totalEst)}</td>
-              <td style={th}>{n0(totE.day)}</td><td style={th}>{n0(totE.month)}</td><td style={th}>{n0(totE.year)}</td><td style={th}>{n0(aed(totE.day))}</td><td style={th}>{n0(aed(totE.month))}</td><td style={th}>{n0(aed(totE.year))}</td></tr>
+            <tr style={{ background: '#EFF6FF', fontWeight: 800, fontSize: 13 }}><td/><td>TOTAL{cost ? '' : ' LOAD'}<div style={{ fontSize: 10, color: '#64748B', fontWeight: 600 }}>{[...new Set(rows.map(r => r.tr))].length} transformers</div></td><td style={th}>{rows.length}</td>
+              {cost ? <><td style={th}>{n1(totalEst)}</td><td style={th}>{n0(totE.day)}</td><td style={th}>{n0(totE.month)}</td><td style={th}>{n0(totE.year)}</td><td style={th}>{n0(aed(totE.day))}</td><td style={th}>{n0(aed(totE.month))}</td><td style={th}>{n0(aed(totE.year))}</td></>
+                : <><td/><td style={th}>{n1(total)}</td><td style={th}>{n1(totalEst)}</td><td style={th}>100.0%</td></>}</tr>
           </tbody>
         </table>
-        <div style={{ padding: '8px 14px', fontSize: 11, color: '#64748B' }}>Basis: {basisTxt}{ss ? ' · tariff class from the whole plant' : ''}.</div>
+        {cost && <div style={{ padding: '8px 14px', fontSize: 11, color: '#64748B' }}>Basis: {basisTxt}{ss ? ' · tariff class from the whole plant' : ''}.</div>}
       </div>
     </div>
   );
