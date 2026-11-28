@@ -147,6 +147,22 @@ const LV6 = {
     Fd('RYB-08', 'Capacitor bank 930 kVAr (detuned, harmonic filter)', 'A', '2000 A TP ACB 55 kA', 2000, '11×1C×630 + 3×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 930 }),
   ],
 };
+// LV Panel-7 from the TR-7 LV SLD (Sub Station-1, no DG)
+const LV7 = {
+  id: 'LV7', name: 'LV Panel-7', transformer: 'TR-7', kva: 2000, substation: 'SS-1', dg: false, dgKva: 0, volts: 415, pf: 0.9, configured: true,
+  busbar: '415 V, 3200 A TPN+E, 55 kA, 1 section, tinned copper 3×10×80 mm, Form 4',
+  sections: [{ id: 'A', name: 'Main bus' }],
+  incomers: [{ id: 'IN1', name: 'Incomer-1 (TR-7)', source: 'Transformer', section: 'A', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL)', ratingA: 3200 }],
+  couplers: [],
+  feeders: [
+    Fd('RYB-01', 'Chiller-01 (630 A 4P isolator WP)', 'A', '630 A TP MCCB 25 kA', 630, '2×4C×300 + 2×1C×150 ECC', 265, 3.64, 340.0, 'HVAC / chillers', 'Essential'),
+    Fd('RYB-02', 'Chiller-02 (630 A 4P isolator WP)', 'A', '630 A TP MCCB 25 kA', 630, '2×4C×300 + 2×1C×150 ECC', 270, 3.71, 340.0, 'HVAC / chillers', 'Essential'),
+    Fd('RYB-03', 'Chiller-03 (630 A 4P isolator WP)', 'A', '630 A TP MCCB 25 kA', 630, '2×4C×300 + 2×1C×150 ECC', 275, 3.77, 340.0, 'HVAC / chillers', 'Essential'),
+    Fd('RYB-04', 'Chiller-04 (630 A 4P isolator WP)', 'A', '630 A TP MCCB 25 kA', 630, '2×4C×300 + 2×1C×150 ECC', 280, 3.84, 340.0, 'HVAC / chillers', 'Essential'),
+    Fd('RYB-05', 'Fire pump (400 A 4P isolator WP)', 'A', '400 A TP MCCB 25 kA, ELR + alarm (no trip)', 400, '4C×185 + 1C×95 ECC', 140, 2.42, 149.14, 'Fire / life safety', 'Critical'),
+    Fd('RYB-06', 'Capacitor bank 650 kVAr (detuned, harmonic filter)', 'A', '1200 A TP ACB 55 kA', 1200, '11×1C×630 + 3×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 650 }),
+  ],
+};
 const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name = `LV Panel-${n}`) => ({
   id: `LV${n}`, name, transformer: tr, kva, substation: ss, dg, dgKva: dg ? 1650 : 0, volts: 415, pf: 0.9, configured: false, busbar: '',
   sections: [{ id: 'A', name: 'Section-A' }],
@@ -154,7 +170,7 @@ const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name 
   couplers: [], feeders: [],
 });
 export const DEFAULT_LV = { panels: [
-  LV1, LV2, LV3, stub(7, 'TR-7', 2000, 'SS-1', false),
+  LV1, LV2, LV3, LV7,
   LV4, LV5, LV6, stub(8, 'TR-8', 2000, 'SS-2', false),
   stub(9, 'TR-9', 2000, 'SS-2', false), stub(10, 'TR-10', 2000, 'SS-2', false), stub(11, 'TR-11', 500, 'SS-2', false, 'Station / auxiliary panel'),
 ] };
