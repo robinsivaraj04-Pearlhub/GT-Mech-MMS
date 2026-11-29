@@ -63,32 +63,51 @@ export function defaultHvComps(kind: 'incomer' | 'feeder' | 'coupler', x: any, f
 export const compsOf = (x: { components?: Comp[] }, def: () => Comp[]) => x.components && x.components.length ? x.components : def();
 
 // ── project BOM ──
-export interface BomRow { area: 'HV' | 'LV'; panel: string; substation: string; point: string; pointName: string; comp: Comp }
+/** where a BOM line comes from, so it can be edited / deleted at the source (fixed = busbar / DG lines, not editable) */
+export interface BomRef { kind: 'hvInc' | 'hvCpl' | 'hvFdr' | 'lvInc' | 'lvCpl' | 'lvFdr' | 'fixed'; panelId?: string; idx: number; ci: number }
+export interface BomRow { area: 'HV' | 'LV'; panel: string; substation: string; point: string; pointName: string; comp: Comp; ref: BomRef }
+const HV_ARR: Record<string, string> = { hvInc: 'incomers', hvCpl: 'couplers', hvFdr: 'feeders' }, LV_ARR: Record<string, string> = { lvInc: 'incomers', lvCpl: 'couplers', lvFdr: 'feeders' };
+const hvDefault = (hv: any, kind: string, x: any) => defaultHvComps(kind === 'hvInc' ? 'incomer' : kind === 'hvCpl' ? 'coupler' : 'feeder', x, hv.buses?.[0]?.faultKa || 31.5, hv.voltageKv || 11);
 export function bomRows(hv: any, lv: any): BomRow[] {
   const rows: BomRow[] = [];
   if (hv) {
-    const ka = hv.buses?.[0]?.faultKa || 31.5, kv = hv.voltageKv || 11, P = `${kv} kV switching station`;
-    hv.incomers.forEach((i: any) => compsOf(i, () => defaultHvComps('incomer', i, ka, kv)).forEach(comp => rows.push({ area: 'HV', panel: P, substation: 'HV', point: i.code, pointName: i.name, comp })));
-    hv.couplers.forEach((x: any) => compsOf(x, () => defaultHvComps('coupler', x, ka, kv)).forEach(comp => rows.push({ area: 'HV', panel: P, substation: 'HV', point: x.id, pointName: x.name, comp })));
-    hv.feeders.forEach((f: any) => compsOf(f, () => defaultHvComps('feeder', f, ka, kv)).forEach(comp => rows.push({ area: 'HV', panel: P, substation: f.substation || 'HV', point: f.code, pointName: f.name, comp })));
+    const P = `${hv.voltageKv || 11} kV switching station`;
+    (['hvInc', 'hvCpl', 'hvFdr'] as const).forEach(kind => (hv[HV_ARR[kind]] || []).forEach((x: any, idx: number) =>
+      compsOf(x, () => hvDefault(hv, kind, x)).forEach((comp, ci) => rows.push({ area: 'HV', panel: P, substation: kind === 'hvFdr' ? (x.substation || 'HV') : 'HV', point: x.code || x.id, pointName: x.name, comp, ref: { kind, idx, ci } }))));
   }
   (lv?.panels || []).filter((p: any) => p.configured).forEach((p: any) => {
     const base = { area: 'LV' as const, panel: `${p.name} (${p.transformer})`, substation: p.substation };
-    if (p.busbar) rows.push({ ...base, point: 'BUS', pointName: 'Main busbar', comp: c('Busbar', p.busbar) });
-    if (p.dg) rows.push({ ...base, point: 'DG', pointName: p.dgName || 'DG', comp: c('DG set', `${p.dgKva || '?'} kVA, ${p.volts || 415} V`) });
-    p.incomers.forEach((i: any) => compsOf(i, () => defaultLvComps(i)).forEach(comp => rows.push({ ...base, point: i.id, pointName: i.name, comp })));
-    p.couplers.forEach((x: any) => compsOf(x, () => defaultLvComps(x)).forEach(comp => rows.push({ ...base, point: x.id, pointName: x.name, comp })));
-    p.feeders.forEach((f: any) => compsOf(f, () => defaultLvComps(f)).forEach(comp => rows.push({ ...base, point: f.code, pointName: f.name, comp })));
+    if (p.busbar) rows.push({ ...base, point: 'BUS', pointName: 'Main busbar', comp: c('Busbar', p.busbar), ref: { kind: 'fixed', panelId: p.id, idx: 0, ci: 0 } });
+    if (p.dg) rows.push({ ...base, point: 'DG', pointName: p.dgName || 'DG', comp: c('DG set', `${p.dgKva || '?'} kVA, ${p.volts || 415} V`), ref: { kind: 'fixed', panelId: p.id, idx: 0, ci: 0 } });
+    (['lvInc', 'lvCpl', 'lvFdr'] as const).forEach(kind => (p[LV_ARR[kind]] || []).forEach((x: any, idx: number) =>
+      compsOf(x, () => defaultLvComps(x)).forEach((comp, ci) => rows.push({ ...base, point: x.code || x.id, pointName: x.name, comp, ref: { kind, panelId: p.id, idx, ci } }))));
   });
   return rows;
 }
-export interface BomGroup { item: string; spec: string; make: string; model: string; unit: string; qty: number; count: number; where: string[]; area: string }
+/** apply a change to the given BOM lines at their source: fn returns the new component, or null to delete it.
+ *  Returns the updated HV layout (or null if unchanged) and the LV panels that changed. */
+export function applyBomEdit(hv: any, lv: any, targets: BomRow[], fn: (c: Comp, t: BomRow) => Comp | null): { hv: any | null; lvPanels: any[] } {
+  const H = hv ? JSON.parse(JSON.stringify(hv)) : null, panels: any[] = JSON.parse(JSON.stringify(lv?.panels || []));
+  const touched = new Map<any, { list: (Comp | null)[] }>(), lvChanged = new Set<string>(); let hvChanged = false;
+  targets.filter(t => t.ref.kind !== 'fixed').forEach(t => {
+    const r = t.ref; let obj: any;
+    if (r.kind.startsWith('hv')) { obj = H?.[HV_ARR[r.kind]]?.[r.idx]; hvChanged = true; }
+    else { const p = panels.find(x => x.id === r.panelId); obj = p?.[LV_ARR[r.kind]]?.[r.idx]; if (p) lvChanged.add(p.id); }
+    if (!obj) return;
+    let e = touched.get(obj);
+    if (!e) { e = { list: JSON.parse(JSON.stringify(compsOf(obj, () => r.kind.startsWith('hv') ? hvDefault(H, r.kind, obj) : defaultLvComps(obj)))) }; touched.set(obj, e); }
+    if (e.list[r.ci]) e.list[r.ci] = fn(e.list[r.ci] as Comp, t);
+  });
+  touched.forEach((e, obj) => { obj.components = e.list.filter(Boolean); });
+  return { hv: hvChanged ? H : null, lvPanels: panels.filter(p => lvChanged.has(p.id)) };
+}
+export interface BomGroup { item: string; spec: string; make: string; model: string; unit: string; qty: number; count: number; where: string[]; area: string; rows: BomRow[] }
 export function groupBom(rows: BomRow[]): BomGroup[] {
   const m = new Map<string, BomGroup>();
   rows.forEach(r => {
     const k = [r.comp.item, r.comp.spec, r.comp.make, r.comp.model, r.comp.unit].join('|');
-    const g = m.get(k) || { item: r.comp.item, spec: r.comp.spec, make: r.comp.make, model: r.comp.model, unit: r.comp.unit, qty: 0, count: 0, where: [], area: r.area };
-    g.qty += Number(r.comp.qty) || 0; g.count += 1; g.where.push(`${r.panel.replace(/ \(.*\)$/, '')} ${r.point}`);
+    const g = m.get(k) || { item: r.comp.item, spec: r.comp.spec, make: r.comp.make, model: r.comp.model, unit: r.comp.unit, qty: 0, count: 0, where: [], area: r.area, rows: [] };
+    g.qty += Number(r.comp.qty) || 0; g.count += 1; g.where.push(`${r.panel.replace(/ \(.*\)$/, '')} ${r.point}`); g.rows.push(r);
     if (g.area !== r.area) g.area = 'HV + LV';
     m.set(k, g);
   });
