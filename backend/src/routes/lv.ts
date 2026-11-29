@@ -352,6 +352,16 @@ export const DEFAULT_UPS_BOARDS = [{
     U('RYB-08', 'Control cabinet cutting line-01 (40 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 100 mA', 40, '4C×16 + 1C×16 ECC', 10, 1.83, 15.0, 'Glass processing machines'),
     U('RYB-09', 'Control cabinet cutting line-02 (40 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 100 mA', 40, '4C×16 + 1C×16 ECC', 10, 1.83, 15.0, 'Glass processing machines'),
   ],
+}, {
+  id: 'UPS3', name: 'USMDB-FURNACE', fedFrom: '', incomer: '225 A TP MCCB 35 kA', incomerA: 225, cable: '', lengthM: 195, vdPct: 3.24,
+  busbar: '415 V, 225 A TPN+E, 35 kA, 1 section, tinned copper bus bar 1 no. 10×20 mm', drawingTcl: 126.0, df: 0.8, location: 'UPS room',
+  feeders: [
+    U('RYB-01', 'Batch charger 1 – left hand side (25 A 3PH 4P isolator WP)', '25 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 25, '4C×6 + 1C×6 ECC', 30, 3.40, 5.0, 'Furnace / melting'),
+    U('RYB-02', 'Batch charger 2 – right hand side (25 A 3PH 4P isolator WP)', '25 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 25, '4C×6 + 1C×6 ECC', 34, 3.42, 5.0, 'Furnace / melting'),
+    U('RYB-03', 'Power supply for control equipment – furnace (40 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '4C×16 + 1C×16 ECC', 9, 3.43, 20.0, 'Furnace / melting'),
+    U('RYB-04', 'Rolling machine 1 – LHS, load as per OEM (100 A 3PH 4P isolator WP)', '100 A TP MCCB 25 kA, ELR + shunt trip', 100, '4C×50 + 1C×25 ECC', 10, 3.42, 48.0, 'Process / production line'),
+    U('RYB-05', 'Rolling machine 2 – RHS, load as per OEM (100 A 3PH 4P isolator WP)', '100 A TP MCCB 25 kA, ELR + shunt trip', 100, '4C×50 + 1C×25 ECC', 10, 3.42, 48.0, 'Process / production line'),
+  ],
 }];
 router.get('/ups-boards', async (_req, res) => {
   const c: any = await HvConfig.findOne({ key: 'lv-ups' }).lean();
