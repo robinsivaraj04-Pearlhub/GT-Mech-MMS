@@ -86,7 +86,7 @@ export function bomRows(hv: any, lv: any): BomRow[] {
 }
 /** apply a change to the given BOM lines at their source: fn returns the new component, or null to delete it.
  *  Returns the updated HV layout (or null if unchanged) and the LV panels that changed. */
-export function applyBomEdit(hv: any, lv: any, targets: BomRow[], fn: (c: Comp) => Comp | null): { hv: any | null; lvPanels: any[] } {
+export function applyBomEdit(hv: any, lv: any, targets: BomRow[], fn: (c: Comp, t: BomRow) => Comp | null): { hv: any | null; lvPanels: any[] } {
   const H = hv ? JSON.parse(JSON.stringify(hv)) : null, panels: any[] = JSON.parse(JSON.stringify(lv?.panels || []));
   const touched = new Map<any, { list: (Comp | null)[] }>(), lvChanged = new Set<string>(); let hvChanged = false;
   targets.filter(t => t.ref.kind !== 'fixed').forEach(t => {
@@ -96,7 +96,7 @@ export function applyBomEdit(hv: any, lv: any, targets: BomRow[], fn: (c: Comp) 
     if (!obj) return;
     let e = touched.get(obj);
     if (!e) { e = { list: JSON.parse(JSON.stringify(compsOf(obj, () => r.kind.startsWith('hv') ? hvDefault(H, r.kind, obj) : defaultLvComps(obj)))) }; touched.set(obj, e); }
-    if (e.list[r.ci]) e.list[r.ci] = fn(e.list[r.ci] as Comp);
+    if (e.list[r.ci]) e.list[r.ci] = fn(e.list[r.ci] as Comp, t);
   });
   touched.forEach((e, obj) => { obj.components = e.list.filter(Boolean); });
   return { hv: hvChanged ? H : null, lvPanels: panels.filter(p => lvChanged.has(p.id)) };

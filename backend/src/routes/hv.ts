@@ -1,6 +1,7 @@
 import { Router, Request } from 'express';
 import { HvConfig, HvReading } from '../models/Hv';
 import User from '../models/User';
+import nodemailer from 'nodemailer';
 
 // /api/hv — 11 kV switching station load card
 const router = Router();
@@ -132,6 +133,34 @@ router.delete('/plans/:key', async (req, res) => {
   const plans = await getPlans(); delete plans[String(req.params.key)];
   await savePlans(plans, await who(req));
   res.json(plans);
+});
+
+// Electrical BOM report → management by e-mail (PDF + Excel attached)
+const emails = (v: any) => String(v || '').split(/[;,\s]+/).map(x => x.trim()).filter(Boolean);
+const okMail = (e: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
+router.post('/bom/send', async (req, res) => {
+  if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can send the BOM report' });
+  const b = req.body || {}, to = emails(b.to), cc = emails(b.cc);
+  if (!to.length || ![...to, ...cc].every(okMail)) return res.status(400).json({ message: 'Enter valid e-mail address(es)' });
+  const strip = (x: any, re: RegExp) => String(x || '').replace(re, '');
+  const pdf = strip(b.pdfBase64, /^data:[^,]*,/), xlsx = strip(b.xlsxBase64, /^data:[^,]*,/);
+  if (pdf.length < 100 && xlsx.length < 100) return res.status(400).json({ message: 'Report attachment missing' });
+  if (!process.env.MAIL_USER || !process.env.MAIL_PASS) return res.status(422).json({ code: 'NO_MAIL', message: 'E-mail is not set up on the server (MAIL_USER / MAIL_PASS). Download the PDF / Excel and send them from your own mail.' });
+  const by = await who(req), name = by.replace(/\s*\(.*\)$/, ''), replyTo = (by.match(/\(([^)]+@[^)]+)\)/) || [])[1];
+  const base = String(b.fileBase || 'Electrical_BOM').replace(/[^\w.\- ]/g, '_'), message = String(b.message || '');
+  try {
+    const transporter = nodemailer.createTransport({ service: 'gmail', auth: { user: process.env.MAIL_USER, pass: process.env.MAIL_PASS } });
+    await transporter.sendMail({
+      from: `"E&I MMS — ${name}" <${process.env.MAIL_USER}>`, to: to.join(', '), cc: cc.length ? cc.join(', ') : undefined, replyTo,
+      subject: String(b.subject || 'Electrical BOM — HV & LV panels'), text: message,
+      html: `<div style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap">${message.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' } as any)[c])}</div>`,
+      attachments: [
+        ...(pdf.length >= 100 ? [{ filename: `${base}.pdf`, content: Buffer.from(pdf, 'base64'), contentType: 'application/pdf' }] : []),
+        ...(xlsx.length >= 100 ? [{ filename: `${base}.xlsx`, content: Buffer.from(xlsx, 'base64'), contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }] : []),
+      ],
+    });
+  } catch (e: any) { return res.status(502).json({ message: `E-mail could not be sent: ${e?.message || e}` }); }
+  res.json({ message: `Sent to ${to.join(', ')}${cc.length ? ` (cc ${cc.join(', ')})` : ''}` });
 });
 
 export default router;

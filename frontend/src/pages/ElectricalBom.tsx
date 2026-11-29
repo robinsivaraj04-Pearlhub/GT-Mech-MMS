@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ClipboardList, Download, FileText, Search, Edit2, Trash2, X, Save } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ClipboardList, Download, FileText, Search, Edit2, Trash2, X, Save, Upload, Send, FileSpreadsheet } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -21,6 +21,7 @@ export default function ElectricalBom() {
   const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
   const [edit, setEdit] = useState<{ title: string; rows: BomRow[]; f: { make: string; model: string; spec: string; qty: string }; single: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
   const [hv, setHv] = useState<any>(null);
   const [lv, setLv] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -38,7 +39,7 @@ export default function ElectricalBom() {
   useEffect(() => { load(); }, []);
 
   /** write a change to the HV / LV layouts (only the panels that changed) */
-  const commit = async (targets: BomRow[], fn: (c: Comp) => Comp | null) => {
+  const commit = async (targets: BomRow[], fn: (c: Comp, t: BomRow) => Comp | null) => {
     const res = applyBomEdit(hv, lv, targets, fn);
     if (res.hv) setHv(await apiFetch('/api/hv/config', { method: 'PUT', body: JSON.stringify(res.hv) }));
     let panels = lv?.panels;
@@ -76,7 +77,7 @@ export default function ElectricalBom() {
   const noLen = rows.filter(r => r.comp.unit === 'm' && !r.comp.qty).length;
   const kvar = rows.filter(r => r.comp.item === 'Capacitor bank').reduce((a, r) => a + Number((r.comp.spec.match(/(\d+)\s*kVAr/) || [])[1] || 0), 0);
 
-  const exportXl = () => {
+  const buildXl = () => {
     const wb = XLSX.utils.book_new();
     const gsheet = (gs: BomGroup[]) => gs.map(g => ({ Component: g.item, Specification: g.spec, Make: g.make, 'Model / part no.': g.model, Qty: g.qty, Unit: g.unit, Area: g.area, 'Used in': g.where.join(', ') }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(gsheet(breakers)), 'Breakers');
@@ -84,9 +85,10 @@ export default function ElectricalBom() {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(gsheet(cables).map(x => ({ ...x, 'Route length m': x.Qty, Feeders: groups.find(g => g.spec === x.Specification)?.count }))), 'Cable by feeder spec');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(gsheet(other)), 'Other components');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.map(r => ({ Area: r.area, Substation: r.substation, Panel: r.panel, 'Feeder / point': r.point, Description: r.pointName, Component: r.comp.item, Specification: r.comp.spec, Make: r.comp.make, 'Model / part no.': r.comp.model, Qty: r.comp.qty, Unit: r.comp.unit }))), 'Panel-wise');
-    XLSX.writeFile(wb, `Electrical_BOM_${today()}.xlsx`);
+    return wb;
   };
-  const exportPdf = () => {
+  const exportXl = () => XLSX.writeFile(buildXl(), `Electrical_BOM_${today()}.xlsx`);
+  const buildPdf = () => {
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const W = doc.internal.pageSize.getWidth();
     doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text(`${COMPANY_NAME} — Electrical BOM (HV & LV panels)`, 12, 14);
@@ -108,8 +110,67 @@ export default function ElectricalBom() {
     sec('Other components', ['Component', 'Specification', 'Make', 'Model', 'Qty', 'Used in'], other.map(g => [g.item, g.spec, g.make || '—', g.model || '—', g.qty, wh(g)]), { 0: 45, 1: 70, 4: 12 });
     const pages = doc.getNumberOfPages();
     for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setFontSize(8); doc.setTextColor(120); doc.text(`Page ${i} of ${pages}`, W - 30, 205); doc.setTextColor(0); }
-    doc.save(`Electrical_BOM_${today()}.pdf`);
+    return doc;
   };
+  const exportPdf = () => buildPdf().save(`Electrical_BOM_${today()}.pdf`);
+
+  // ── make / model sheet: download → fill offline → upload ──
+  const SHEET_COLS = ['Component', 'Specification', 'Unit', 'Qty', 'Current make', 'Current model', 'New make', 'New model', 'Used in'];
+  const downloadSheet = () => {
+    const gs = groupBom(all.filter(r => r.ref.kind !== 'fixed')).sort(sortGroups);
+    const ws = XLSX.utils.json_to_sheet(gs.map(g => ({ Component: g.item, Specification: g.spec, Unit: g.unit, Qty: g.qty, 'Current make': g.make, 'Current model': g.model, 'New make': '', 'New model': '', 'Used in': g.where.join(', ') })), { header: SHEET_COLS });
+    ws['!cols'] = [{ wch: 26 }, { wch: 44 }, { wch: 6 }, { wch: 8 }, { wch: 16 }, { wch: 18 }, { wch: 18 }, { wch: 22 }, { wch: 80 }];
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Make & model');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['How to use'], ['1. Fill "New make" and / or "New model" for the rows you know (leave the other columns unchanged).'], ['2. Save the file and upload it in Electrical BOM → Upload sheet.'], ['3. Each row updates every item of that group (all feeders in "Used in").']]), 'Help');
+    XLSX.writeFile(wb, `BOM_make_model_sheet_${today()}.xlsx`);
+  };
+  const uploadSheet = async (file: File) => {
+    try {
+      const wb = XLSX.read(await file.arrayBuffer()), ws = wb.Sheets['Make & model'] || wb.Sheets[wb.SheetNames[0]];
+      const data: any[] = XLSX.utils.sheet_to_json(ws, { defval: '' });
+      if (!data.length || !('New make' in data[0] || 'New model' in data[0])) { alert('This is not the BOM make / model sheet. Download it with "Make / model sheet" first.'); return; }
+      const groups = groupBom(all.filter(r => r.ref.kind !== 'fixed'));
+      const S = (v: any) => String(v ?? '').trim();
+      const jobs: { g: BomGroup; make: string; model: string }[] = []; let unmatched = 0;
+      data.forEach(r => {
+        const nm = S(r['New make']), nd = S(r['New model']); if (!nm && !nd) return;
+        const g = groups.find(x => x.item === S(r.Component) && x.spec === S(r.Specification) && x.unit === S(r.Unit) && x.make === S(r['Current make']) && x.model === S(r['Current model']));
+        if (!g) { unmatched++; return; }
+        jobs.push({ g, make: nm || g.make, model: nd || g.model });
+      });
+      if (!jobs.length) { alert(unmatched ? `No row matched the current BOM (${unmatched} row(s) changed since the sheet was downloaded). Download a fresh sheet.` : 'Nothing to update — fill "New make" / "New model".'); return; }
+      const items = jobs.reduce((a, j) => a + j.g.rows.length, 0);
+      if (!confirm(`Update ${jobs.length} group(s) — ${items} item(s)${unmatched ? `; ${unmatched} row(s) did not match and will be skipped` : ''}?`)) return;
+      setSaving(true);
+      // one pass: map every BOM line to its new make / model
+      const newOf = new Map<BomRow, { make: string; model: string }>(); jobs.forEach(j => j.g.rows.forEach(r => newOf.set(r, j)));
+      await commit([...newOf.keys()], (c, t) => { const j = newOf.get(t); return j ? { ...c, make: j.make, model: j.model } : c; });
+      alert(`Updated ${jobs.length} group(s), ${items} item(s).`);
+    } catch (e: any) { alert(e?.message || 'Could not read the sheet'); } finally { setSaving(false); if (fileRef.current) fileRef.current.value = ''; }
+  };
+
+  // ── share to management ──
+  const [share, setShare] = useState<{ to: string; cc: string; subject: string; message: string; pdf: boolean; xl: boolean } | null>(null);
+  const [sending, setSending] = useState(false);
+  const b64 = (buf: ArrayBuffer) => { let bin = ''; const u = new Uint8Array(buf); for (let k = 0; k < u.length; k += 0x8000) bin += String.fromCharCode(...u.subarray(k, k + 0x8000)); return btoa(bin); };
+  const openShare = () => setShare({ to: (() => { try { return localStorage.getItem('bomShareTo') || ''; } catch { return ''; } })(), cc: '', subject: `Electrical BOM — HV & LV panels (${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })})`,
+    message: `Dear Sir,\n\nPlease find attached the Electrical BOM of the HV switching station and LV panels (breakers, cables and other components with make / model), for spares and stock planning.\n\nRegards,\n${user?.name || ''}\n${DEPT_NAME} department`, pdf: true, xl: true });
+  const sendShare = async () => {
+    if (!share) return; setSending(true);
+    try {
+      const body = { to: share.to, cc: share.cc, subject: share.subject, message: share.message, fileBase: `Electrical_BOM_${today()}`,
+        pdfBase64: share.pdf ? b64(buildPdf().output('arraybuffer')) : '', xlsxBase64: share.xl ? b64(XLSX.write(buildXl(), { type: 'array', bookType: 'xlsx' })) : '' };
+      const r = await apiFetch('/api/hv/bom/send', { method: 'POST', body: JSON.stringify(body) });
+      try { localStorage.setItem('bomShareTo', share.to); } catch { /* ignore */ }
+      alert(r.message || 'Sent'); setShare(null);
+    } catch (e: any) { alert(e?.message || 'Could not send'); } finally { setSending(false); }
+  };
+  const nativeShare = async () => {
+    const files = [new File([buildPdf().output('blob')], `Electrical_BOM_${today()}.pdf`, { type: 'application/pdf' }),
+      new File([XLSX.write(buildXl(), { type: 'array', bookType: 'xlsx' })], `Electrical_BOM_${today()}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })];
+    try { await (navigator as any).share({ files, title: 'Electrical BOM' }); } catch { /* cancelled */ }
+  };
+  const canNative = typeof navigator !== 'undefined' && !!(navigator as any).canShare && (() => { try { return (navigator as any).canShare({ files: [new File([new Blob(['x'])], 'x.pdf', { type: 'application/pdf' })] }); } catch { return false; } })();
 
   if (loading) return <div className="glass-card" style={{ padding: 30, textAlign: 'center', color: '#64748B' }}>Loading BOM…</div>;
   if (error) return <div className="glass-card" style={{ padding: 30, textAlign: 'center', color: '#B91C1C' }}>{error}<div style={{ marginTop: 10 }}><button className="btn-secondary" onClick={load}>Retry</button></div></div>;
@@ -133,7 +194,14 @@ export default function ElectricalBom() {
           <div style={{ fontSize: 12, color: '#64748B' }}>Breakers, accessories, cables and major equipment from the load-card layouts · for spares & stock planning · Manager / Deputy: Edit sets make / model for a whole group at once (or per item in the panel-wise list)</div></div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
           <button className="btn-secondary" onClick={exportXl} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Download size={13}/> Excel</button>
-          <button className="btn-primary" onClick={exportPdf} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><FileText size={13}/> PDF</button>
+          <button className="btn-secondary" onClick={exportPdf} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><FileText size={13}/> PDF</button>
+          {isManager && <>
+            <button className="btn-secondary" onClick={downloadSheet} title="Excel sheet to fill make / model offline" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><FileSpreadsheet size={13}/> Make / model sheet</button>
+            <button className="btn-secondary" disabled={saving} onClick={() => fileRef.current?.click()} title="Upload the filled make / model sheet" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Upload size={13}/> Upload sheet</button>
+            <input ref={fileRef} type="file" accept=".xlsx,.xls" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) uploadSheet(f); }}/>
+            <button className="btn-primary" onClick={openShare} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Send size={13}/> Share to management</button>
+          </>}
+          {!isManager && canNative && <button className="btn-primary" onClick={nativeShare} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Send size={13}/> Share</button>}
         </div>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
@@ -183,6 +251,24 @@ export default function ElectricalBom() {
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <button className="btn-secondary" onClick={() => setEdit(null)} disabled={saving}>Cancel</button>
             <button className="btn-primary" onClick={saveEdit} disabled={saving} style={{ display: 'flex', alignItems: 'center', gap: 5 }}><Save size={13}/>{saving ? 'Saving…' : 'Save'}</button>
+          </div>
+        </div>
+      </div>}
+      {share && <div className="modal-overlay" onClick={() => !sending && setShare(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
+        <div onClick={e => e.stopPropagation()} style={{ background: '#fff', borderRadius: 12, padding: 18, width: 'min(600px, 100%)', boxShadow: '0 20px 50px rgba(0,0,0,.25)', display: 'flex', flexDirection: 'column', gap: 9, fontSize: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center' }}><b style={{ fontSize: 15 }}>Share BOM report to management</b><button onClick={() => setShare(null)} style={{ marginLeft: 'auto', border: 'none', background: 'none', cursor: 'pointer' }}><X size={16}/></button></div>
+          <label>To *<input value={share.to} placeholder="management@company.com, …" onChange={e => setShare({ ...share, to: e.target.value })} style={{ ...inp, width: '100%', boxSizing: 'border-box' }}/></label>
+          <label>CC<input value={share.cc} onChange={e => setShare({ ...share, cc: e.target.value })} style={{ ...inp, width: '100%', boxSizing: 'border-box' }}/></label>
+          <label>Subject<input value={share.subject} onChange={e => setShare({ ...share, subject: e.target.value })} style={{ ...inp, width: '100%', boxSizing: 'border-box' }}/></label>
+          <label>Message<textarea rows={7} value={share.message} onChange={e => setShare({ ...share, message: e.target.value })} style={{ ...inp, width: '100%', boxSizing: 'border-box', fontFamily: 'inherit', resize: 'vertical' }}/></label>
+          <div style={{ display: 'flex', gap: 14 }}><b>Attach:</b>
+            <label style={{ cursor: 'pointer' }}><input type="checkbox" checked={share.pdf} onChange={e => setShare({ ...share, pdf: e.target.checked })}/> PDF report</label>
+            <label style={{ cursor: 'pointer' }}><input type="checkbox" checked={share.xl} onChange={e => setShare({ ...share, xl: e.target.checked })}/> Excel (all sheets)</label></div>
+          <div style={{ fontSize: 11, color: '#64748B' }}>Sent from the MMS mail account; replies go to you. If e-mail is not set up on the server, download the PDF / Excel and attach them in your own mail{canNative ? ' or use Share on this device' : ''}.</div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+            {canNative && <button className="btn-secondary" onClick={nativeShare} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>Share on device</button>}
+            <button className="btn-secondary" onClick={() => { exportPdf(); exportXl(); }}><Download size={13}/> Download both</button>
+            <button className="btn-primary" disabled={sending || !share.to.trim() || (!share.pdf && !share.xl)} onClick={sendShare} style={{ display: 'flex', alignItems: 'center', gap: 5 }}><Send size={13}/>{sending ? 'Sending…' : 'Send e-mail'}</button>
           </div>
         </div>
       </div>}
