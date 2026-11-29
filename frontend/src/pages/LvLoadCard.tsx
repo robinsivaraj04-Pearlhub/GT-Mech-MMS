@@ -167,7 +167,7 @@ export default function LvLoadCard() {
           {ups.map(u => <button key={u.id} onClick={() => setUpsId(u.id)} style={{ padding: '5px 10px', borderRadius: 8, cursor: 'pointer', border: `1.5px solid ${upsId === u.id ? '#6D28D9' : '#E2E8F0'}`, background: upsId === u.id ? '#F5F3FF' : '#fff', textAlign: 'left' }}>
             <div style={{ fontSize: 12, fontWeight: 800, color: '#1E293B' }}>{u.name}</div>
             <div style={{ fontSize: 10, color: '#64748B' }}>{u.feeders.length} feeders · {n1(u.feeders.reduce((a, f) => a + (Number(f.connectedKw) || 0), 0))} kW</div></button>)}
-          {isManager && <button disabled={saving} onClick={() => { const id = `UPS${Date.now()}`; const nb: UpsBoard = { id, name: `UPS board-${ups.length + 1}`, fedFrom: '', incomer: '', incomerA: 0, cable: '', lengthM: 0, busbar: '', drawingTcl: 0, feeders: [] };
+          {isManager && <button disabled={saving} onClick={() => { const id = `UPS${Date.now()}`; const nb: UpsBoard = { id, name: `UPS board-${ups.length + 1}`, fedFrom: '', incomer: '', incomerA: 0, cable: '', lengthM: 0, busbar: '', drawingTcl: 0, df: 0, location: '', feeders: [] };
             call(async () => { setUps(await apiFetch('/api/lv/ups-boards', { method: 'PUT', body: JSON.stringify({ boards: [...ups, nb] }) })); setUpsId(id); }); }}
             style={{ padding: '5px 10px', borderRadius: 8, cursor: 'pointer', border: '1.5px dashed #C4B5FD', background: '#fff', color: '#6D28D9', fontSize: 12, fontWeight: 700 }}>+ Add UPS board</button>}
         </div>
@@ -195,7 +195,7 @@ export default function LvLoadCard() {
   );
 }
 
-interface UpsBoard { id: string; name: string; fedFrom: string; incomer: string; incomerA: number; cable: string; lengthM: number; busbar: string; drawingTcl: number; feeders: Fdr[] }
+interface UpsBoard { id: string; name: string; fedFrom: string; incomer: string; incomerA: number; cable: string; lengthM: number; vdPct?: number; busbar: string; drawingTcl: number; df?: number; location?: string; feeders: Fdr[] }
 /** UPS distribution board: record only — its load is already counted on the UPS feeder of the LV panel */
 function UpsBoardView({ b, isManager, saving, onSave, onDelete }: { b: UpsBoard; isManager: boolean; saving: boolean; onSave: (b: UpsBoard) => void; onDelete: () => void }) {
   const [d, setD] = useState<UpsBoard>(b);
@@ -212,7 +212,7 @@ function UpsBoardView({ b, isManager, saving, onSave, onDelete }: { b: UpsBoard;
       <div className="glass-card" style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10, borderTop: '4px solid #7C3AED' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <div><div style={{ fontSize: 15, fontWeight: 800 }}>{d.name} {chip('UPS board · record only', ['#F5F3FF', '#6D28D9'])}</div>
-            <div style={{ fontSize: 11, color: '#64748B' }}>Total connected load <b style={{ color: '#1E293B' }}>{n1(tcl)} kW</b>{d.drawingTcl ? ` (drawing ${n1(d.drawingTcl)} kW${Math.abs(d.drawingTcl - tcl) > 0.05 ? ' — differs' : ' ✓'})` : ''} · {d.feeders.length} feeders · not added to the panel / area / HV totals (already counted on the UPS feeder)</div></div>
+            <div style={{ fontSize: 11, color: '#64748B' }}>Total connected load <b style={{ color: '#1E293B' }}>{n1(tcl)} kW</b>{d.drawingTcl ? ` (drawing ${n1(d.drawingTcl)} kW${Math.abs(d.drawingTcl - tcl) > 0.05 ? ' — differs' : ' ✓'})` : ''}{d.df ? <> · DF {d.df} → max. demand <b style={{ color: '#1E293B' }}>{n1(tcl * d.df)} kW</b></> : null}{d.location ? ` · ${d.location}` : ''} · {d.feeders.length} feeders · not added to the panel / area / HV totals (already counted on the UPS feeder)</div></div>
           {isManager && <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
             <button style={btn('#fff', '#FECACA', '#DC2626')} disabled={saving} onClick={onDelete}><Trash2 size={11}/> Delete board</button>
             <button className="btn-primary" disabled={!dirty || saving} onClick={() => onSave(d)} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Save size={13}/>{saving ? 'Saving…' : 'Save changes'}</button></div>}
@@ -225,10 +225,13 @@ function UpsBoardView({ b, isManager, saving, onSave, onDelete }: { b: UpsBoard;
           <label>Incomer cable{T(d.cable, v => up('cable', v))}</label>
           <label>Cable length m{T(d.lengthM, v => up('lengthM', Number(v) || 0), 'number')}</label>
           <label>Drawing total kW{T(d.drawingTcl, v => up('drawingTcl', Number(v) || 0), 'number')}</label>
+          <label>Demand factor{T(d.df || '', v => up('df', Number(v) || 0), 'number')}</label>
+          <label>Location{T(d.location || '', v => up('location', v))}</label>
+          <label>Incomer VD %{T(d.vdPct || '', v => up('vdPct', Number(v) || 0), 'number')}</label>
         </div>
         <label style={{ fontSize: 12 }}>Busbar{T(d.busbar, v => up('busbar', v))}</label>
       </div>
-      {d.feeders.length > 0 && <div className="glass-card" style={{ padding: 14 }}><LvSld p={pseudo} on={new Set(['IN'])} closed={new Set()} inc={() => ({ kw: tcl, note: d.incomer || 'from UPS' })} fdr={f => ({ kw: f.connectedKw || undefined, note: 'connected' })}/></div>}
+      {d.feeders.length > 0 && <div className="glass-card" style={{ padding: 14 }}><LvSld p={pseudo} on={new Set(['IN'])} closed={new Set()} inc={() => ({ kw: tcl, note: [d.incomer, d.cable && `${d.cable}${d.lengthM ? `, ${d.lengthM} m` : ''}`].filter(Boolean).join(' · ') || 'from UPS' })} fdr={f => ({ kw: f.connectedKw || undefined, note: 'connected' })}/></div>}
       <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
         <div style={{ padding: '10px 14px', display: 'flex', alignItems: 'center', borderBottom: '1px solid #E5E7EB' }}><b style={{ fontSize: 13 }}>Outgoing feeders</b>
           {isManager && <button style={{ ...btn('#fff', '#E2E8F0', '#334155'), marginLeft: 'auto' }} onClick={() => setD(x => ({ ...x, feeders: [...x.feeders, { code: `RYB-${String(x.feeders.length + 1).padStart(2, '0')}`, name: '', section: 'A', breaker: '', ratingA: 0, cable: '', lengthM: 0, vdPct: 0, connectedKw: 0, loadType: 'Other', priority: 'Critical', area: '', spare: false }] }))}><Plus size={11}/> Add feeder</button>}</div>
