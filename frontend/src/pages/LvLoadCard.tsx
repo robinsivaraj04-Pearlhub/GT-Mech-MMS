@@ -61,10 +61,11 @@ function bestArrangement(p: Panel, avail: Set<string>, load: (f: Fdr) => number,
 }
 
 // ── LV single-line view ──
-function LvSld({ p, st, on, closed, shed, inc, fdr, onIncomer, onCoupler, onFeeder, avail }: {
+function LvSld({ p, st, on, closed, shed, inc, fdr, onIncomer, onCoupler, onFeeder, avail, incomerSlot }: {
   p: Panel; st?: St; on: Set<string>; closed: Set<string>; shed?: Set<string>; avail?: Set<string>;
   inc: (i: Inc) => { kw?: number; a?: number; note?: string }; fdr: (f: Fdr) => { kw?: number; a?: number; note?: string };
   onIncomer?: (i: Inc) => void; onCoupler?: (c: Cpl) => void; onFeeder?: (f: Fdr) => void;
+  incomerSlot?: JSX.Element;      // custom supply drawing above the first section (e.g. UPS + UPS+N1)
 }) {
   const w = (s: Section) => Math.max(2, p.feeders.filter(f => f.section === s.id).length + 0.5);
   const cols = p.sections.flatMap((s, i) => i ? ['84px', `${w(s)}fr`] : [`${w(s)}fr`]).join(' ');
@@ -83,7 +84,7 @@ function LvSld({ p, st, on, closed, shed, inc, fdr, onIncomer, onCoupler, onFeed
                 <div style={{ fontSize: 8, color: '#94A3B8' }}>normally {c.normally.toLowerCase()}</div></button> : null}
             </div>,
             <div key={s.id} style={{ display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', justifyContent: 'center', gap: 8, height: 104 }}>
+              {incomerSlot && si === 0 ? <div style={{ display: 'flex', justifyContent: 'center' }}>{incomerSlot}</div> : <div style={{ display: 'flex', justifyContent: 'center', gap: 8, height: 104 }}>
                 {incs.length ? incs.map(i => { const v = inc(i), isOn = on.has(i.id), na = avail && !avail.has(i.id), dg = i.source === 'DG'; return (
                   <button key={i.id} onClick={() => onIncomer?.(i)} disabled={!onIncomer} title={onIncomer ? 'Click: source available / failed' : ''}
                     style={{ width: 172, borderRadius: 10, border: `2px solid ${na ? '#DC2626' : isOn ? (dg ? '#D97706' : '#0EA5E9') : '#CBD5E1'}`, background: na ? '#FEF2F2' : isOn ? (dg ? '#FFFBEB' : '#F0F9FF') : '#F8FAFC', padding: '6px 8px', textAlign: 'left', cursor: onIncomer ? 'pointer' : 'default' }}>
@@ -93,7 +94,7 @@ function LvSld({ p, st, on, closed, shed, inc, fdr, onIncomer, onCoupler, onFeed
                     <div style={{ fontSize: 15, fontWeight: 800, marginTop: 2 }}>{v.kw !== undefined ? `${n0(v.kw)} kW` : '—'}</div>
                     <div style={{ fontSize: 10, fontWeight: 700, color: v.a !== undefined ? pctC(v.a / (i.ratingA || 1) * 100) : '#64748B' }}>{v.a !== undefined ? `${n0(v.a)} A · ${n0(v.a / (i.ratingA || 1) * 100)}% of ACB` : v.note || ''}</div>
                   </button>); }) : <div style={{ alignSelf: 'flex-end', fontSize: 10, color: '#94A3B8' }}>no incomer on this section</div>}
-              </div>
+              </div>}
               <div style={{ width: 2, height: 12, background: '#334155', margin: '0 auto' }}/>
               <div style={{ height: 8, borderRadius: 4, background: busC(s.id) }}/>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, padding: '3px 6px', gap: 6 }}>
@@ -195,7 +196,8 @@ export default function LvLoadCard() {
   );
 }
 
-interface UpsBoard { id: string; kind?: 'UPS' | 'SMDB'; name: string; fedFrom: string; incomer: string; incomerA: number; cable: string; lengthM: number; vdPct?: number; busbar: string; drawingTcl: number; df?: number; location?: string; feeders: Fdr[] }
+interface UpsUnit { name: string; kva: number; fedFrom: string }
+interface UpsBoard { id: string; kind?: 'UPS' | 'SMDB'; units?: UpsUnit[]; name: string; fedFrom: string; incomer: string; incomerA: number; cable: string; lengthM: number; vdPct?: number; busbar: string; drawingTcl: number; df?: number; location?: string; feeders: Fdr[] }
 /** UPS distribution board: record only — its load is already counted on the UPS feeder of the LV panel */
 function UpsBoardView({ b, isManager, saving, onSave, onDelete }: { b: UpsBoard; isManager: boolean; saving: boolean; onSave: (b: UpsBoard) => void; onDelete: () => void }) {
   const [d, setD] = useState<UpsBoard>(b);
@@ -205,6 +207,26 @@ function UpsBoardView({ b, isManager, saving, onSave, onDelete }: { b: UpsBoard;
   const up = (k: keyof UpsBoard, v: any) => setD(x => ({ ...x, [k]: v }));
   const upF = (i: number, k: keyof Fdr, v: any) => setD(x => ({ ...x, feeders: x.feeders.map((f, j) => j === i ? { ...f, [k]: v } : f) }));
   const T = (v: any, on: (s: string) => void, type = 'text', w?: number) => ro ? <span>{v}</span> : <input type={type} value={v ?? ''} title={String(v ?? '')} onChange={e => on(e.target.value)} style={{ ...inp, ...(w ? { minWidth: w } : {}), ...(type === 'number' ? { textAlign: 'right' } : {}) }}/>;
+  const isUps = d.kind !== 'SMDB';
+  const units: UpsUnit[] = d.units?.length ? d.units : [{ name: 'UPS', kva: 0, fedFrom: d.fedFrom || '' }, { name: 'UPS+N1', kva: 0, fedFrom: '' }];
+  const upU = (k: number, f: keyof UpsUnit, v: any) => setD(x => ({ ...x, units: units.map((u, j) => j === k ? { ...u, [f]: v } : u) }));
+  const upsSlot = (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: 400 }}>
+      <div style={{ display: 'flex', gap: 40 }}>
+        {units.map((u, k) => <div key={k} style={{ width: 170, borderRadius: 10, border: `2px solid ${k ? '#A78BFA' : '#7C3AED'}`, background: k ? '#FAF5FF' : '#F5F3FF', padding: '6px 8px', textAlign: 'center' }}>
+          <div style={{ fontSize: 12, fontWeight: 800, color: '#5B21B6' }}>{u.name || (k ? 'UPS+N1' : 'UPS')}</div>
+          <div style={{ fontSize: 9, color: '#6D28D9', fontWeight: 700 }}>{k ? 'N+1 redundant unit' : 'main unit'}{u.kva ? ` · ${u.kva} kVA` : ''}</div>
+          <div style={{ fontSize: 9, color: '#64748B', minHeight: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={u.fedFrom}>{u.fedFrom ? `from ${u.fedFrom}` : 'input source not entered'}</div>
+        </div>)}
+      </div>
+      <svg width="400" height="30" style={{ display: 'block' }}><path d="M 95 0 V 14 H 305 V 0 M 200 14 V 30" stroke="#7C3AED" strokeWidth="2.2" fill="none"/><circle cx="200" cy="14" r="3.5" fill="#7C3AED"/></svg>
+      <div style={{ fontSize: 10, fontWeight: 800, color: '#5B21B6', background: '#EDE9FE', borderRadius: 10, padding: '2px 10px' }}>combined UPS output (parallel, N+1)</div>
+      <div style={{ width: 2, height: 10, background: '#334155' }}/>
+      <div style={{ width: 210, borderRadius: 8, border: '2px solid #0EA5E9', background: '#F0F9FF', padding: '4px 8px', textAlign: 'center' }}>
+        <div style={{ fontSize: 11, fontWeight: 800, color: '#0C4A6E' }}>Incomer {d.incomer || ''}</div>
+        <div style={{ fontSize: 14, fontWeight: 800 }}>{n1(tcl)} kW{d.df ? <span style={{ fontSize: 10, color: '#6D28D9' }}> · MD {n1(tcl * d.df)} kW</span> : null}</div>
+      </div>
+    </div>);
   const pseudo: Panel = { id: d.id, name: d.name, transformer: d.kind === 'SMDB' ? 'SMDB' : 'UPS', kva: 0, substation: '', dg: false, dgKva: 0, volts: 415, pf: 0.9, configured: true, busbar: d.busbar, sections: [{ id: 'A', name: d.name }],
     incomers: [{ id: 'IN', name: d.kind === 'SMDB' ? `Incomer${d.fedFrom ? ` from ${d.fedFrom}` : ''}` : `Incomer from UPS${d.fedFrom ? ` (${d.fedFrom})` : ''}`, source: 'Transformer', section: 'A', breaker: d.incomer, ratingA: d.incomerA }], couplers: [], feeders: d.feeders };
   return (
@@ -229,9 +251,16 @@ function UpsBoardView({ b, isManager, saving, onSave, onDelete }: { b: UpsBoard;
           <label>Location{T(d.location || '', v => up('location', v))}</label>
           <label>Incomer VD %{T(d.vdPct || '', v => up('vdPct', Number(v) || 0), 'number')}</label>
         </div>
+        {isUps && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10, fontSize: 12, background: '#FAF5FF', border: '1px solid #E9D5FF', borderRadius: 8, padding: 10 }}>
+          {units.map((u, k) => <div key={k} style={{ display: 'grid', gridTemplateColumns: '1fr 80px', gap: 6 }}>
+            <b style={{ gridColumn: '1 / -1', color: '#6D28D9' }}>{k ? 'UPS+N1 (redundant unit)' : 'UPS (main unit)'}</b>
+            <label>Name{T(u.name, v => upU(k, 'name', v))}</label><label>kVA{T(u.kva || '', v => upU(k, 'kva', Number(v) || 0), 'number')}</label>
+            <label style={{ gridColumn: '1 / -1' }}>Input fed from{T(u.fedFrom, v => upU(k, 'fedFrom', v))}</label>
+          </div>)}
+        </div>}
         <label style={{ fontSize: 12 }}>Busbar{T(d.busbar, v => up('busbar', v))}</label>
       </div>
-      {d.feeders.length > 0 && <div className="glass-card" style={{ padding: 14 }}><LvSld p={pseudo} on={new Set(['IN'])} closed={new Set()} inc={() => ({ kw: tcl, note: d.incomer || (d.kind === 'SMDB' ? 'incomer' : 'from UPS') })} fdr={f => ({ kw: f.connectedKw || undefined, note: 'connected' })}/></div>}
+      {d.feeders.length > 0 && <div className="glass-card" style={{ padding: 14 }}><LvSld p={pseudo} incomerSlot={isUps ? upsSlot : undefined} on={new Set(['IN'])} closed={new Set()} inc={() => ({ kw: tcl, note: d.incomer || (d.kind === 'SMDB' ? 'incomer' : 'from UPS') })} fdr={f => ({ kw: f.connectedKw || undefined, note: 'connected' })}/></div>}
       <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
         <div style={{ padding: '10px 14px', display: 'flex', alignItems: 'center', borderBottom: '1px solid #E5E7EB' }}><b style={{ fontSize: 13 }}>Outgoing feeders</b>
           {isManager && <button style={{ ...btn('#fff', '#E2E8F0', '#334155'), marginLeft: 'auto' }} onClick={() => setD(x => ({ ...x, feeders: [...x.feeders, { code: `RYB-${String(x.feeders.length + 1).padStart(2, '0')}`, name: '', section: 'A', breaker: '', ratingA: 0, cable: '', lengthM: 0, vdPct: 0, connectedKw: 0, loadType: 'Other', priority: 'Critical', area: '', spare: false }] }))}><Plus size={11}/> Add feeder</button>}</div>
