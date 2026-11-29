@@ -17,6 +17,13 @@ const n0 = (x: number) => Math.round(x).toLocaleString('en-US');
 const n1 = (x: number) => (Math.round(x * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const n2 = (x: number) => x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const inp: React.CSSProperties = { padding: '6px 8px', border: '1px solid #CBD5E1', borderRadius: 6, fontSize: 12, background: '#fff' };
+/** plant load categories: Raw Glass and Deprocessing Line by area; everything else is General Load (common to both) */
+export const LOAD_CATS: { key: string; name: string; areas: string[] | null; color: string; bg: string }[] = [
+  { key: 'raw', name: 'Raw Glass', areas: ['Batch Plant', 'Furnace', 'Rolling Machine', 'Lehr', 'Cutting Line'], color: '#B45309', bg: '#FFFBEB' },
+  { key: 'dep', name: 'Deprocessing Line', areas: ['Solar Line', 'Green House'], color: '#0369A1', bg: '#F0F9FF' },
+  { key: 'gen', name: 'General Load', areas: null, color: '#475569', bg: '#F8FAFC' },
+];
+export const catOf = (area: string) => LOAD_CATS.find(c => c.areas?.includes(area)) || LOAD_CATS[2];
 const AREA_C = ['#2563EB', '#DC2626', '#7C3AED', '#D97706', '#0891B2', '#16A34A', '#DB2777', '#0D9488', '#CA8A04', '#4F46E5', '#64748B', '#9333EA', '#475569'];
 const DF_OPTS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
 
@@ -100,6 +107,8 @@ export default function AreaLoadCard({ mode = 'load' }: { mode?: 'load' | 'cost'
   const areas = order.map(a => ({ area: a, list: rows.filter(r => r.area === a) })).filter(x => x.list.length)
     .map(x => ({ ...x, kw: x.list.reduce((s, r) => s + r.kw, 0), est: x.list.reduce((s, r) => s + r.est, 0), kvar: x.list.reduce((s, r) => s + r.kvar, 0), trs: [...new Set(x.list.map(r => r.tr))], sug: x.list.filter(r => r.suggested).length }));
   const total = rows.reduce((s, r) => s + r.kw, 0), totalEst = rows.reduce((s, r) => s + r.est, 0), max = Math.max(1, ...areas.map(a => a.kw));
+  const cats = LOAD_CATS.map(c => { const as = areas.filter(a => catOf(a.area).key === c.key);
+    return { ...c, list: as, kw: as.reduce((s2, a) => s2 + a.kw, 0), est: as.reduce((s2, a) => s2 + a.est, 0), feeders: as.reduce((s2, a) => s2 + a.list.length, 0), kvar: as.reduce((s2, a) => s2 + a.kvar, 0) }; });
   const kvaInstalled = panels.filter(p => p.configured && (!ss || p.substation === ss)).reduce((s, p) => s + (p.kva || 0), 0);
 
   // energy & EWE cost: the tariff class is set by the whole plant's consumption; every area / feeder is costed at that average rate
@@ -144,6 +153,9 @@ export default function AreaLoadCard({ mode = 'load' }: { mode?: 'load' | 'cost'
   const fileBase = cost ? 'Consumption_Costing' : 'Area_Load_Card';
   const exportXl = () => {
     const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([...cats.map(c => { const e = kwhOf(c.est); return { Category: c.name, Areas: c.list.map(a => a.area).join(', '), Feeders: c.feeders, 'Connected kW': Math.round(c.kw * 10) / 10, 'Estimated kW': Math.round(c.est * 10) / 10,
+      'Share of estimated %': Math.round(c.est / (totalEst || 1) * 1000) / 10, ...(cost ? { 'kWh / month': Math.round(e.month), 'AED / month': Math.round(aed(e.month)), 'AED / year': Math.round(aed(e.year)) } : {}) }; }),
+      { Category: 'TOTAL', Areas: '', Feeders: rows.length, 'Connected kW': Math.round(total * 10) / 10, 'Estimated kW': Math.round(totalEst * 10) / 10, 'Share of estimated %': 100, ...(cost ? { 'kWh / month': Math.round(kwhOf(totalEst).month), 'AED / month': Math.round(aed(kwhOf(totalEst).month)), 'AED / year': Math.round(aed(kwhOf(totalEst).year)) } : {}) }]), 'Categories');
     if (!cost) {
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([...areas.map(a => ({ Area: a.area, Feeders: a.list.length, Transformers: a.trs.join(', '), 'Connected kW': Math.round(a.kw * 10) / 10, 'Share %': Math.round(a.kw / (total || 1) * 1000) / 10, 'Estimated kW': Math.round(a.est * 10) / 10, 'Capacitor kVAr': a.kvar || '' })),
         { Area: 'TOTAL', Feeders: rows.length, Transformers: '', 'Connected kW': Math.round(total * 10) / 10, 'Share %': 100, 'Estimated kW': Math.round(totalEst * 10) / 10, 'Capacitor kVAr': areas.reduce((s2, a) => s2 + a.kvar, 0) }]), 'Area summary');
@@ -166,8 +178,14 @@ export default function AreaLoadCard({ mode = 'load' }: { mode?: 'load' | 'cost'
     doc.text(`${COMPANY_LOC} · ${ss ? `Sub Station-${ss.slice(3)}` : 'Sub Station-1 + 2'} · connected ${n1(total)} kW · estimated ${n1(totalEst)} kW · printed ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}`, 12, 19.5);
     if (cost) doc.text(basisTxt, 12, 24);
     const bold = (n: number) => (d: any) => { if (d.section === 'body' && d.row.index === n) d.cell.styles.fontStyle = 'bold'; };
+    autoTable(doc, { startY: cost ? 28 : 25, head: [cost ? ['Category', 'Areas', 'Feeders', 'Est. kW', 'Share %', 'kWh/month', 'AED/month', 'AED/year'] : ['Category', 'Areas', 'Feeders', 'Connected kW', 'Estimated kW', 'Share of est. %']],
+      body: [...cats.map(c => cost ? [c.name, c.list.map(a => a.area).join(', '), c.feeders, n1(c.est), n1(c.est / (totalEst || 1) * 100), n0(kwhOf(c.est).month), n0(aed(kwhOf(c.est).month)), n0(aed(kwhOf(c.est).year))]
+        : [c.name, c.list.map(a => a.area).join(', '), c.feeders, n1(c.kw), n1(c.est), n1(c.est / (totalEst || 1) * 100)]),
+        cost ? ['TOTAL', '', rows.length, n1(totalEst), '100.0', n0(kwhOf(totalEst).month), n0(aed(kwhOf(totalEst).month)), n0(aed(kwhOf(totalEst).year))] : ['TOTAL', '', rows.length, n1(total), n1(totalEst), '100.0']],
+      styles: { fontSize: 9, cellPadding: 1.8 }, headStyles: { fillColor: [120, 53, 15] }, columnStyles: { 0: { fontStyle: 'bold', cellWidth: 38 }, 1: { cellWidth: 90 } }, margin: { left: 12, right: 12 }, didParseCell: bold(cats.length) });
+    const catEnd = (doc as any).lastAutoTable.finalY + 6;
     if (!cost) {
-      autoTable(doc, { startY: 25, head: [['Area', 'Feeders', 'Transformers', 'Connected kW', 'Share %', 'Estimated kW']],
+      autoTable(doc, { startY: catEnd, head: [['Area', 'Feeders', 'Transformers', 'Connected kW', 'Share %', 'Estimated kW']],
         body: [...areas.map(a => [a.area, a.list.length, a.trs.join(', '), n1(a.kw), n1(a.kw / (total || 1) * 100), n1(a.est)]), ['TOTAL', rows.length, '', n1(total), '100.0', n1(totalEst)]],
         styles: { fontSize: 8, cellPadding: 1.5 }, headStyles: { fillColor: [30, 64, 175] }, margin: { left: 12, right: 12 }, didParseCell: bold(areas.length) });
       for (const a of areas) {
@@ -181,7 +199,7 @@ export default function AreaLoadCard({ mode = 'load' }: { mode?: 'load' | 'cost'
       if (nSug) doc.text('* area suggested from the feeder name — not yet confirmed', 12, Math.min(200, (doc as any).lastAutoTable.finalY + 6));
     } else {
       const sumRow = (name: string, n: number, est: number) => { const e = kwhOf(est); return [name, n, n1(est), n0(e.day), n0(e.month), n0(e.year), n0(aed(e.day)), n0(aed(e.month)), n0(aed(e.year))]; };
-      autoTable(doc, { startY: 28, head: [['Area', 'Feeders', 'Est. kW', 'kWh/day', 'kWh/month', 'kWh/year', 'AED/day', 'AED/month', 'AED/year']],
+      autoTable(doc, { startY: catEnd, head: [['Area', 'Feeders', 'Est. kW', 'kWh/day', 'kWh/month', 'kWh/year', 'AED/day', 'AED/month', 'AED/year']],
         body: [...areas.map(a => sumRow(a.area, a.list.length, a.est)), sumRow('TOTAL', rows.length, totalEst)],
         styles: { fontSize: 8.5, cellPadding: 1.6, halign: 'right' }, columnStyles: { 0: { halign: 'left' } }, headStyles: { fillColor: [30, 64, 175], halign: 'right' }, margin: { left: 12, right: 12 }, didParseCell: bold(areas.length) });
       for (const a of areas) {
@@ -224,6 +242,24 @@ export default function AreaLoadCard({ mode = 'load' }: { mode?: 'load' | 'cost'
           <button className="btn-secondary" onClick={exportXl} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Download size={13}/> Excel</button>
           <button className="btn-primary" onClick={exportPdf} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><FileText size={13}/> PDF</button>
         </div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
+        {cats.map(c => { const e = kwhOf(c.est), sh = c.est / (totalEst || 1) * 100; return <div key={c.key} className="glass-card" style={{ padding: '12px 16px', borderTop: `5px solid ${c.color}`, background: c.bg }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}><div style={{ fontSize: 15, fontWeight: 800, color: c.color }}>{c.name}</div><div style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 800, color: c.color }}>{n1(sh)}%</div></div>
+          <div style={{ fontSize: 11, color: '#64748B', minHeight: 15 }}>{c.areas ? c.areas.join(' · ') : 'Utilities, general light / AC / utilities, UPS, capacitor banks and other common loads'}</div>
+          <div style={{ height: 6, background: '#E2E8F0', borderRadius: 3, margin: '8px 0' }}><div style={{ width: `${Math.min(100, sh)}%`, height: 6, borderRadius: 3, background: c.color }}/></div>
+          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+            {cost ? <>
+              <div><div style={{ fontSize: 10, color: '#64748B', fontWeight: 700 }}>ESTIMATED</div><div style={{ fontSize: 18, fontWeight: 800 }}>{n0(c.est)} <span style={{ fontSize: 11 }}>kW</span></div></div>
+              <div><div style={{ fontSize: 10, color: '#64748B', fontWeight: 700 }}>ENERGY / MONTH</div><div style={{ fontSize: 18, fontWeight: 800 }}>{n0(e.month)} <span style={{ fontSize: 11 }}>kWh</span></div></div>
+              <div><div style={{ fontSize: 10, color: '#64748B', fontWeight: 700 }}>COST / MONTH</div><div style={{ fontSize: 18, fontWeight: 800, color: '#B91C1C' }}><span style={{ fontSize: 11 }}>AED</span> {n0(aed(e.month))}</div><div style={{ fontSize: 10, color: '#B91C1C' }}>AED {n0(aed(e.year))} / year</div></div>
+            </> : <>
+              <div><div style={{ fontSize: 10, color: '#64748B', fontWeight: 700 }}>CONNECTED</div><div style={{ fontSize: 18, fontWeight: 800 }}>{n0(c.kw)} <span style={{ fontSize: 11 }}>kW</span></div></div>
+              <div><div style={{ fontSize: 10, color: '#64748B', fontWeight: 700 }}>ESTIMATED</div><div style={{ fontSize: 18, fontWeight: 800, color: '#6D28D9' }}>{n0(c.est)} <span style={{ fontSize: 11 }}>kW</span></div></div>
+              <div><div style={{ fontSize: 10, color: '#64748B', fontWeight: 700 }}>FEEDERS</div><div style={{ fontSize: 18, fontWeight: 800 }}>{c.feeders}</div></div>
+            </>}
+          </div>
+        </div>; })}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
         {!cost && kpi('Connected load', `${n0(total)} kW`, `${rows.length} feeders · ${areas.filter(a => a.area !== NA).length} areas`, '#1D4ED8')}
@@ -276,7 +312,11 @@ export default function AreaLoadCard({ mode = 'load' }: { mode?: 'load' | 'cost'
             </> : <tr><th style={{ width: 28 }}/><th>Area</th><th style={th}>Feeders</th><th style={{ width: '28%' }}>Share of connected</th><th style={th}>Connected kW</th><th style={th}>Estimated kW</th><th style={th}>% of total est.</th></tr>}
           </thead>
           <tbody>
-            {areas.map((a, ai) => { const op = open.has(a.area), c = a.area === NA ? '#94A3B8' : AREA_C[ai % AREA_C.length], e = kwhOf(a.est); return [
+            {cats.flatMap(cat => cat.list.length ? [
+              <tr key={'cat-' + cat.key}><td colSpan={cols + 1} style={{ background: cat.bg, borderLeft: `5px solid ${cat.color}`, padding: '8px 12px' }}>
+                <span style={{ fontSize: 13, fontWeight: 800, color: cat.color, letterSpacing: 0.3 }}>{cat.name.toUpperCase()}</span>
+                <span style={{ marginLeft: 10, fontSize: 11, color: '#64748B' }}>{cat.list.map(a => a.area).join(' · ')}</span></td></tr>,
+              ...cat.list.map(a => ({ a, ai: areas.indexOf(a) })).flatMap(({ a, ai }) => { const op = open.has(a.area), c = a.area === NA ? '#94A3B8' : AREA_C[ai % AREA_C.length], e = kwhOf(a.est); return [
               <tr key={a.area} onClick={() => toggle(a.area)} style={{ cursor: 'pointer', background: op ? '#F8FAFC' : undefined }}>
                 <td>{op ? <ChevronDown size={15}/> : <ChevronRight size={15}/>}</td>
                 <td><span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: c, marginRight: 8 }}/><b style={{ fontSize: 13 }}>{a.area}</b>{!cost && a.sug > 0 && <span style={{ marginLeft: 8, fontSize: 10, color: '#B45309', fontWeight: 700 }}>{a.sug} suggested</span>}<div style={{ fontSize: 10, color: '#64748B', marginLeft: 18 }}>{a.trs.join(', ')}</div></td>
@@ -331,7 +371,11 @@ export default function AreaLoadCard({ mode = 'load' }: { mode?: 'load' | 'cost'
                   </tbody>
                 </table>}
               </td></tr>,
-            ]; })}
+            ]; }),
+              (() => { const e = kwhOf(cat.est); return <tr key={'catsum-' + cat.key} style={{ background: cat.bg, fontWeight: 800, borderBottom: `2px solid ${cat.color}` }}><td/><td style={{ color: cat.color }}>{cat.name} total</td><td style={th}>{cat.feeders}</td>
+                {cost ? <><td style={th}>{n1(cat.est)}</td><td style={th}>{n0(e.day)}</td><td style={th}>{n0(e.month)}</td><td style={th}>{n0(e.year)}</td><td style={th}>{n0(aed(e.day))}</td><td style={th}>{n0(aed(e.month))}</td><td style={th}>{n0(aed(e.year))}</td></>
+                  : <><td><span style={{ fontSize: 11, color: '#475569' }}>{n1(cat.kw / (total || 1) * 100)}% of connected</span></td><td style={th}>{n1(cat.kw)}</td><td style={th}>{n1(cat.est)}</td><td style={th}>{n1(cat.est / (totalEst || 1) * 100)}%</td></>}</tr>; })(),
+            ] : [])}
             <tr style={{ background: '#EFF6FF', fontWeight: 800, fontSize: 13 }}><td/><td>TOTAL{cost ? '' : ' LOAD'}<div style={{ fontSize: 10, color: '#64748B', fontWeight: 600 }}>{[...new Set(rows.map(r => r.tr))].length} transformers</div></td><td style={th}>{rows.length}</td>
               {cost ? <><td style={th}>{n1(totalEst)}</td><td style={th}>{n0(totE.day)}</td><td style={th}>{n0(totE.month)}</td><td style={th}>{n0(totE.year)}</td><td style={th}>{n0(aed(totE.day))}</td><td style={th}>{n0(aed(totE.month))}</td><td style={th}>{n0(aed(totE.year))}</td></>
                 : <><td/><td style={th}>{n1(total)}</td><td style={th}>{n1(totalEst)}</td><td style={th}>100.0%</td></>}</tr>
