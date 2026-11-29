@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ClipboardList, Download, FileText, Search } from 'lucide-react';
+import { ClipboardList, Download, FileText, Search, Edit2, Trash2, X, Save } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch } from '../utils/api';
 import { COMPANY_NAME, COMPANY_LOC, DEPT_NAME } from '../config/dept';
-import { bomRows, groupBom, cableBySize, isBreaker, sortGroups, type BomRow, type BomGroup } from '../utils/electricalBom';
+import { useAuth } from '../context/AuthContext';
+import { bomRows, groupBom, cableBySize, isBreaker, sortGroups, applyBomEdit, type BomRow, type BomGroup, type Comp } from '../utils/electricalBom';
 
 // Energy → Electrical BOM: every breaker, accessory, cable and major item in the HV switching station and the LV panels,
 // grouped for spares / stock planning. Built live from the HV & LV load-card layouts (components per breaker).
@@ -16,6 +17,10 @@ const inp: React.CSSProperties = { padding: '6px 8px', border: '1px solid #CBD5E
 const today = () => new Date().toISOString().slice(0, 10);
 
 export default function ElectricalBom() {
+  const { user } = useAuth();
+  const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
+  const [edit, setEdit] = useState<{ title: string; rows: BomRow[]; f: { make: string; model: string; spec: string; qty: string }; single: boolean } | null>(null);
+  const [saving, setSaving] = useState(false);
   const [hv, setHv] = useState<any>(null);
   const [lv, setLv] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -31,6 +36,31 @@ export default function ElectricalBom() {
     catch (e: any) { setError(e?.message || 'Could not load the panel data'); } finally { setLoading(false); }
   };
   useEffect(() => { load(); }, []);
+
+  /** write a change to the HV / LV layouts (only the panels that changed) */
+  const commit = async (targets: BomRow[], fn: (c: Comp) => Comp | null) => {
+    const res = applyBomEdit(hv, lv, targets, fn);
+    if (res.hv) setHv(await apiFetch('/api/hv/config', { method: 'PUT', body: JSON.stringify(res.hv) }));
+    let panels = lv?.panels;
+    for (const p of res.lvPanels) panels = (await apiFetch(`/api/lv/config/${p.id}`, { method: 'PUT', body: JSON.stringify(p) })).panels;
+    if (res.lvPanels.length) setLv({ panels });
+  };
+  const editable = (rs: BomRow[]) => rs.filter(r => r.ref.kind !== 'fixed');
+  const openEdit = (title: string, rs: BomRow[], single: boolean) => { const c0 = rs[0].comp; setEdit({ title, rows: editable(rs), single, f: { make: c0.make, model: c0.model, spec: c0.spec, qty: String(c0.qty ?? '') } }); };
+  const saveEdit = async () => {
+    if (!edit) return; setSaving(true);
+    try { const f = edit.f; await commit(edit.rows, c => ({ ...c, make: f.make.trim(), model: f.model.trim(), spec: f.spec.trim() || c.spec, ...(edit.single && f.qty !== '' ? { qty: Number(f.qty) || 0 } : {}) })); setEdit(null); }
+    catch (e: any) { alert(e?.message || 'Could not save'); } finally { setSaving(false); }
+  };
+  const del = async (title: string, rs: BomRow[]) => {
+    const ed = editable(rs); if (!ed.length) return;
+    if (!confirm(`Remove "${title}" from ${ed.length} place${ed.length > 1 ? 's' : ''} (${ed.slice(0, 6).map(r => `${r.panel.replace(/ \(.*\)$/, '')} ${r.point}`).join(', ')}${ed.length > 6 ? '…' : ''})?`)) return;
+    setSaving(true); try { await commit(ed, () => null); } catch (e: any) { alert(e?.message || 'Could not delete'); } finally { setSaving(false); }
+  };
+  const actBtn: React.CSSProperties = { border: '1px solid #E2E8F0', background: '#fff', borderRadius: 6, cursor: 'pointer', padding: '3px 6px', display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 700 };
+  const actions = (title: string, rs: BomRow[], single: boolean) => isManager && editable(rs).length > 0 ? <span style={{ whiteSpace: 'nowrap', display: 'inline-flex', gap: 4 }}>
+    <button title={single ? 'Edit this item' : `Edit make / model for all ${editable(rs).length}`} style={{ ...actBtn, color: '#1D4ED8' }} disabled={saving} onClick={() => openEdit(title, rs, single)}><Edit2 size={11}/> Edit</button>
+    <button title={single ? 'Delete this item' : `Delete from all ${editable(rs).length} places`} style={{ ...actBtn, color: '#DC2626', borderColor: '#FECACA' }} disabled={saving} onClick={() => del(title, rs)}><Trash2 size={11}/></button></span> : null;
 
   const all = useMemo(() => bomRows(hv, lv), [hv, lv]);
   const panels = useMemo(() => [...new Set(all.map(r => r.panel))], [all]);
@@ -87,11 +117,11 @@ export default function ElectricalBom() {
   const where = (key: string, w: string[]) => <span>{openRow === key ? w.join(', ') : w.slice(0, 4).join(', ')}{w.length > 4 && <button onClick={() => setOpenRow(openRow === key ? '' : key)} style={{ marginLeft: 4, border: 'none', background: 'none', color: '#2563EB', cursor: 'pointer', fontSize: 11 }}>{openRow === key ? 'less' : `+${w.length - 4} more`}</button>}</span>;
   const gTable = (gs: BomGroup[], cable = false) => (
     <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 1000 }}>
-      <thead><tr><th>{cable ? 'Cable' : 'Component'}</th>{!cable && <th>Specification</th>}<th>Make</th><th>Model / part no.</th><th style={{ textAlign: 'right' }}>{cable ? 'Route length m' : 'Qty'}</th>{cable && <th style={{ textAlign: 'right' }}>Feeders</th>}<th>Area</th><th>Used in</th></tr></thead>
+      <thead><tr><th>{cable ? 'Cable' : 'Component'}</th>{!cable && <th>Specification</th>}<th>Make</th><th>Model / part no.</th><th style={{ textAlign: 'right' }}>{cable ? 'Route length m' : 'Qty'}</th>{cable && <th style={{ textAlign: 'right' }}>Feeders</th>}<th>Area</th><th>Used in</th>{isManager && <th/>}</tr></thead>
       <tbody>{gs.length ? gs.map((g, i) => { const k = `${tab}${i}`; return <tr key={k}>
         <td><b>{cable ? g.spec : g.item}</b></td>{!cable && <td>{g.spec}</td>}<td>{g.make || <span style={{ color: '#D97706' }}>not entered</span>}</td><td>{g.model || '—'}</td>
         <td style={{ textAlign: 'right', fontWeight: 800 }}>{n0(g.qty)}{cable && g.where.some(w => w) && g.qty === 0 ? ' ?' : ''}</td>{cable && <td style={{ textAlign: 'right' }}>{g.count}</td>}<td>{g.area}</td>
-        <td style={{ fontSize: 11, color: '#475569', maxWidth: 420 }}>{where(k, g.where)}</td></tr>; })
+        <td style={{ fontSize: 11, color: '#475569', maxWidth: 420 }}>{where(k, g.where)}</td>{isManager && <td>{actions(`${g.item} ${g.spec}`, g.rows, false)}</td>}</tr>; })
         : <tr><td colSpan={8} style={{ textAlign: 'center', color: '#94A3B8', padding: 20 }}>Nothing matches</td></tr>}</tbody>
     </table>);
   const TABS: [Tab, string, number][] = [['breakers', 'Breakers', breakers.reduce((a, g) => a + g.qty, 0)], ['cables', 'Cables', sizes.length], ['other', 'Other components', other.reduce((a, g) => a + g.qty, 0)], ['panels', 'Panel-wise list', rows.length]];
@@ -100,7 +130,7 @@ export default function ElectricalBom() {
       <div className="glass-card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div style={{ width: 42, height: 42, borderRadius: 12, background: '#E0E7FF', color: '#4338CA', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ClipboardList size={22}/></div>
         <div><div style={{ fontSize: 17, fontWeight: 800, color: '#1E293B' }}>Electrical BOM — HV & LV Panels</div>
-          <div style={{ fontSize: 12, color: '#64748B' }}>Breakers, accessories, cables and major equipment from the load-card layouts · for spares & stock planning · makes are entered per breaker in the HV / LV load card → Feeders & components</div></div>
+          <div style={{ fontSize: 12, color: '#64748B' }}>Breakers, accessories, cables and major equipment from the load-card layouts · for spares & stock planning · Manager / Deputy: Edit sets make / model for a whole group at once (or per item in the panel-wise list)</div></div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
           <button className="btn-secondary" onClick={exportXl} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Download size={13}/> Excel</button>
           <button className="btn-primary" onClick={exportPdf} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><FileText size={13}/> PDF</button>
@@ -135,11 +165,27 @@ export default function ElectricalBom() {
         </>}
         {tab === 'other' && gTable(other)}
         {tab === 'panels' && <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 1100 }}>
-          <thead><tr><th>Panel</th><th>Feeder</th><th>Description</th><th>Component</th><th>Specification</th><th>Make</th><th>Model</th><th style={{ textAlign: 'right' }}>Qty</th><th>Unit</th></tr></thead>
+          <thead><tr><th>Panel</th><th>Feeder</th><th>Description</th><th>Component</th><th>Specification</th><th>Make</th><th>Model</th><th style={{ textAlign: 'right' }}>Qty</th><th>Unit</th>{isManager && <th/>}</tr></thead>
           <tbody>{rows.map((r, i) => <tr key={i} style={{ background: r.area === 'HV' ? '#FFFBEB' : undefined }}><td style={{ whiteSpace: 'nowrap' }}>{r.panel}</td><td><b>{r.point}</b></td><td>{r.pointName}</td><td>{r.comp.item}</td><td>{r.comp.spec}</td><td>{r.comp.make || <span style={{ color: '#D97706' }}>—</span>}</td><td>{r.comp.model}</td>
-            <td style={{ textAlign: 'right' }}>{r.comp.qty || (r.comp.unit === 'm' ? <span style={{ color: '#D97706' }}>?</span> : 0)}</td><td>{r.comp.unit}</td></tr>)}</tbody>
+            <td style={{ textAlign: 'right' }}>{r.comp.qty || (r.comp.unit === 'm' ? <span style={{ color: '#D97706' }}>?</span> : 0)}</td><td>{r.comp.unit}</td>{isManager && <td>{actions(`${r.comp.item} at ${r.panel.replace(/ \(.*\)$/, '')} ${r.point}`, [r], true)}</td>}</tr>)}</tbody>
         </table>}
       </div>
+      {edit && <div className="modal-overlay" onClick={() => !saving && setEdit(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
+        <div onClick={e => e.stopPropagation()} style={{ background: '#fff', borderRadius: 12, padding: 18, width: 'min(560px, 100%)', boxShadow: '0 20px 50px rgba(0,0,0,.25)', display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center' }}><b style={{ fontSize: 15 }}>Edit {edit.single ? 'item' : 'component'}</b><button onClick={() => setEdit(null)} style={{ marginLeft: 'auto', border: 'none', background: 'none', cursor: 'pointer' }}><X size={16}/></button></div>
+          <div style={{ color: '#334155' }}><b>{edit.title}</b></div>
+          {!edit.single && <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 8, padding: '6px 8px', color: '#1E3A8A' }}>Applies to all <b>{edit.rows.length}</b>: {edit.rows.slice(0, 8).map(r => `${r.panel.replace(/ \(.*\)$/, '')} ${r.point}`).join(', ')}{edit.rows.length > 8 ? ` +${edit.rows.length - 8} more` : ''}</div>}
+          <label>Make<input autoFocus value={edit.f.make} placeholder="e.g. ABB, Schneider, Siemens, Legrand" onChange={e => setEdit({ ...edit, f: { ...edit.f, make: e.target.value } })} style={{ ...inp, width: '100%', boxSizing: 'border-box' }}/></label>
+          <label>Model / part no.<input value={edit.f.model} placeholder="e.g. Emax 2 E4.2, NSX630F, 3WL1" onChange={e => setEdit({ ...edit, f: { ...edit.f, model: e.target.value } })} style={{ ...inp, width: '100%', boxSizing: 'border-box' }}/></label>
+          <label>Specification<input value={edit.f.spec} onChange={e => setEdit({ ...edit, f: { ...edit.f, spec: e.target.value } })} style={{ ...inp, width: '100%', boxSizing: 'border-box' }}/></label>
+          {edit.single && <label>Qty ({edit.rows[0]?.comp.unit}) <input type="number" min={0} value={edit.f.qty} onChange={e => setEdit({ ...edit, f: { ...edit.f, qty: e.target.value } })} style={{ ...inp, width: 120 }}/></label>}
+          <div style={{ fontSize: 11, color: '#64748B' }}>Saved to the HV / LV load card (Feeders & components) of each feeder.</div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button className="btn-secondary" onClick={() => setEdit(null)} disabled={saving}>Cancel</button>
+            <button className="btn-primary" onClick={saveEdit} disabled={saving} style={{ display: 'flex', alignItems: 'center', gap: 5 }}><Save size={13}/>{saving ? 'Saving…' : 'Save'}</button>
+          </div>
+        </div>
+      </div>}
     </div>
   );
 }
