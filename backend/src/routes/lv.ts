@@ -321,4 +321,36 @@ router.delete('/readings/:id', async (req, res) => {
   res.json({ message: 'Deleted' });
 });
 
+// UPS distribution boards — record only (their load is already counted on the UPS feeder of the LV panel)
+const U = (code: string, name: string, breaker: string, ratingA: number, cable: string, lengthM: number, vdPct: number, kw: number, loadType = 'Pumps / cooling water', priority = 'Critical') =>
+  ({ code, name, section: 'A', breaker, ratingA, cable, lengthM, vdPct, connectedKw: kw, loadType, priority, area: '', spare: false });
+export const DEFAULT_UPS_BOARDS = [{
+  id: 'UPS1', name: 'USMDB-UTILITY', fedFrom: '', incomer: '225 A TP MCCB 35 kA', incomerA: 225, cable: '', lengthM: 170,
+  busbar: '415 V, 225 A TPN+E, 35 kA, 1 section, tinned copper bus bar 1 no. 10×20 mm', drawingTcl: 117.5,
+  feeders: [
+    U('RYB-01', 'Circulation pump-01 (40 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '4C×25 + 1C×16 ECC', 70, 3.98, 15.0),
+    U('RYB-02', 'Circulation pump-02 (40 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '4C×16 + 1C×16 ECC', 68, 3.96, 15.0),
+    U('RYB-03', 'Circulation pump-03 (40 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '4C×16 + 1C×16 ECC', 70, 3.98, 15.0),
+    U('RYB-04', 'Circulation pump-04 (40 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '4C×16 + 1C×16 ECC', 70, 3.98, 15.0),
+    U('RYB-05', 'Inverter pump (63 A 3PH 4P isolator WP)', '63 A TP MCCB 25 kA, ELR + shunt trip', 63, '4C×35 + 1C×25 ECC', 45, 3.97, 33.0),
+    U('RYB-06', 'R.O reject water (32 A 3PH 4P isolator WP)', '32 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 32, '4C×25 + 1C×16 ECC', 95, 3.98, 11.0),
+    U('RYB-07', 'Transfer pump (25 A 3PH 4P isolator WP)', '25 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 25, '4C×6 + 1C×6 ECC', 100, 1.70, 6.0),
+    U('RYB-08', 'Industrial pump (25 A 3PH 4P isolator WP)', '25 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 25, '4C×6 + 1C×6 ECC', 100, 1.64, 5.5),
+    U('RYB-09', 'MES (20 A 3PH 4P isolator WP)', '20 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 20, '4C×4 + 1C×4 ECC', 100, 1.28, 2.0, 'Other'),
+  ],
+}];
+router.get('/ups-boards', async (_req, res) => {
+  const c: any = await HvConfig.findOne({ key: 'lv-ups' }).lean();
+  res.json(c?.data?.boards || DEFAULT_UPS_BOARDS);
+});
+router.put('/ups-boards', async (req, res) => {
+  if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can change the UPS boards' });
+  const boards = Array.isArray(req.body?.boards) ? req.body.boards : null;
+  if (!boards || boards.some((b: any) => !String(b.name || '').trim() || !Array.isArray(b.feeders))) return res.status(400).json({ message: 'Every UPS board needs a name' });
+  for (const b of boards) { const codes = b.feeders.map((f: any) => String(f.code || '').trim()); if (codes.some((c: string) => !c) || new Set(codes).size !== codes.length) return res.status(400).json({ message: `${b.name}: every feeder needs a unique feeder no.` }); }
+  const by = await who(req), cur: any = await HvConfig.findOne({ key: 'lv-ups' }).lean();
+  if (cur) await HvConfig.findByIdAndUpdate(String(cur._id), { $set: { data: { boards }, updatedBy: by } }); else await HvConfig.create({ key: 'lv-ups', data: { boards }, updatedBy: by });
+  res.json(boards);
+});
+
 export default router;
