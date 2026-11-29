@@ -364,6 +364,16 @@ export const DEFAULT_UPS_BOARDS = [{
   ],
 }, {
   // SMDB (sub-main distribution boards) — record only as well
+  id: 'SMDB2', kind: 'SMDB', name: 'SMDB-UTILITY', fedFrom: 'MDB-09 (LV Panel-9, TR-9) RYB-08', incomer: '300 A TP MCCB 35 kA', incomerA: 300, cable: '4C×150 + 1C×95 ECC', lengthM: 150, vdPct: 2.65,
+  busbar: '415 V, 300 A TPN+E, 35 kA, 1 section, tinned copper bus bar 1 no. 10×25 mm', drawingTcl: 166.0, df: 0.8, location: 'Utility block',
+  feeders: [
+    { ...U('RYB-01', 'CP-RO PLANT (sub-board, see SMDB CP-RO PLANT)', '200 A TP MCCB 25 kA, ELR + shunt trip', 200, '4C×185 + 1C×95 ECC', 265, 3.46, 101.0, 'Pumps / cooling water', 'Essential'), imaxA: 175.35, area: 'R.O plant' },
+    { ...U('RYB-02', 'E.T.P sellutor (40 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '', 300, 3.65, 15.0, 'Pumps / cooling water', 'Essential'), imaxA: 26.04, area: 'ETP' },
+    { ...U('RYB-03', 'Landscape pump-01 (32 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '', 85, 1.88, 15.0, 'Pumps / cooling water', 'Non-essential'), imaxA: 26.04, area: 'Utility block' },
+    { ...U('RYB-04', 'STP transfer pump (32 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '', 90, 1.95, 15.0, 'Pumps / cooling water', 'Essential'), imaxA: 26.04, area: 'Utility block' },
+    { ...U('RYB-05', 'STP (40 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '', 80, 2.22, 20.0, 'Pumps / cooling water', 'Essential'), imaxA: 34.72, area: 'STP' },
+  ],
+}, {
   id: 'SMDB1', kind: 'SMDB', name: 'CP-RO PLANT', fedFrom: 'SMDB-UTILITY', incomer: '200 A TP MCCB 35 kA', incomerA: 200, cable: '4C×185 + 1C×95 ECC', lengthM: 310, vdPct: 2.46,
   busbar: '415 V, 200 A TPN+E, 35 kA, 1 section, tinned copper bus bar 1 no. 10×20 mm', drawingTcl: 101.0, df: 0.8, location: 'R.O plant',
   feeders: [

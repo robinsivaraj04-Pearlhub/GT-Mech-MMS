@@ -235,8 +235,8 @@ function UpsBoardView({ b, isManager, saving, onSave, onDelete }: { b: UpsBoard;
       <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
         <div style={{ padding: '10px 14px', display: 'flex', alignItems: 'center', borderBottom: '1px solid #E5E7EB' }}><b style={{ fontSize: 13 }}>Outgoing feeders</b>
           {isManager && <button style={{ ...btn('#fff', '#E2E8F0', '#334155'), marginLeft: 'auto' }} onClick={() => setD(x => ({ ...x, feeders: [...x.feeders, { code: `RYB-${String(x.feeders.length + 1).padStart(2, '0')}`, name: '', section: 'A', breaker: '', ratingA: 0, cable: '', lengthM: 0, vdPct: 0, connectedKw: 0, loadType: 'Other', priority: 'Critical', area: '', spare: false }] }))}><Plus size={11}/> Add feeder</button>}</div>
-        <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: ro ? 1100 : 1550 }}>
-          <thead><tr><th>Feeder</th><th>Load</th><th>Breaker</th><th>A</th><th>Cable (power / earth)</th><th>Length m</th><th>VD %</th><th>kW</th><th>Imax A</th><th>Load type</th>{isManager && <th/>}</tr></thead>
+        <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: ro ? 1200 : 1680 }}>
+          <thead><tr><th>Feeder</th><th>Load</th><th>Breaker</th><th>A</th><th>Cable (power / earth)</th><th>Length m</th><th>VD %</th><th>kW</th><th>Imax A</th><th>Location</th><th>Load type</th>{isManager && <th/>}</tr></thead>
           <tbody>{d.feeders.map((f, i) => <tr key={i}>
             <td>{T(f.code, v => upF(i, 'code', v.toUpperCase()), 'text', 80)}</td><td>{T(f.name, v => upF(i, 'name', v), 'text', 280)}</td><td>{T(f.breaker, v => upF(i, 'breaker', v), 'text', 280)}</td>
             <td>{T(f.ratingA, v => upF(i, 'ratingA', Number(v) || 0), 'number', 70)}</td>
@@ -244,11 +244,11 @@ function UpsBoardView({ b, isManager, saving, onSave, onDelete }: { b: UpsBoard;
               : (() => { const sc = splitCable(f.cable); return <div style={{ display: 'grid', gridTemplateColumns: '110px auto', gap: '3px 6px', alignItems: 'center' }}>
                 <input value={sc.power} placeholder="e.g. 4C×16" onChange={e => upF(i, 'cable', joinCable(e.target.value, sc.earth))} style={inp}/><span style={{ fontSize: 10, color: '#64748B' }}>mm² XLPE/PVC/SWA/CU</span>
                 <input value={sc.earth} placeholder="e.g. 1C×16" onChange={e => upF(i, 'cable', joinCable(sc.power, e.target.value))} style={inp}/><span style={{ fontSize: 10, color: '#64748B' }}>mm² CU, YG, ECC</span></div>; })()}</td>
-            <td>{T(f.lengthM, v => upF(i, 'lengthM', Number(v) || 0), 'number', 70)}</td><td>{T(f.vdPct, v => upF(i, 'vdPct', Number(v) || 0), 'number', 65)}</td><td>{T(f.connectedKw, v => upF(i, 'connectedKw', Number(v) || 0), 'number', 80)}</td><td>{T(f.imaxA ?? '', v => upF(i, 'imaxA', v === '' ? undefined : Number(v)), 'number', 70)}</td>
+            <td>{T(f.lengthM, v => upF(i, 'lengthM', Number(v) || 0), 'number', 70)}</td><td>{T(f.vdPct, v => upF(i, 'vdPct', Number(v) || 0), 'number', 65)}</td><td>{T(f.connectedKw, v => upF(i, 'connectedKw', Number(v) || 0), 'number', 80)}</td><td>{T(f.imaxA ?? '', v => upF(i, 'imaxA', v === '' ? undefined : Number(v)), 'number', 70)}</td><td>{T(f.area || '', v => upF(i, 'area', v), 'text', 110)}</td>
             <td>{ro ? f.loadType : <select value={f.loadType} onChange={e => upF(i, 'loadType', e.target.value)} style={{ ...inp, minWidth: 170 }}>{[...new Set([...LV_LOAD_TYPES, f.loadType])].map(t => <option key={t}>{t}</option>)}</select>}</td>
             {isManager && <td><button style={btn('#fff', '#FECACA', '#DC2626')} onClick={() => setD(x => ({ ...x, feeders: x.feeders.filter((_, j) => j !== i) }))}><Trash2 size={11}/></button></td>}
           </tr>)}
-            <tr style={{ fontWeight: 800, background: '#F5F3FF' }}><td colSpan={7} style={{ textAlign: 'right' }}>Total connected load (record only)</td><td style={{ textAlign: 'right' }}>{n1(tcl)}</td><td style={{ textAlign: 'right' }}>{d.feeders.some(f => f.imaxA) ? n1(d.feeders.reduce((a, f) => a + (Number(f.imaxA) || 0), 0)) : ''}</td><td colSpan={isManager ? 2 : 1}/></tr>
+            <tr style={{ fontWeight: 800, background: '#F5F3FF' }}><td colSpan={7} style={{ textAlign: 'right' }}>Total connected load (record only)</td><td style={{ textAlign: 'right' }}>{n1(tcl)}</td><td style={{ textAlign: 'right' }}>{d.feeders.some(f => f.imaxA) ? n1(d.feeders.reduce((a, f) => a + (Number(f.imaxA) || 0), 0)) : ''}</td><td colSpan={isManager ? 3 : 2}/></tr>
           </tbody>
         </table>
       </div>
