@@ -321,7 +321,7 @@ router.delete('/readings/:id', async (req, res) => {
   res.json({ message: 'Deleted' });
 });
 
-// UPS distribution boards — record only (their load is already counted on the UPS feeder of the LV panel)
+// UPS / SMDB distribution boards — record only (their load is already counted on the LV feeder that supplies them)
 const U = (code: string, name: string, breaker: string, ratingA: number, cable: string, lengthM: number, vdPct: number, kw: number, loadType = 'Pumps / cooling water', priority = 'Critical') =>
   ({ code, name, section: 'A', breaker, ratingA, cable, lengthM, vdPct, connectedKw: kw, loadType, priority, area: '', spare: false });
 export const DEFAULT_UPS_BOARDS = [{
@@ -362,10 +362,26 @@ export const DEFAULT_UPS_BOARDS = [{
     U('RYB-04', 'Rolling machine 1 – LHS, load as per OEM (100 A 3PH 4P isolator WP)', '100 A TP MCCB 25 kA, ELR + shunt trip', 100, '4C×50 + 1C×25 ECC', 10, 3.42, 48.0, 'Process / production line'),
     U('RYB-05', 'Rolling machine 2 – RHS, load as per OEM (100 A 3PH 4P isolator WP)', '100 A TP MCCB 25 kA, ELR + shunt trip', 100, '4C×50 + 1C×25 ECC', 10, 3.42, 48.0, 'Process / production line'),
   ],
+}, {
+  // SMDB (sub-main distribution boards) — record only as well
+  id: 'SMDB1', kind: 'SMDB', name: 'CP-RO PLANT', fedFrom: 'SMDB-UTILITY', incomer: '200 A TP MCCB 35 kA', incomerA: 200, cable: '4C×185 + 1C×95 ECC', lengthM: 310, vdPct: 2.46,
+  busbar: '415 V, 200 A TPN+E, 35 kA, 1 section, tinned copper bus bar 1 no. 10×20 mm', drawingTcl: 101.0, df: 0.8, location: 'R.O plant',
+  feeders: [
+    { ...U('RYB-01', 'Fresh water filter (40 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '', 0, 0, 11.0, 'Pumps / cooling water', 'Essential'), imaxA: 19.10 },
+    { ...U('RYB-02', 'R.O plant / 33.5 CMH (63 A 3PH 4P isolator WP)', '63 A TP MCCB 25 kA, ELR + shunt trip', 63, '', 0, 0, 32.0, 'Pumps / cooling water', 'Essential'), imaxA: 55.56 },
+    { ...U('RYB-03', 'R.O plant / 20 CMH (40 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '', 0, 0, 22.0, 'Pumps / cooling water', 'Essential'), imaxA: 38.19 },
+    { ...U('RYB-04', 'R.O plant / 3 CMH (32 A 3PH 4P isolator WP)', '32 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 32, '', 0, 0, 7.0, 'Pumps / cooling water', 'Essential'), imaxA: 12.15 },
+    { ...U('RYB-05', 'Wash machine water (40 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '', 0, 0, 11.0, 'Pumps / cooling water', 'Essential'), imaxA: 19.10 },
+    { ...U('RYB-06', 'Waste water (40 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '', 0, 0, 11.0, 'Pumps / cooling water', 'Essential'), imaxA: 19.10 },
+    { ...U('RYB-07', 'De-watering (32 A 3PH 4P isolator WP)', '32 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 32, '', 0, 0, 7.0, 'Pumps / cooling water', 'Essential'), imaxA: 12.15 },
+  ],
 }];
 router.get('/ups-boards', async (_req, res) => {
   const c: any = await HvConfig.findOne({ key: 'lv-ups' }).lean();
-  res.json(c?.data?.boards || DEFAULT_UPS_BOARDS);
+  if (!c?.data?.boards) return res.json(DEFAULT_UPS_BOARDS);
+  // built-in boards added later appear unless they were deleted on purpose
+  const saved: any[] = c.data.boards, removed: string[] = c.data.removed || [];
+  res.json([...saved, ...DEFAULT_UPS_BOARDS.filter(d => !saved.some(b => b.id === d.id) && !removed.includes(d.id))]);
 });
 router.put('/ups-boards', async (req, res) => {
   if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can change the UPS boards' });
@@ -373,7 +389,9 @@ router.put('/ups-boards', async (req, res) => {
   if (!boards || boards.some((b: any) => !String(b.name || '').trim() || !Array.isArray(b.feeders))) return res.status(400).json({ message: 'Every UPS board needs a name' });
   for (const b of boards) { const codes = b.feeders.map((f: any) => String(f.code || '').trim()); if (codes.some((c: string) => !c) || new Set(codes).size !== codes.length) return res.status(400).json({ message: `${b.name}: every feeder needs a unique feeder no.` }); }
   const by = await who(req), cur: any = await HvConfig.findOne({ key: 'lv-ups' }).lean();
-  if (cur) await HvConfig.findByIdAndUpdate(String(cur._id), { $set: { data: { boards }, updatedBy: by } }); else await HvConfig.create({ key: 'lv-ups', data: { boards }, updatedBy: by });
+  const before: string[] = (cur?.data?.boards || DEFAULT_UPS_BOARDS).map((b: any) => b.id).concat(DEFAULT_UPS_BOARDS.map(b => b.id));
+  const removed = [...new Set([...(cur?.data?.removed || []), ...before.filter(id => !boards.some((b: any) => b.id === id))])];
+  if (cur) await HvConfig.findByIdAndUpdate(String(cur._id), { $set: { data: { boards, removed }, updatedBy: by } }); else await HvConfig.create({ key: 'lv-ups', data: { boards, removed }, updatedBy: by });
   res.json(boards);
 });
 
