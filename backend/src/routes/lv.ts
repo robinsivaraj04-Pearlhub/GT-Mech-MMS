@@ -385,6 +385,18 @@ export const DEFAULT_UPS_BOARDS = [{
     { ...U('RYB-06', 'Waste water (40 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '', 0, 0, 11.0, 'Pumps / cooling water', 'Essential'), imaxA: 19.10 },
     { ...U('RYB-07', 'De-watering (32 A 3PH 4P isolator WP)', '32 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 32, '', 0, 0, 7.0, 'Pumps / cooling water', 'Essential'), imaxA: 12.15 },
   ],
+}, {
+  id: 'SMDB3', kind: 'SMDB', name: 'SMDB ETP/RO', fedFrom: 'MDB-5 (LV Panel-5, TR-5) RYB-04', incomer: '200 A TP MCCB 35 kA', incomerA: 200, cable: '2×4C×300 + 2×1C×150 ECC', lengthM: 198, vdPct: 3.49,
+  busbar: '415 V, 200 A TPN+E, 35 kA, 1 section, tinned copper bus bar 1 no. 10×20 mm', drawingTcl: 112.8, df: 0.8, location: 'R.O plant',
+  feeders: [
+    { ...U('RYB-01', 'RO1 transfer pump (32 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '', 15, 2.75, 8.0, 'Pumps / cooling water', 'Essential'), imaxA: 13.85, area: 'R.O plant' },
+    { ...U('RYB-02', 'RO2 permeate pump (40 A 3PH 4P isolator WP)', '63 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 63, '', 22, 3.85, 15.0, 'Pumps / cooling water', 'Essential'), imaxA: 26.04, area: 'R.O plant' },
+    { ...U('RYB-03', 'RO3 permeate pump (32 A 3PH 4P isolator WP)', '32 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 32, '', 18, 2.7, 4.4, 'Pumps / cooling water', 'Essential'), imaxA: 7.64, area: 'R.O plant' },
+    { ...U('RYB-04', 'Raw water transfer pump (32 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '', 10, 2.7, 7.4, 'Pumps / cooling water', 'Essential'), imaxA: 12.85, area: 'R.O plant' },
+    { ...U('RYB-05', 'ETP plant (80 A 3PH 4P isolator WP)', '80 A TP MCCB 25 kA, ELR + shunt trip', 80, '', 28, 3.23, 45.0, 'Pumps / cooling water', 'Essential'), imaxA: 78.13, area: 'R.O plant' },
+    { ...U('RYB-06', 'ETP water supply pump (40 A 3PH 4P isolator WP)', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 40, '', 14, 2.99, 22.0, 'Pumps / cooling water', 'Essential'), imaxA: 38.19, area: '' },
+    { ...U('RYB-07', 'Submersible pump (32 A 3PH 4P isolator WP)', '32 A TP MCCB 25 kA, ELCB 4P 40 A / 30 mA', 32, '', 15, 2.79, 11.0, 'Pumps / cooling water', 'Essential'), imaxA: 19.1, area: '' },
+  ],
 }];
 router.get('/ups-boards', async (_req, res) => {
   const c: any = await HvConfig.findOne({ key: 'lv-ups' }).lean();
