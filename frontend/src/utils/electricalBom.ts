@@ -49,7 +49,7 @@ export function defaultLvComps(x: { breaker?: string; ratingA?: number; name?: s
   const sc = splitCable(cable), L = Number(x.lengthM) || 0;
   if (sc.power) out.push(c('Power cable', powerSpec(sc.power), L, 'm'));
   if (sc.earth) out.push(c('Earth cable (ECC)', earthSpec(sc.earth), L, 'm'));
-  if (x.kvar || x.loadType === 'Capacitor bank') out.push(c('Capacitor bank', `${x.kvar ? x.kvar + ' kVAr' : 'kVAr ?'}, detuned with harmonic filter, ventilation / cooling`));
+  if (x.kvar || /^capacitor bank$/i.test(x.loadType || '')) out.push(c('Capacitor bank', `${x.kvar ? x.kvar + ' kVAr' : 'kVAr ?'}, detuned with harmonic filter, ventilation / cooling`));
   return out;
 }
 /** HV panel components */

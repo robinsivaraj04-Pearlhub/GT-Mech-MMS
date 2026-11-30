@@ -29,7 +29,7 @@ const DF_OPTS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
 
 /** area suggestion from the feeder name / load type (only for feeders without an area) */
 export function suggestArea(f: { name: string; loadType: string }): string {
-  const s = `${f.name} ${f.loadType}`;
+  const s = `${f.name} ${f.loadType === 'Utility Load' ? 'utility' : f.loadType === 'Capacitor Bank' ? 'capacitor' : ''}`;
   if (/capacitor/i.test(s)) return 'Capacitor Bank';
   if (/lehr/i.test(s)) return 'Lehr';
   if (/batch|dosing|weighing|mixing|silo|cullet|big bag|\bBBS\b/i.test(s)) return 'Batch Plant';
@@ -40,6 +40,7 @@ export function suggestArea(f: { name: string; loadType: string }): string {
   if (/compressor|dryer|chiller|fire pump|ETP|\bRO\b|utility|cooling unit/i.test(s)) return 'Utilities';
   if (/smoke extract|SEF/i.test(s)) return 'General - Utilities';
   if (/workshop|crane|ESMDB|service block|admin|warehouse|accomm|downstream process/i.test(s)) return 'General - Light';
+  if (f.loadType === 'Building Load') return 'General - Light';
   return '';
 }
 

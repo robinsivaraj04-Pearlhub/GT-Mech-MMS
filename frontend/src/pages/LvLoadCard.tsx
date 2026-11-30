@@ -17,8 +17,7 @@ interface Panel { id: string; name: string; transformer: string; kva: number; su
 interface Reading { id: string; panel: string; at: string; shift: string; takenBy: string; volts?: number; incomers: Record<string, Val>; feeders: Record<string, Val>; couplers: Record<string, string>; remarks: string; recordedBy: string; recordedById: string }
 
 export const LV_AREAS = ['Batch Plant', 'Furnace', 'Rolling Machine', 'Lehr', 'Cutting Line', 'Solar Line', 'Green House', 'Utilities', 'General - Light', 'General - AC', 'General - Utilities', 'UPS', 'UPS+N1', 'Capacitor Bank', 'Other Load'];
-export const LV_LOAD_TYPES = ['Process / production line', 'Furnace / melting', 'Glass processing machines', 'Air compressors', 'HVAC / chillers', 'Pumps / cooling water', 'Cranes / hoists',
-  'Workshop / small power', 'Lighting & small power', 'Emergency / essential DB', 'Fire / life safety', 'Office / admin building', 'Warehouse / stores', 'Utilities (mixed)', 'Capacitor bank', 'Spare', 'Other'];
+export const LV_LOAD_TYPES = ['Process Load', 'Motor Load', 'Heating Load', 'HVAC Load', 'Utility Load', 'Lighting Load', 'Building Load', 'IT & Control Load', 'Safety Load', 'Capacitor Bank', 'Other'];
 const kv = (p: Panel, r?: Reading) => (r?.volts || p.volts || 415) / 1000;
 const SS_C: Record<string, [string, string]> = { 'SS-1': ['#E0F2FE', '#0369A1'], 'SS-2': ['#EDE9FE', '#6D28D9'] };
 
@@ -413,7 +412,7 @@ function Layout({ p, isManager, saving, onSave, onReset }: { p: Panel; isManager
   useEffect(() => setD(p), [p]);
   const dirty = JSON.stringify(d) !== JSON.stringify(p), ro = !isManager;
   const up = (k: keyof Panel, v: any) => setD(x => ({ ...x, [k]: v }));
-  const upArr = <K extends 'feeders' | 'incomers' | 'sections' | 'couplers'>(k: K, i: number, f: string, v: any) => setD(x => ({ ...x, [k]: (x[k] as any[]).map((o, j) => j === i ? { ...o, [f]: v, ...(f === 'loadType' ? { spare: v === 'Spare' } : {}) } : o) }));
+  const upArr = <K extends 'feeders' | 'incomers' | 'sections' | 'couplers'>(k: K, i: number, f: string, v: any) => setD(x => ({ ...x, [k]: (x[k] as any[]).map((o, j) => j === i ? { ...o, [f]: v, ...(f === 'loadType' ? { spare: false } : {}) } : o) }));
   const del = (k: 'feeders' | 'incomers' | 'sections' | 'couplers', i: number) => setD(x => ({ ...x, [k]: (x[k] as any[]).filter((_, j) => j !== i) }));
   const T = (v: any, on: (s: string) => void, type = 'text', w?: number) => ro ? <span>{v}</span> : <input type={type} value={v ?? ''} title={String(v ?? '')} onChange={e => on(e.target.value)} style={{ ...inp, ...(w ? { minWidth: w } : {}), ...(type === 'number' ? { textAlign: 'right' } : {}) }}/>;
   const S = (v: string, opts: [string, string][], on: (s: string) => void, w?: number) => ro ? <span>{opts.find(o => o[0] === v)?.[1] || v}</span> : <select value={v} onChange={e => on(e.target.value)} style={{ ...inp, ...(w ? { minWidth: w } : {}) }}>{opts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>;
