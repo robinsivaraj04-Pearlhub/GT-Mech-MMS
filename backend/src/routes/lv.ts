@@ -243,15 +243,27 @@ export const DEFAULT_LV = { panels: [
   LV9, LV10, LV11,
 ] };
 
+// LV load types (LV Load Card drop-down). Older names saved in panels / UPS boards are mapped to the new list when read.
+export const LV_LOAD_TYPES = ['Process Load', 'Motor Load', 'Heating Load', 'HVAC Load', 'Utility Load', 'Lighting Load', 'Building Load', 'IT & Control Load', 'Safety Load', 'Capacitor Bank', 'Other'];
+const OLD_LOAD_TYPE: Record<string, string> = {
+  'Process / production line': 'Process Load', 'Glass processing machines': 'Process Load', 'Furnace / melting': 'Heating Load',
+  'Air compressors': 'Motor Load', 'Pumps / cooling water': 'Motor Load', 'Cranes / hoists': 'Motor Load', 'HVAC / chillers': 'HVAC Load',
+  'Workshop / small power': 'Utility Load', 'Utilities (mixed)': 'Utility Load', 'Lighting & small power': 'Lighting Load',
+  'Office / admin building': 'Building Load', 'Warehouse / stores': 'Building Load', 'Emergency / essential DB': 'Safety Load', 'Fire / life safety': 'Safety Load',
+  'Capacitor bank': 'Capacitor Bank', 'Spare': 'Other', '': 'Other',
+};
+export const lvLoadType = (t: any) => { const v = String(t ?? '').trim(); return OLD_LOAD_TYPE[v] ?? v; };
+const normFeeders = (o: any) => (o && Array.isArray(o.feeders) ? { ...o, feeders: o.feeders.map((f: any) => ({ ...f, loadType: lvLoadType(f.loadType) })) } : o);
+
 async function getPanels(): Promise<any[]> {
   const c: any = await HvConfig.findOne({ key: 'lv' }).lean();
   const defs: any[] = JSON.parse(JSON.stringify(DEFAULT_LV.panels));
-  if (!c?.data?.panels) return defs;
+  if (!c?.data?.panels) return defs.map(normFeeders);
   // saved layout wins, except "SLD pending" panels that now have drawing data in the defaults; new default panels are added
   const saved: any[] = JSON.parse(JSON.stringify(c.data.panels));
   const merged = saved.map(p => { const d = defs.find(x => x.id === p.id); return d && !p.configured && d.configured ? d : p; });
   defs.forEach(d => { if (!merged.some(p => p.id === d.id)) merged.push(d); });
-  return merged;
+  return merged.map(normFeeders);
 }
 async function savePanels(panels: any[], by: string) {
   const cur: any = await HvConfig.findOne({ key: 'lv' }).lean();
@@ -294,7 +306,7 @@ router.put('/config/:panel', async (req, res) => {
   const panels = await getPanels();
   const i = panels.findIndex(x => x.id === req.params.panel);
   if (i < 0) return res.status(404).json({ message: 'LV panel not found' });
-  panels[i] = { ...p, id: req.params.panel, configured: true };
+  panels[i] = normFeeders({ ...p, id: req.params.panel, configured: true });
   await savePanels(panels, await who(req));
   res.json({ panels });
 });
@@ -302,7 +314,7 @@ router.post('/config/:panel/reset', async (req, res) => {
   if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can reset an LV panel layout' });
   const panels = await getPanels(), def = DEFAULT_LV.panels.find(x => x.id === req.params.panel), i = panels.findIndex(x => x.id === req.params.panel);
   if (!def || i < 0) return res.status(404).json({ message: 'LV panel not found' });
-  panels[i] = JSON.parse(JSON.stringify(def)); await savePanels(panels, await who(req));
+  panels[i] = normFeeders(JSON.parse(JSON.stringify(def))); await savePanels(panels, await who(req));
   res.json({ panels });
 });
 
@@ -417,14 +429,14 @@ export const DEFAULT_UPS_BOARDS = [{
 }];
 router.get('/ups-boards', async (_req, res) => {
   const c: any = await HvConfig.findOne({ key: 'lv-ups' }).lean();
-  if (!c?.data?.boards) return res.json(DEFAULT_UPS_BOARDS);
+  if (!c?.data?.boards) return res.json(DEFAULT_UPS_BOARDS.map(normFeeders));
   // built-in boards added later appear unless they were deleted on purpose
   const saved: any[] = c.data.boards, removed: string[] = c.data.removed || [];
-  res.json([...saved, ...DEFAULT_UPS_BOARDS.filter(d => !saved.some(b => b.id === d.id) && !removed.includes(d.id))]);
+  res.json([...saved, ...DEFAULT_UPS_BOARDS.filter(d => !saved.some(b => b.id === d.id) && !removed.includes(d.id))].map(normFeeders));
 });
 router.put('/ups-boards', async (req, res) => {
   if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can change the UPS boards' });
-  const boards = Array.isArray(req.body?.boards) ? req.body.boards : null;
+  const boards = Array.isArray(req.body?.boards) ? req.body.boards.map(normFeeders) : null;
   if (!boards || boards.some((b: any) => !String(b.name || '').trim() || !Array.isArray(b.feeders))) return res.status(400).json({ message: 'Every UPS board needs a name' });
   for (const b of boards) { const codes = b.feeders.map((f: any) => String(f.code || '').trim()); if (codes.some((c: string) => !c) || new Set(codes).size !== codes.length) return res.status(400).json({ message: `${b.name}: every feeder needs a unique feeder no.` }); }
   const by = await who(req), cur: any = await HvConfig.findOne({ key: 'lv-ups' }).lean();
