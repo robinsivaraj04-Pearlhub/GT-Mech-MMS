@@ -28,7 +28,7 @@ import amcRoutes from './routes/amc';
 import projectRoutes from './routes/projects';
 import pendingJobRoutes from './routes/pendingJobs';
 import materialRequestRoutes from './routes/materialRequests';
-import { toolRouter, loanRouter, damageRouter, clearanceRouter, selfAuditRouter } from './routes/tools';
+import { toolRouter, loanRouter, receiptRouter, damageRouter, clearanceRouter, selfAuditRouter } from './routes/tools';
 import ppeRoutes from './routes/ppe';
 import userRoutes from './routes/users';
 import taskRoutes from './routes/tasks';
@@ -74,6 +74,7 @@ app.use('/api/pending-jobs',pendingJobRoutes);
 app.use('/api/material-requests',materialRequestRoutes);
 app.use('/api/iso',isoRoutes);              // ISO 9001 / 14001 / 45001 management system
 app.use('/api/tools',toolRouter);            // Tools digital log: register
+app.use('/api/tool-loans/received',receiptRouter); // Tools log: tools received / borrowed from others
 app.use('/api/tool-loans',loanRouter);       // Tools digital log: issue / return
 app.use('/api/tool-damage',damageRouter);    // Tool custody: damage / replacement slips
 app.use('/api/tool-clearance',clearanceRouter); // Tool custody: resignation / transfer handover

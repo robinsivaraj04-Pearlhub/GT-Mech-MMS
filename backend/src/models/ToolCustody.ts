@@ -88,3 +88,35 @@ const ToolSelfAuditSchema = new Schema({
   decisionComment: { type: String, default: '' },
 }, { timestamps: true });
 export const ToolSelfAudit = mongoose.model('ToolSelfAudit', ToolSelfAuditSchema);
+
+// Tools received / borrowed from someone outside the E&I store (another department, contractor, vendor, employee).
+// Open while held; 'Returned' once given back to the owner (kept as a record).
+const ToolReceiptSchema = new Schema({
+  receiptNo:      { type: String, required: true, unique: true },     // TR-2026-001
+  receivedDate:   { type: String, required: true },
+  fromType:       { type: String, default: 'Department' },            // Department / Contractor / Vendor / Employee / Other
+  fromName:       { type: String, required: true },                   // person / company / department it came from
+  fromContact:    { type: String, default: '' },
+  toolName:       { type: String, required: true },
+  makeModel:      { type: String, default: '' },
+  serialNo:       { type: String, default: '' },
+  quantity:       { type: Number, default: 1 },
+  unit:           { type: String, default: 'Nos' },
+  conditionIn:    { type: String, default: 'Good' },
+  accessories:    { type: String, default: '' },
+  purpose:        { type: String, default: '' },
+  expectedReturn: { type: String, default: '' },
+  receivedBy:     { type: String, default: '' },                      // E&I person who received it
+  keptAt:         { type: String, default: '' },
+  remarks:        { type: String, default: '' },
+  status:         { type: String, default: 'Held' },                  // Held / Returned
+  returnDate:     { type: String, default: '' },
+  returnedBy:     { type: String, default: '' },
+  returnedTo:     { type: String, default: '' },
+  conditionOut:   { type: String, default: '' },
+  returnRemarks:  { type: String, default: '' },
+  recordedBy:     { type: String, default: '' },
+  recordedById:   { type: String, default: '' },
+  history:        { type: [HistorySchema], default: [] },
+}, { timestamps: true });
+export const ToolReceipt = mongoose.model('ToolReceipt', ToolReceiptSchema);
