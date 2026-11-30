@@ -77,14 +77,20 @@ export default function ToolsMaster() {
 
   const [allTools, setTools] = useState<Tool[]>([]);
   // Tools with no stock left (all used up / lost / scrapped) leave the master list and the monthly audit → "Zero stock" tab
-  const tools = useMemo(() => allTools.filter(t => (Number(t.quantity) || 0) > 0 || (Number(t.issuedQty) || 0) > 0), [allTools]);
-  const zeroTools = useMemo(() => allTools.filter(t => !((Number(t.quantity) || 0) > 0 || (Number(t.issuedQty) || 0) > 0)), [allTools]);
+  const [moves, setMoves] = useState<Move[]>([]);
+  // Units given as permanent custody (shift kit etc.) have left the store for good: they are not counted in the
+  // tool's quantity, value or audit. A tool whose every unit is in permanent custody moves to Zero stock / history.
+  const permQty = useMemo(() => { const m = new Map<string, number>(); moves.filter(l => l.status === 'Issued' && l.handover === 'Permanent').forEach(l => m.set(l.toolId, (m.get(l.toolId) || 0) + (Number(l.quantity) || 0))); return m; }, [moves]);
+  const permOf = (t: Tool) => Math.min(Number(t.quantity) || 0, permQty.get(t.id) || 0);
+  const effQ = (t: Tool) => Math.max(0, (Number(t.quantity) || 0) - permOf(t));                 // quantity the store still owns
+  const retIssued = (t: Tool) => Math.max(0, (Number(t.issuedQty) || 0) - permOf(t));           // issued and coming back
+  const tools = useMemo(() => allTools.filter(t => effQ(t) > 0 || retIssued(t) > 0), [allTools, permQty]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const zeroTools = useMemo(() => allTools.filter(t => !(effQ(t) > 0 || retIssued(t) > 0)), [allTools, permQty]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [zeroView, setZeroView] = useState(false);
   // issue / return records — shown in each tool's drop-down (who has it now, full movement history)
   type Move = { id: string; loanNo: string; toolId: string; quantity: number; status: string; handover?: string; shift?: string; issuedToName: string; issuedToType: string; issuedToCompany: string; issuedByName: string;
     purpose: string; workLocation: string; issueDate: string; expectedReturn: string; returnDate: string; conditionIn: string; quantityReturned: number; inspectedByName: string; receivedByName: string;
     storageLocation: string; inspectionRemarks: string; consumedDate?: string; consumedRemarks?: string; decisionComment?: string; createdAt: string };
-  const [moves, setMoves] = useState<Move[]>([]);
   const [openTool, setOpenTool] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -162,7 +168,6 @@ export default function ToolsMaster() {
 
   // Present value counts only usable tools the store owns: not damaged / under repair / out of service,
   // and not the quantity given as permanent custody (shift kit). Zero-stock and used-up tools have quantity 0 already.
-  const permQty = useMemo(() => { const m = new Map<string, number>(); moves.filter(l => l.status === 'Issued' && l.handover === 'Permanent').forEach(l => m.set(l.toolId, (m.get(l.toolId) || 0) + (Number(l.quantity) || 0))); return m; }, [moves]);
   const valueOf = (t: Tool) => {
     const q = Number(t.quantity) || 0, c = Number(t.cost) || 0, pq = Math.min(q, permQty.get(t.id) || 0);
     const bad = t.condition !== 'Good';
@@ -171,19 +176,20 @@ export default function ToolsMaster() {
     return { qty: cq, cost: c * cq, now: per(cq), perm: bad ? 0 : per(pq), damaged: bad ? per(q) : 0, permQ: bad ? 0 : pq, bad };
   };
   const stats = useMemo(() => {
-    const units = tools.reduce((s, t) => s + (Number(t.quantity) || 0), 0);
+    const units = tools.reduce((s, t) => s + effQ(t), 0);
     const value = tools.reduce((s, t) => s + valueOf(t).cost, 0);
     const book = tools.reduce((s, t) => s + valueOf(t).now, 0);
     const exPerm = tools.reduce((s, t) => s + valueOf(t).perm, 0), exDamaged = tools.reduce((s, t) => s + valueOf(t).damaged, 0);
     const extended = tools.filter(t => lifeOf(t)?.extended).length;
-    const out = tools.filter(t => t.issuedQty > 0).length;
-    const outUnits = tools.reduce((s, t) => s + (Number(t.issuedQty) || 0), 0);
+    const out = tools.filter(t => retIssued(t) > 0).length;
+    const outUnits = tools.reduce((s, t) => s + retIssued(t), 0);
+    const permUnits = allTools.reduce((s, t) => s + permOf(t), 0);
     const inStore = tools.reduce((s, t) => s + (Number(t.available) || 0), 0);
     const cal = tools.filter(t => calState(t)).length;
     const checked = tools.filter(t => auditOf.has(t.id)).length;
     const issues = audits.filter(a => a.status === 'Damaged' || a.status === 'Missing').length;
-    return { units, outUnits, inStore, value, book, exPerm, exDamaged, extended, out, cal, checked, issues, repair: tools.filter(t => t.condition !== 'Good').length };
-  }, [tools, audits, auditOf, permQty]);   // eslint-disable-line react-hooks/exhaustive-deps
+    return { units, outUnits, permUnits, inStore, value, book, exPerm, exDamaged, extended, out, cal, checked, issues, repair: tools.filter(t => t.condition !== 'Good').length };
+  }, [tools, allTools, audits, auditOf, permQty]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -346,8 +352,8 @@ export default function ToolsMaster() {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, listSheet(tools.map((t, i) => toolRow(t, i))), 'Tools list');
     const st = XLSX.utils.json_to_sheet(tools.map((t, i) => ({
-      'Sl. No': i + 1, 'Tool code': t.toolCode, 'Description': t.name, 'Total value (AED)': (Number(t.cost) || 0) * (Number(t.quantity) || 0) || '', 'Present value (AED)': t.cost ? Math.round(valueOf(t).now) : '', 'Excluded': valueOf(t).bad ? t.condition : valueOf(t).permQ ? `${valueOf(t).permQ} in permanent custody` : '', 'Life ends': lifeOf(t)?.end || '', 'Life status': lifeOf(t) ? (lifeOf(t)!.extended ? 'Extended use' : `${lifeOf(t)!.leftYears.toFixed(1)} yrs left`) : '',
-      'In store': t.available, 'Out now': t.issuedQty, 'With': (t.holders || []).join(', '),
+      'Sl. No': i + 1, 'Tool code': t.toolCode, 'Description': t.name, 'Total value (AED)': (Number(t.cost) || 0) * effQ(t) || '', 'Present value (AED)': t.cost ? Math.round(valueOf(t).now) : '', 'Excluded': valueOf(t).bad ? t.condition : valueOf(t).permQ ? `${valueOf(t).permQ} in permanent custody` : '', 'Life ends': lifeOf(t)?.end || '', 'Life status': lifeOf(t) ? (lifeOf(t)!.extended ? 'Extended use' : `${lifeOf(t)!.leftYears.toFixed(1)} yrs left`) : '',
+      'In store': t.available, 'Out now': retIssued(t), 'Permanent custody (not counted)': permOf(t) || '', 'With': (t.holders || []).join(', '),
       'Last movement': t.lastMove ? `${t.lastMove.status === 'Consumed' ? 'Used up' : t.lastMove.status} ${t.lastMove.date} (${t.lastMove.loanNo})` : 'Never issued',
       'Last taker': t.lastMove?.issuedToName || '', 'Inspected by': t.lastMove?.inspectedByName || '', 'Return condition': t.lastMove?.conditionIn || '', 'Last audit': t.lastAudit ? `${t.lastAudit.status} (${t.lastAudit.month})` : 'Never',
       [`Audit ${month}`]: auditOf.get(t.id)?.status || 'Not checked', 'Audit remarks': auditOf.get(t.id)?.remarks || '', 'Checked by': nameOnly(auditOf.get(t.id)?.checkedBy || ''),
@@ -454,7 +460,7 @@ export default function ToolsMaster() {
       {/* Stats */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
         {([
-          [tools.length, 'Tools', `${stats.units} units · ${stats.inStore} in store`, '#0E7490', () => { setCond(''); setAuditMode(false); }],
+          [tools.length, 'Tools', `${stats.units} units · ${stats.inStore} in store${stats.permUnits ? ` · ${stats.permUnits} in permanent custody (not counted)` : ''}`, '#0E7490', () => { setCond(''); setAuditMode(false); }],
           [stats.value ? aed(stats.book) : 'Nil', 'Present value', stats.value ? `purchase ${aed(stats.value)}${stats.exPerm || stats.exDamaged ? ` · excl. ${[stats.exPerm && `${aed(stats.exPerm)} permanent custody`, stats.exDamaged && `${aed(stats.exDamaged)} damaged`].filter(Boolean).join(', ')}` : ''}${stats.extended ? ` · ${stats.extended} past life` : ''}` : 'cost × usable quantity in store', '#4F46E5', null],
           [stats.outUnits, 'Issued now (units)', `${stats.out} tool${stats.out === 1 ? '' : 's'} out · see Tools Log`, '#2563EB', () => navigate('/tools-log')],
           [stats.cal, 'Calibration due', 'overdue / within 30 days', '#D97706', () => setQ('')],
@@ -551,14 +557,14 @@ export default function ToolsMaster() {
       {zeroView && (
         <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
           <div style={{ padding: '10px 16px', fontSize: 12, color: '#92400E', background: '#FFFBEB', borderBottom: '1px solid #FDE68A' }}>
-            Tools with <b>no stock left</b> (all used up, lost or scrapped). They are kept here for history and are <b>not</b> in the master list or the monthly audit. Edit the quantity when new stock arrives — the tool goes back to the master list.
+            Tools with <b>no stock left</b> (all used up, lost, scrapped or given as permanent custody). They are kept here for history and are <b>not</b> in the master list or the monthly audit. Edit the quantity when new stock arrives — the tool goes back to the master list.
           </div>
           <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 1000 }}>
             <thead><tr><th style={{ width: 40 }}></th><th>Code</th><th>Description</th><th>Make / Model no.</th><th>Why zero</th><th>Last movement</th><th>Issues</th><th>Remarks</th><th>Actions</th></tr></thead>
             <tbody>
               {zeroTools.filter(t => { const qq = q.trim().toLowerCase(); return !qq || `${t.toolCode} ${t.name} ${t.make} ${t.modelNo} ${t.remarks}`.toLowerCase().includes(qq); }).map(t => {
                 const m = t.lastMove; const isOpen = openTool === t.id;
-                const why = m?.status === 'Consumed' ? ['Used up', '#6D28D9'] : m?.status === 'Lost' ? ['Lost', '#B91C1C'] : t.condition === 'Out of service' ? ['Scrapped / out of service', '#475569'] : ['Quantity set to 0', '#64748B'];
+                const why = permOf(t) > 0 && effQ(t) === 0 ? [`All ${permOf(t)} given as permanent custody`, '#7C3AED'] : m?.status === 'Consumed' ? ['Used up', '#6D28D9'] : m?.status === 'Lost' ? ['Lost', '#B91C1C'] : t.condition === 'Out of service' ? ['Scrapped / out of service', '#475569'] : ['Quantity set to 0', '#64748B'];
                 return (
                   <Fragment key={t.id}>
                     <tr style={{ background: isOpen ? '#F8FAFC' : undefined }}>
@@ -609,14 +615,15 @@ export default function ToolsMaster() {
                     <td style={{ minWidth: 170, cursor: auditMode ? undefined : 'pointer' }} onClick={auditMode ? undefined : toggle}><div style={{ fontWeight: 700, color: '#1E293B' }}>{t.name}</div><div style={{ fontSize: 11, color: '#94A3B8', display: 'flex', alignItems: 'center', gap: 4 }}>{t.category}{t.remarks && <span title={`Remarks: ${t.remarks}`} style={{ display: 'inline-flex', color: '#94A3B8', cursor: 'help' }}><Info size={11}/></span>}</div></td>
                     <td style={{ color: '#334155' }}>{t.make || 'Nil'}<div style={{ fontSize: 11, color: '#64748B' }}>{t.modelNo || ''}</div></td>
                     <td style={{ fontFamily: 'monospace', color: '#334155' }}>{t.serialNo || 'Nil'}</td>
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }} title={t.issuedQty ? `${t.available} in store, ${t.issuedQty} issued (${(t.holders || []).join(', ')}) — total ${t.quantity}` : `${t.quantity} in store`}>
-                      <div style={{ fontWeight: 800, fontSize: 14, color: t.available > 0 ? '#1E293B' : '#DC2626' }}>{t.available}<span style={{ fontWeight: 500, fontSize: 11, color: '#94A3B8' }}> / {t.quantity} {t.unit}</span></div>
-                      {t.issuedQty > 0 && <div style={{ fontSize: 10, fontWeight: 700, color: '#1D4ED8' }}>{t.issuedQty} issued</div>}
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }} title={`${t.available} in store${retIssued(t) ? `, ${retIssued(t)} issued (returnable)` : ''}${permOf(t) ? `, ${permOf(t)} given as permanent custody (not counted)` : ''} — store owns ${effQ(t)} of ${t.quantity} bought`}>
+                      <div style={{ fontWeight: 800, fontSize: 14, color: t.available > 0 ? '#1E293B' : '#DC2626' }}>{t.available}<span style={{ fontWeight: 500, fontSize: 11, color: '#94A3B8' }}> / {effQ(t)} {t.unit}</span></div>
+                      {retIssued(t) > 0 && <div style={{ fontSize: 10, fontWeight: 700, color: '#1D4ED8' }}>{retIssued(t)} issued</div>}
+                      {permOf(t) > 0 && <div style={{ fontSize: 10, fontWeight: 700, color: '#7C3AED' }}>{permOf(t)} permanent · not counted</div>}
                     </td>
                     {!auditMode && <>
                     <td style={{ color: '#475569', whiteSpace: 'nowrap' }}>{fmtD(t.purchaseDate)}<div style={{ marginTop: 3 }}>{lifeCell(t)}</div></td>
                     <td style={{ whiteSpace: 'nowrap', color: cs?.c || '#475569', fontWeight: cs ? 700 : 400 }}>{t.calibrationDue ? fmtD(t.calibrationDue) : <span style={{ color: '#CBD5E1' }}>—</span>}{cs && <div style={{ fontSize: 10 }}>{cs.t}</div>}</td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: '#334155' }}>{t.cost ? aed(t.cost) : <span style={{ color: '#CBD5E1' }}>—</span>}{t.cost && t.quantity > 1 ? <div style={{ fontSize: 10, color: '#94A3B8' }}>total {aed(t.cost * t.quantity)}</div> : null}{t.cost ? (() => { const v = valueOf(t); return <>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: '#334155' }}>{t.cost ? aed(t.cost) : <span style={{ color: '#CBD5E1' }}>—</span>}{t.cost && effQ(t) > 1 ? <div style={{ fontSize: 10, color: '#94A3B8' }}>total {aed(t.cost * effQ(t))}</div> : null}{t.cost ? (() => { const v = valueOf(t); return <>
                       {(lifeOf(t) || v.bad || v.permQ > 0) && <div style={{ fontSize: 10, color: v.bad ? '#94A3B8' : lifeOf(t)?.extended ? '#B45309' : '#4F46E5', fontWeight: 600 }}>now {aed(v.now)}</div>}
                       {v.bad ? <div style={{ fontSize: 9.5, color: '#B45309' }}>{t.condition.toLowerCase()} — not counted</div> : v.permQ > 0 ? <div style={{ fontSize: 9.5, color: '#7C3AED' }}>excl. {v.permQ} permanent</div> : null}</>; })() : null}</td>
                     </>}
@@ -624,7 +631,7 @@ export default function ToolsMaster() {
                     <td style={{ verticalAlign: 'middle', minWidth: 150, maxWidth: 240 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span style={{ fontSize: 11, fontWeight: 800, padding: '1px 8px', borderRadius: 10, background: t.condition === 'Good' ? '#DCFCE7' : t.condition === 'Under repair' ? '#FEF3C7' : '#F1F5F9', color: COND_COLOR[t.condition] }}>{t.condition}</span>
-                        <span style={{ fontSize: 11, fontWeight: 600, color: t.issuedQty ? '#1D4ED8' : '#64748B' }}>{t.issuedQty ? (t.available > 0 ? `${t.issuedQty} issued` : t.quantity > 1 ? 'All issued' : `With ${(t.holders || [])[0] || 'user'}`) : 'In store'}</span>
+                        <span style={{ fontSize: 11, fontWeight: 600, color: retIssued(t) ? '#1D4ED8' : '#64748B' }}>{retIssued(t) ? (t.available > 0 ? `${retIssued(t)} issued` : effQ(t) > 1 ? 'All issued' : `With ${(t.holders || [])[0] || 'user'}`) : 'In store'}</span>
                       </div>
                       {!auditMode && <div onClick={toggle} style={{ fontSize: 10, color: '#2563EB', cursor: 'pointer', marginTop: 3, fontWeight: 600 }}>{isOpen ? 'Hide details ▴' : t.lastMove ? `${t.lastMove.totalIssues} movement${t.lastMove.totalIssues === 1 ? '' : 's'} · details ▾` : 'Never issued · details ▾'}</div>}
                     </td>
@@ -675,8 +682,8 @@ export default function ToolsMaster() {
             {shown.length > 0 && !auditMode && (
               <tfoot><tr style={{ background: '#F8FAFC', fontWeight: 800 }}>
                 <td colSpan={5} style={{ padding: '8px 10px', color: '#475569' }}>{shown.length} tools</td>
-                <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{shown.reduce((s, t) => s + (Number(t.available) || 0), 0)} <span style={{ fontWeight: 500, color: '#94A3B8' }}>/ {shown.reduce((s, t) => s + (Number(t.quantity) || 0), 0)}</span>{shown.some(t => t.issuedQty) && <div style={{ fontSize: 10, color: '#1D4ED8' }}>{shown.reduce((s, t) => s + (Number(t.issuedQty) || 0), 0)} issued</div>}</td><td colSpan={2}></td>
-                <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: '#4F46E5' }}>{aed(shown.reduce((s, t) => s + (Number(t.cost) || 0) * (Number(t.quantity) || 0), 0))}<div style={{ fontSize: 10, fontWeight: 600 }} title="usable, in store — excl. permanent custody and damaged">now {aed(shown.reduce((s, t) => s + valueOf(t).now, 0))}</div></td><td colSpan={4}></td>
+                <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{shown.reduce((s, t) => s + (Number(t.available) || 0), 0)} <span style={{ fontWeight: 500, color: '#94A3B8' }}>/ {shown.reduce((s, t) => s + effQ(t), 0)}</span>{shown.some(t => retIssued(t)) && <div style={{ fontSize: 10, color: '#1D4ED8' }}>{shown.reduce((s, t) => s + retIssued(t), 0)} issued</div>}</td><td colSpan={2}></td>
+                <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: '#4F46E5' }}>{aed(shown.reduce((s, t) => s + (Number(t.cost) || 0) * effQ(t), 0))}<div style={{ fontSize: 10, fontWeight: 600 }} title="usable, in store — excl. permanent custody and damaged">now {aed(shown.reduce((s, t) => s + valueOf(t).now, 0))}</div></td><td colSpan={4}></td>
               </tr></tfoot>
             )}
           </table>
