@@ -2,6 +2,7 @@ import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import mongoSanitize from 'express-mongo-sanitize';
+import compression from 'compression';
 import authRoutes from './routes/auth';
 import { authenticate, authorize, readOnlyForGuests, engineerWriteScope } from './middleware/auth';
 import { recordActivity } from './middleware/activityLog';
@@ -45,6 +46,7 @@ if (!process.env.CLIENT_URL) {
 
 const app = express();
 app.set('trust proxy', 1);   // behind Render's proxy: use the client IP for login rate-limiting
+app.use(compression());      // gzip all responses — reduces bandwidth by ~70%
 app.use(helmet());
 app.use(cors({ origin: CLIENT_ORIGIN, credentials: true }));
 app.use(mongoSanitize());
