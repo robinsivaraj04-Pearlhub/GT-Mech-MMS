@@ -93,10 +93,26 @@ interface SldProps {
 }
 function Sld({ cfg, st, failed, closed, shed, inc, fdr, onIncomer, onCoupler, onFeeder, onPrio, lv, onFrom }: SldProps) {
   const [fromEdit, setFromEdit] = useState<{ i: Incomer; text: string } | null>(null);
-  // LV load by priority (estimated kW, from the LV load card) for the chips under a feeder; falls back to the HV feeder priority
-  const prioChips = (f: Feeder) => { const t = !f.spare && lv?.[f.transformer]; if (!t) return chip(f.priority, PRI_C[f.priority] || PRI_C.Essential);
-    const xs = PRIOS.filter(p => (t.est[p] || 0) > 0.05 || (t.conn[p] || 0) > 0.05); if (!xs.length) return chip(f.priority, PRI_C[f.priority] || PRI_C.Essential);
-    return <span style={{ display: 'flex', flexWrap: 'wrap', gap: 2, justifyContent: 'center' }} title={`LV load card (estimated kW): ${PRIOS.map(p => `${p} ${n0(t.est[p] || 0)}`).join(' · ')}`}>{xs.map(p => <span key={p}>{chip(`${({ Critical: 'Critical', Essential: 'Essential', 'Non-essential': 'Non-ess.' } as Record<Prio, string>)[p]} ${n0(t.est[p] || 0)}`, PRI_C[p] || PRI_C.Essential)}</span>)}</span>; };
+  // LV load by priority (estimated kW, from the LV load card) under a feeder: stacked bar + one row per priority; falls back to the HV feeder priority
+  const PR_COL: Record<Prio, string> = { Critical: '#DC2626', Essential: '#2563EB', 'Non-essential': '#64748B' };
+  const PR_LBL: Record<Prio, string> = { Critical: 'Critical', Essential: 'Essential', 'Non-essential': 'Non-essential' };
+  const prioChips = (f: Feeder) => {
+    const t = !f.spare && lv?.[f.transformer], tot = t ? sumPrio(t.est) : 0;
+    if (!t || tot <= 0.05) return chip(f.priority, PRI_C[f.priority] || PRI_C.Essential);
+    return <div title="LV load card — estimated kW by priority" style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #E2E8F0', borderRadius: 6, background: '#F8FAFC', padding: '4px 5px 3px' }}>
+      <div style={{ display: 'flex', height: 5, borderRadius: 3, overflow: 'hidden', background: '#E2E8F0', marginBottom: 3 }}>
+        {PRIOS.map(p => (t.est[p] || 0) > 0 ? <div key={p} style={{ width: `${(t.est[p] / tot) * 100}%`, background: PR_COL[p] }}/> : null)}</div>
+      {PRIOS.map(p => { const kw = t.est[p] || 0, has = kw > 0.05; return (
+        <div key={p} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 9, lineHeight: '13px', color: has ? '#1E293B' : '#94A3B8' }}>
+          <span style={{ width: 6, height: 6, borderRadius: 2, flexShrink: 0, background: has ? PR_COL[p] : '#CBD5E1' }}/>
+          <span style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{PR_LBL[p]}</span>
+          <span style={{ marginLeft: 'auto', fontWeight: 800, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', color: has ? PR_COL[p] : '#94A3B8' }}>{has ? n0(kw) : '–'}</span>
+        </div>); })}
+    </div>;
+  };
+  // "Incoming from" box: full text wraps; every incomer box gets the height of the longest one so the buses stay aligned
+  const fromLines = Math.min(6, Math.max(1, ...cfg.incomers.map(i => Math.ceil(((i.from || '').length + 6) / 26))));
+  const fromH = 10 + fromLines * 13, incRowH = fromH + 6 + 104;
   const cols = cfg.buses.flatMap((b, i) => i ? ['74px', `${Math.max(2, cfg.feeders.filter(f => f.bus === b.id).length)}fr`] : [`${Math.max(2, cfg.feeders.filter(f => f.bus === b.id).length)}fr`]).join(' ');
   const busColor = (b: string) => { const g = st?.busGroup[b]; return !st ? '#2563EB' : g?.status === 'dead' ? '#DC2626' : g?.status === 'parallel' ? '#9333EA' : '#16A34A'; };
   return (
@@ -107,7 +123,7 @@ function Sld({ cfg, st, failed, closed, shed, inc, fdr, onIncomer, onCoupler, on
           const cpl = bi ? cfg.couplers.find(c => c.between.includes(cfg.buses[bi - 1].id) && c.between.includes(b.id)) : undefined;
           return [
             bi > 0 && <div key={'c' + b.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-              <div style={{ height: 144 }}/>
+              <div style={{ height: incRowH + 14 }}/>
               {cpl ? <button onClick={() => onCoupler?.(cpl)} disabled={!onCoupler} title={onCoupler ? 'Click to open / close' : ''}
                 style={{ marginTop: -14, width: 66, padding: '4px 2px', borderRadius: 8, border: `2px solid ${closed.has(cpl.id) ? '#16A34A' : '#94A3B8'}`, background: closed.has(cpl.id) ? '#DCFCE7' : '#fff', cursor: onCoupler ? 'pointer' : 'default', zIndex: 1 }}>
                 <div style={{ fontSize: 11, fontWeight: 800, color: '#1E293B' }}>{cpl.id}</div>
@@ -117,12 +133,12 @@ function Sld({ cfg, st, failed, closed, shed, inc, fdr, onIncomer, onCoupler, on
               </button> : <div/>}
             </div>,
             <div key={b.id} style={{ display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', justifyContent: 'center', gap: 8, height: 130 }}>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 8, height: incRowH }}>
                 {incs.map(i => { const v = inc(i), down = failed?.has(i.id), pc = v.a !== undefined ? v.a / (i.capacityA || 1) * 100 : undefined; return (
                   <div key={i.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                   <div role={onFrom ? 'button' : undefined} onClick={onFrom ? () => setFromEdit({ i, text: i.from || '' }) : undefined} title={onFrom ? 'Click to enter where this incomer comes from' : i.from || ''}
-                    style={{ width: 168, boxSizing: 'border-box', minHeight: 20, maxHeight: 20, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', fontSize: 9.5, padding: '3px 6px', borderRadius: 6, border: `1px dashed ${i.from ? '#0EA5E9' : '#CBD5E1'}`, background: '#fff', color: i.from ? '#0C4A6E' : '#94A3B8', cursor: onFrom ? 'pointer' : 'default' }}>
-                    <b>From:</b> {i.from || (onFrom ? 'click to enter…' : '—')}</div>
+                    style={{ width: 168, boxSizing: 'border-box', height: fromH, overflow: 'hidden', whiteSpace: 'normal', overflowWrap: 'anywhere', fontSize: 10, lineHeight: '13px', padding: '4px 7px', borderRadius: 6, border: i.from ? '1.5px solid #DC2626' : '1px dashed #CBD5E1', background: i.from ? '#FEF2F2' : '#fff', color: i.from ? '#B91C1C' : '#94A3B8', fontWeight: i.from ? 800 : 500, cursor: onFrom ? 'pointer' : 'default' }}>
+                    <span style={{ fontWeight: 800 }}>From:</span> {i.from || (onFrom ? 'click to enter…' : '—')}</div>
                   <div style={{ width: 2, height: 6, background: '#334155' }}/>
                   <button key={i.id} onClick={() => onIncomer?.(i)} disabled={!onIncomer} title={onIncomer ? 'Click to mark failed / restore' : ''}
                     style={{ width: 168, borderRadius: 10, border: `2px solid ${down ? '#DC2626' : '#0EA5E9'}`, background: down ? '#FEF2F2' : '#F0F9FF', padding: '6px 8px', textAlign: 'left', cursor: onIncomer ? 'pointer' : 'default' }}>
@@ -157,7 +173,7 @@ function Sld({ cfg, st, failed, closed, shed, inc, fdr, onIncomer, onCoupler, on
                       {trPct !== undefined && <div style={{ height: 4, background: '#E2E8F0', borderRadius: 2, marginTop: 3 }}><div style={{ width: `${Math.min(100, trPct)}%`, height: 4, borderRadius: 2, background: pctC(trPct) }}/></div>}
                       {shed?.has(f.code) && <div style={{ fontSize: 9, fontWeight: 800, color: '#DC2626' }}>SHED</div>}
                     </button>
-                    <div style={{ fontSize: 8, color: '#94A3B8', marginTop: 2 }}>{prioChips(f)}</div>
+                    <div style={{ fontSize: 8, color: '#94A3B8', marginTop: 3, width: '100%', display: 'flex', justifyContent: 'center' }}>{prioChips(f)}</div>
                   </div>); })}
               </div>
             </div>,
@@ -262,7 +278,7 @@ function HvDetails({ cfg, lv, onFrom }: { cfg: Cfg; lv: Record<string, LvTrLoad>
           <thead><tr><th>Panel</th><th>Incomer / feeder</th><th>Bus</th><th>Load type</th><th>Transformer → LV panel</th><th>CT ratio</th><th style={{ textAlign: 'right' }}>TCL kW</th><th style={{ textAlign: 'right' }}>MDL kW</th><th style={{ textAlign: 'right', background: '#FFFBEB' }}>LV connected kW</th><th style={{ textAlign: 'right', background: '#FFFBEB' }}>LV estimated kW</th><th style={{ background: '#FFFBEB' }}>Critical / Essential / Non-ess. (est.)</th><th>Components (make)</th></tr></thead>
           <tbody>
             {cfg.buses.map(b => [
-              ...cfg.incomers.filter(i => i.bus === b.id).map(i => <tr key={i.id} style={{ background: '#F0F9FF' }}><td><b>{i.code}</b></td><td><b>{i.name}</b><div style={{ fontSize: 10, color: '#64748B' }}>{i.from ? `From: ${i.from} · ` : ''}{i.rmu} · {i.cable}</div></td><td style={{ whiteSpace: 'nowrap' }}>{b.name}</td><td>EWE supply</td><td/><td>{i.ctRatio}</td><td style={{ textAlign: 'right' }}>{n0(i.tclKw)}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{n0(i.mdlKw)}</td><td style={{ textAlign: 'right' }}>{(() => { const v = cfg.feeders.filter(f => f.bus === b.id).reduce((s, f) => s + (lv[f.transformer] ? sumPrio(lv[f.transformer].conn) : 0), 0); return v ? n0(v) : ''; })()}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{(() => { const v = cfg.feeders.filter(f => f.bus === b.id).reduce((s, f) => s + (lv[f.transformer] ? sumPrio(lv[f.transformer].est) : 0), 0); return v ? n0(v) : ''; })()}</td><td/><td style={{ fontSize: 11, color: '#475569' }}>{compSummary(ic(i))}</td></tr>),
+              ...cfg.incomers.filter(i => i.bus === b.id).map(i => <tr key={i.id} style={{ background: '#F0F9FF' }}><td><b>{i.code}</b></td><td><b>{i.name}</b><div style={{ fontSize: 10, color: '#64748B' }}>{i.from && <span style={{ color: '#B91C1C', fontWeight: 800 }}>From: {i.from} · </span>}{i.rmu} · {i.cable}</div></td><td style={{ whiteSpace: 'nowrap' }}>{b.name}</td><td>EWE supply</td><td/><td>{i.ctRatio}</td><td style={{ textAlign: 'right' }}>{n0(i.tclKw)}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{n0(i.mdlKw)}</td><td style={{ textAlign: 'right' }}>{(() => { const v = cfg.feeders.filter(f => f.bus === b.id).reduce((s, f) => s + (lv[f.transformer] ? sumPrio(lv[f.transformer].conn) : 0), 0); return v ? n0(v) : ''; })()}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{(() => { const v = cfg.feeders.filter(f => f.bus === b.id).reduce((s, f) => s + (lv[f.transformer] ? sumPrio(lv[f.transformer].est) : 0), 0); return v ? n0(v) : ''; })()}</td><td/><td style={{ fontSize: 11, color: '#475569' }}>{compSummary(ic(i))}</td></tr>),
               ...cfg.feeders.filter(f => f.bus === b.id).map(f => <tr key={f.code} style={{ opacity: f.spare ? 0.6 : 1 }}><td>{f.code}</td><td>{f.name}{f.area && <div style={{ fontSize: 10, color: '#64748B' }}>{f.area}</div>}</td><td style={{ whiteSpace: 'nowrap' }}>{b.name}</td><td>{f.loadType} {chip(f.priority, PRI_C[f.priority] || PRI_C.Essential)}</td>
                 <td>{f.transformer ? `${f.transformer} ${f.kva} kVA → ${f.lvPanel}${f.substation ? ` (${f.substation})` : ''}` : '—'}</td><td>{f.ctRatio}</td><td style={{ textAlign: 'right' }}>{f.tclKw ? n0(f.tclKw) : ''}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{f.mdlKw ? n0(f.mdlKw) : ''}</td>{(() => { const t = lv[f.transformer]; return t ? <><td style={{ textAlign: 'right' }}>{n0(sumPrio(t.conn))}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{n0(sumPrio(t.est))}</td><td style={{ fontSize: 11, whiteSpace: 'nowrap' }}>{PRIOS.map((p, k) => <span key={p} style={{ color: (PRI_C[p] || PRI_C.Essential)[1], fontWeight: 700 }}>{k ? ' / ' : ''}{n0(t.est[p])}</span>)}</td></> : <td colSpan={3} style={{ fontSize: 11, color: '#94A3B8' }}>{f.transformer ? 'LV SLD pending' : ''}</td>; })()}<td style={{ fontSize: 11, color: '#475569' }}>{compSummary(fc(f))}</td></tr>),
             ])}
@@ -401,7 +417,7 @@ function FailureView({ cfg, readings, lv, init, isManager, plans, onSavePlan }: 
         txt(`${i.code} · ${i.name}`, cx, yInc + 5, 8, { bold: true, align: 'center' });
         txt(down ? 'FAILED - breaker OPEN' : mine ? `${n0(g.loadKw)} kW · ${n1(g.amps)} A (${n0(g.pct)}%)` : 'standby', cx, yInc + 10.5, 7.5, { bold: true, color: down ? RED : mine ? (g.pct > 100 ? RED : GREEN) : GREY, align: 'center' });
         txt(`${i.rmu} · CT ${i.ctRatio}`, cx, yInc + 15.5, 6, { color: [100, 116, 139], align: 'center' });
-        if (i.from) txt(`From: ${i.from.length > 48 ? i.from.slice(0, 47) + '…' : i.from}`, cx + 2.5, yInc + 23, 5.5, { color: [12, 74, 110] });
+        if (i.from) { doc.setFont('helvetica', 'bold'); doc.setFontSize(5.5); (doc.splitTextToSize(`From: ${i.from}`, Math.max(40, w / 2 - 4)) as string[]).slice(0, 2).forEach((ln, k) => txt(ln, cx + 2.5, yInc + 22.3 + k * 2.4, 5.5, { bold: true, color: RED })); }
         line(cx, yInc + 19, cx, yIncBrk - 1.8, on ? GREEN : GREY, 0.6); breaker(cx, yIncBrk, on, 4.2); line(cx, yIncBrk + 2.1, cx, yBus, on ? GREEN : GREY, 0.6);
         txt(on ? 'ON' : 'OFF', cx + 3.5, yIncBrk + 1, 7, { bold: true, color: on ? GREEN : RED });
       });
