@@ -214,6 +214,23 @@ const LV10 = {
     Fd('RYB-05', 'Capacitor bank 850 kVAr (detuned, harmonic filter)', 'A', '1600 A TP ACB 55 kA', 1600, '11×1C×630 + 3×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 850 }),
   ],
 };
+// LV Panel-11 (station / auxiliary panel) from the TR-11 LV SLD (Sub Station-2, no DG) — feeders visible on the drawing extract
+const LV11 = {
+  id: 'LV11', name: 'Station / auxiliary panel', transformer: 'TR-11', kva: 500, substation: 'SS-2', dg: false, dgKva: 0, volts: 415, pf: 0.9, configured: true,
+  location: 'Switchgear room',
+  busbar: '415 V, 500 A TPN+E, 35 kA for 1 sec, 1 section, tinned copper bus bar 1 no. 10×30 mm',
+  sections: [{ id: 'A', name: 'Main bus' }],
+  incomers: [{ id: 'IN1', name: 'Incomer-1 (TR-11)', source: 'Transformer', section: 'A', breaker: '500 A TP MCCB, 40 kA · 1C×630 XLPE/PVC/SWA/CU + 1C×300 ECC Y/G', ratingA: 500 }],
+  couplers: [],
+  feeders: [
+    Fd('RYB-01', 'DB-SG (switchgear room)', 'A', '40 A TP MCCB 25 kA', 40, '4C×16 + 1C×16 ECC', 0, 0, 11.15, 'Lighting & small power', 'Essential', { imaxA: 28.02, area: 'General - Light' }),
+    Fd('RYB-02', 'Package unit (40 A 3PH 4P isolator WP)', 'A', '40 A TP MCCB 25 kA, ELCB 4P 40 A / 100 mA', 40, '4C×16 + 1C×16 ECC', 0, 0, 22.0, 'HVAC / chillers', 'Essential', { imaxA: 38.23, area: 'General - AC' }),
+    Fd('RYB-03', 'Equipment M/C-01 (250 A 3PH 4P isolator)', 'A', '250 A TP MCCB 25 kA, ELR + shunt trip', 250, '4C×150 + 1C×95 ECC', 0, 0, 139.58, 'Other', 'Essential', { imaxA: 242.33 }),
+    Fd('RYB-04', '11 kV switchgear panel light (20 A 1PH 2P isolator)', 'A', '20 A SP MCCB 25 kA, ELCB 2P 40 A / 100 mA', 20, '2C×4 + 1C×4 ECC', 0, 0, 4.0, 'Lighting & small power', 'Critical', { imaxA: 20.83, area: 'General - Light' }),
+    Fd('RYB-05', 'Battery charger-01 (63 A 3PH 4P isolator, battery room)', 'A', '63 A TP MCCB 25 kA, ELR + shunt trip', 63, '4C×16 + 1C×16 ECC', 0, 0, 30.0, 'Emergency / essential DB', 'Critical', { imaxA: 52.08, area: 'General - Utilities' }),
+    Fd('RYB-06', 'Battery charger-02 (63 A 3PH 4P isolator, battery room)', 'A', '63 A TP MCCB 25 kA, ELR + shunt trip', 63, '4C×16 + 1C×16 ECC', 0, 0, 30.0, 'Emergency / essential DB', 'Critical', { imaxA: 52.08, area: 'General - Utilities' }),
+  ],
+};
 const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name = `LV Panel-${n}`) => ({
   id: `LV${n}`, name, transformer: tr, kva, substation: ss, dg, dgKva: dg ? 1650 : 0, volts: 415, pf: 0.9, configured: false, busbar: '',
   sections: [{ id: 'A', name: 'Section-A' }],
@@ -223,7 +240,7 @@ const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name 
 export const DEFAULT_LV = { panels: [
   LV1, LV2, LV3, LV7,
   LV4, LV5, LV6, LV8,
-  LV9, LV10, stub(11, 'TR-11', 500, 'SS-2', false, 'Station / auxiliary panel'),
+  LV9, LV10, LV11,
 ] };
 
 async function getPanels(): Promise<any[]> {
