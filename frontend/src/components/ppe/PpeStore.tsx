@@ -311,19 +311,18 @@ export function PpeStoreTab({ items, txns, reqs, isManager, onReceive, onIssue, 
   const [view, setView] = useState<'stock' | 'moves'>('stock');
   const [kind, setKind] = useState('');
   const [month, setMonth] = useState('');
-  const [allItems, setAllItems] = useState(false);
+  const [onlyStock, setOnlyStock] = useState(false);
   const thisMonth = todayIso().slice(0, 7);
   const stock = useMemo(() => {
     const m = new Map<string, { key: string; itemId: string; name: string; unit: string; category: string; minStock: number; inQ: number; outQ: number; adj: number; bal: number; sizes: Map<string, number>; last: string }>();
     const get = (key: string, it: { itemId: string; name: string; unit: string }) => { let x = m.get(key); if (!x) { const mi = items.find(i => i.id === it.itemId); x = { key, itemId: it.itemId, name: mi?.name || it.name, unit: mi?.unit || it.unit, category: mi?.category || 'Other', minStock: Number(mi?.minStock) || 0, inQ: 0, outQ: 0, adj: 0, bal: 0, sizes: new Map(), last: '' }; m.set(key, x); } return x; };
     items.filter(i => i.active).forEach(i => get(stockKey({ itemId: i.id, name: i.name }), { itemId: i.id, name: i.name, unit: i.unit }));
     txns.forEach(t => { const x = get(stockKey(t), t); if (t.kind === 'Receipt') x.inQ += t.qty; else if (t.kind === 'Issue') x.outQ -= t.qty; else x.adj += t.qty; x.bal += t.qty; if (t.size) x.sizes.set(t.size, (x.sizes.get(t.size) || 0) + t.qty); if (t.date > x.last) x.last = t.date; });
-    const used = (x: { inQ: number; outQ: number; adj: number }) => (x.inQ || x.outQ || x.adj ? 0 : 1);   // items with stock movements first
-    return [...m.values()].sort((a, b) => used(a) - used(b) || (items.findIndex(i => i.id === a.itemId) + 1 || 999) - (items.findIndex(i => i.id === b.itemId) + 1 || 999));
+    // every active PPE item in master-list order (zero stock included), then items not in the master list
+    return [...m.values()].sort((a, b) => (items.findIndex(i => i.id === a.itemId) + 1 || 999) - (items.findIndex(i => i.id === b.itemId) + 1 || 999));
   }, [items, txns]);
-  const status = (x: typeof stock[number]) => x.bal < 0 ? ['Check (negative)', '#FEE2E2', '#B91C1C'] : x.bal === 0 ? [x.inQ || x.outQ ? 'Out of stock' : 'No stock', x.inQ || x.outQ ? '#FEE2E2' : '#F1F5F9', x.inQ || x.outQ ? '#B91C1C' : '#64748B'] : x.minStock && x.bal <= x.minStock ? ['Low — re-order', '#FEF3C7', '#B45309'] : ['OK', '#DCFCE7', '#15803D'];
-  const anyMoves = stock.some(x => x.inQ || x.outQ || x.adj);
-  const shown = stock.filter(x => (allItems || !anyMoves || x.inQ || x.outQ || x.adj) && (!q || `${x.name} ${x.category}`.toLowerCase().includes(q.toLowerCase())));
+  const status = (x: typeof stock[number]) => x.bal < 0 ? ['Check (negative)', '#FEE2E2', '#B91C1C'] : x.bal === 0 ? ['Out of stock', '#FEE2E2', '#B91C1C'] : x.minStock && x.bal <= x.minStock ? ['Low — re-order', '#FEF3C7', '#B45309'] : ['OK', '#DCFCE7', '#15803D'];
+  const shown = stock.filter(x => (!onlyStock || x.bal > 0) && (!q || `${x.name} ${x.category}`.toLowerCase().includes(q.toLowerCase())));
   const moves = txns.filter(t => (!kind || t.kind === kind) && (!month || t.date.slice(0, 7) === month) && (!q || `${t.name} ${t.party} ${t.refNo} ${t.txnNo} ${t.remarks}`.toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   const pending = reqs.filter(r => r.status === 'Sent' || r.status === 'Partly received');
@@ -360,7 +359,8 @@ export function PpeStoreTab({ items, txns, reqs, isManager, onReceive, onIssue, 
             {([['stock', 'Stock'], ['moves', `Movements (${txns.length})`]] as const).map(([k, t]) => <button key={k} onClick={() => setView(k)} style={{ padding: '5px 12px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, background: view === k ? '#fff' : 'transparent', color: view === k ? '#1E293B' : '#64748B' }}>{t}</button>)}
           </div>
           <div style={{ position: 'relative' }}><Search size={13} style={{ position: 'absolute', left: 9, top: 9, color: '#94A3B8' }}/><input style={{ ...inp, width: 200, paddingLeft: 28 }} value={q} onChange={e => setQ(e.target.value)} placeholder="Search item, person, ref…"/></div>
-          {view === 'stock' && anyMoves && <label style={{ fontSize: 12, color: '#475569', display: 'flex', alignItems: 'center', gap: 5 }}><input type="checkbox" checked={allItems} onChange={e => setAllItems(e.target.checked)}/> show all master items ({stock.length})</label>}
+          {view === 'stock' && <span style={{ fontSize: 12, color: '#475569' }}><b style={{ color: '#15803D' }}>{stock.filter(x => x.bal > 0).length}</b> in stock · <b style={{ color: '#DC2626' }}>{stock.filter(x => x.bal <= 0).length}</b> at zero · {stock.length} items</span>}
+          {view === 'stock' && <label style={{ fontSize: 12, color: '#475569', display: 'flex', alignItems: 'center', gap: 5 }}><input type="checkbox" checked={onlyStock} onChange={e => setOnlyStock(e.target.checked)}/> only items in stock</label>}
           {view === 'moves' && <><select style={{ ...inp, width: 130 }} value={kind} onChange={e => setKind(e.target.value)}><option value="">All types</option><option value="Receipt">Received</option><option value="Issue">Issued</option><option value="Adjustment">Corrections</option></select>
             <input type="month" style={{ ...inp, width: 150 }} value={month} onChange={e => setMonth(e.target.value)}/></>}
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -374,13 +374,14 @@ export function PpeStoreTab({ items, txns, reqs, isManager, onReceive, onIssue, 
           <div style={{ overflowX: 'auto' }}><table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 900 }}>
             <thead><tr><th>Category</th><th>PPE item</th><th style={{ textAlign: 'right' }}>Received</th><th style={{ textAlign: 'right' }}>Issued</th><th style={{ textAlign: 'right' }}>Corrections</th><th style={{ textAlign: 'right' }}>In stock</th><th>By size</th><th style={{ textAlign: 'right' }}>Re-order level</th><th>Status</th><th>Last movement</th></tr></thead>
             <tbody>{shown.map(x => { const [st, bg, c] = status(x); return (
-              <tr key={x.key} style={{ opacity: !x.bal && !x.inQ && !x.outQ ? 0.55 : 1 }}>
+              <tr key={x.key} style={{ background: x.bal <= 0 ? '#FFFBFB' : undefined }}>
                 <td style={{ color: '#64748B' }}>{x.category}</td>
                 <td><b>{x.name}</b> <span style={{ color: '#94A3B8' }}>{x.unit}</span>{!x.itemId && <span style={{ fontSize: 10, color: '#7C3AED', marginLeft: 6 }}>not in master list</span>}</td>
-                <td style={{ textAlign: 'right', color: '#15803D' }}>{x.inQ || ''}</td>
-                <td style={{ textAlign: 'right', color: '#1D4ED8' }}>{x.outQ || ''}</td>
-                <td style={{ textAlign: 'right', color: '#B45309' }}>{x.adj ? (x.adj > 0 ? `+${x.adj}` : x.adj) : ''}</td>
-                <td style={{ textAlign: 'right', fontSize: 15, fontWeight: 800, color: x.bal < 0 ? '#DC2626' : '#0F172A' }}>{x.bal}</td>
+                <td style={{ textAlign: 'right', color: x.inQ ? '#15803D' : '#CBD5E1' }}>{x.inQ}</td>
+                <td style={{ textAlign: 'right', color: x.outQ ? '#1D4ED8' : '#CBD5E1' }}>{x.outQ}</td>
+                <td style={{ textAlign: 'right', color: x.adj ? '#B45309' : '#CBD5E1' }}>{x.adj > 0 ? `+${x.adj}` : x.adj}</td>
+                <td style={{ textAlign: 'right' }}><span style={{ display: 'inline-block', minWidth: 44, textAlign: 'center', padding: '3px 8px', borderRadius: 8, fontSize: 15, fontWeight: 800, fontVariantNumeric: 'tabular-nums',
+                  ...(x.bal <= 0 ? { background: '#FEF2F2', border: '1.5px solid #FECACA', color: '#DC2626' } : x.minStock && x.bal <= x.minStock ? { background: '#FFFBEB', border: '1.5px solid #FCD34D', color: '#B45309' } : { background: '#F0FDF4', border: '1.5px solid #86EFAC', color: '#15803D' }) }}>{x.bal}</span></td>
                 <td style={{ fontSize: 11, color: '#475569' }}>{[...x.sizes].filter(([, v]) => v).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([k, v]) => `${k}: ${v}`).join(' · ') || ''}</td>
                 <td style={{ textAlign: 'right', color: '#64748B' }}>{x.minStock || '—'}</td>
                 <td><span style={{ display: 'inline-block', padding: '2px 9px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: bg, color: c }}>{st}</span></td>

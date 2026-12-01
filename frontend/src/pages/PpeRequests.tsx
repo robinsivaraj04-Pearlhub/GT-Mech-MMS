@@ -35,7 +35,7 @@ export default function PpeRequests() {
   const { employees } = useEmployees();
   const staff = useMemo(() => employees.filter(e => e.status !== 'resigned' && e.status !== 'not_joined').sort(byHierarchy), [employees]);
 
-  const [tab, setTab] = useState<Tab>('individual');
+  const [tab, setTab] = useState<Tab>('store');
   const nk = (s: string) => (s || '').toLowerCase().replace(/^\s*(mr|mrs|ms|miss|dr)\b\.?/, '').replace(/[^a-z]/g, '');
   const meEmp = staff.find(e => !!user?.employeeId && e.empId === user.employeeId) || staff.find(e => nk(e.name) === nk(user?.name || ''));
   const [items, setItems] = useState<PpeItem[]>([]);
@@ -303,8 +303,8 @@ export default function PpeRequests() {
   );
 
   const pendingN = indiv.filter(r => r.status === 'Pending').length;
-  const tabs: [Tab, string, React.ReactNode][] = [['individual', `Employee PPE requests${isManager && pendingN ? ` (${pendingN})` : ''}`, <UserPlus size={14}/>], ['project', 'Project PPE requests', <Briefcase size={14}/>],
-    ['monthly', 'Monthly PPE', <CalendarDays size={14}/>], ['store', 'PPE store (stock)', <Package size={14}/>], ['master', 'PPE master list', <ListChecks size={14}/>], ['report', 'Report', <BarChart3 size={14}/>],
+  const tabs: [Tab, string, React.ReactNode][] = [['store', 'PPE stock', <Package size={14}/>], ['individual', `Employee PPE requests${isManager && pendingN ? ` (${pendingN})` : ''}`, <UserPlus size={14}/>], ['project', 'Project PPE requests', <Briefcase size={14}/>],
+    ['monthly', 'Monthly PPE', <CalendarDays size={14}/>], ['master', 'PPE master list', <ListChecks size={14}/>], ['report', 'Report', <BarChart3 size={14}/>],
     ['history', 'Monthly / project requests', <History size={14}/>]];
   const projects = reqs.filter(r => r.type === 'Project');
 
