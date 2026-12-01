@@ -246,6 +246,12 @@ export default function PurchaseFollowup() {
 
   const updatePaymentDirect = async (id, ps) => {
     if (readOnly) return;
+    // one entry: "Payment Done" / "Partial Payment Done" open the payment form (amount + date) instead of a second, separate entry later
+    const rec = records.find(r => r.id === id);
+    if (rec && (ps === 'Payment Done' || ps === 'Partial Payment Done') && (rec.budget || 0) > 0) {
+      const rem = Math.max(0, (rec.budget || 0) - (rec.paymentHistory || []).reduce((t, p) => t + p.amount, 0));
+      if (rem > 0) { setPayModal({ record: rec, amount: ps === 'Payment Done' ? String(rem) : '', date: new Date().toLocaleDateString('en-CA'), remarks: ps === 'Payment Done' ? 'Full payment' : '' }); return; }
+    }
     try {
       const updated = await apiFetch(`/api/purchase-followup/${id}`, { method: 'PUT', body: JSON.stringify({ paymentStatus: ps }) });
       setRecords(rs => rs.map(r => r.id === id ? updated : r));
@@ -758,7 +764,7 @@ export default function PurchaseFollowup() {
                         <td style={{ padding:'4px 6px' }}>
                           <input type="date" disabled={readOnly} className="input-dark"
                             style={{ fontSize:11, padding:'3px 5px', width:'100%', background:'transparent', border:'1px solid #E5E7EB', borderRadius:5, color:'#374151' }}
-                            value={r.receivedDate||''} onChange={e=>updateFieldDirect(r.id,{receivedDate:e.target.value})}
+                            value={r.receivedDate||''} onChange={e=>updateFieldDirect(r.id,{receivedDate:e.target.value})} title="Same date as “Material Received” in Pending Purchase — change it here or there, both stay the same"
                           />
                         </td>
                         <td style={{ textAlign:'right', fontSize:12, color:'#22c55e', fontWeight:700 }}>{r.budget ? `AED ${r.budget.toLocaleString()}` : '—'}</td>
@@ -879,7 +885,7 @@ export default function PurchaseFollowup() {
                     </tr>
                   );
                   if (row.kind === 'po') {
-                    const tp = getTotalPaid(row.rec); const rm = getRemaining(row.rec); const full = rm <= 0;
+                    const tp = getTotalPaid(row.rec); const full = getRemaining(row.rec) <= 0 || row.rec.paymentStatus === 'Payment Done'; const rm = full ? 0 : getRemaining(row.rec);
                     const nPay = (row.rec.paymentHistory || []).length;
                     const editing = payInline?.id === row.rec.id;
                     const todayIso = new Date().toISOString().slice(0, 10);
@@ -905,7 +911,7 @@ export default function PurchaseFollowup() {
                         <td style={{ padding:'4px 6px' }}>
                           <input type="date" disabled={readOnly} className="input-dark"
                             style={{ fontSize:11, padding:'3px 5px', width:'100%', background:'transparent', border:'1px solid #E5E7EB', borderRadius:5, color:'#374151' }}
-                            value={row.rec.receivedDate||''} onChange={e=>updateFieldDirect(row.rec.id,{receivedDate:e.target.value})}
+                            value={row.rec.receivedDate||''} onChange={e=>updateFieldDirect(row.rec.id,{receivedDate:e.target.value})} title="Same date as “Material Received” in Pending Purchase — change it here or there, both stay the same"
                           />
                         </td>
                         <td style={{ textAlign:'right', fontSize:12, color:'#374151', fontWeight:700 }}>{row.rec.budget ? `AED ${row.rec.budget.toLocaleString()}` : '—'}</td>
