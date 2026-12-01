@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { HardHat, CalendarDays, Briefcase, ListChecks, History, FileDown, Send, Save, Wand2, Copy, Plus, Trash2, X, Mail, BarChart3, UserPlus, BookmarkCheck, Package, PackagePlus, PackageMinus } from 'lucide-react';
+import { HardHat, Briefcase, ListChecks, History, FileDown, Send, Save, Wand2, Copy, Plus, Trash2, X, Mail, BarChart3, UserPlus, BookmarkCheck, Package, PackagePlus, PackageMinus } from 'lucide-react';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
@@ -131,6 +131,25 @@ export default function PpeRequests() {
     } else setDraft(null);
     setDirty(false);
   }, [loading, month, saved?.id, saved?.updatedAt, saved?.status, saved?.sentAt]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // ── Copy a monthly request to another month (then edit and save) ──
+  const [copyDlg, setCopyDlg] = useState<{ src: PpeRequest; month: string } | null>(null);
+  const [pendingCopy, setPendingCopy] = useState<{ src: PpeRequest; month: string } | null>(null);
+  const freeMonth = (m: string) => { let x = m; for (let i = 0; i < 24 && reqs.some(r => r.type === 'Monthly' && r.month === x); i++) x = addMonth(x, 1); return x; };
+  const lastMonthly = () => reqs.filter(r => r.type === 'Monthly').sort((a, b) => b.month.localeCompare(a.month))[0];
+  const openCopy = (src: PpeRequest) => setCopyDlg({ src, month: freeMonth(addMonth(src.month, 1)) });
+  const doCopy = () => { if (!copyDlg) return;
+    const ex = reqs.find(r => r.type === 'Monthly' && r.month === copyDlg.month);
+    if (ex) return alert(`${monthLabel(copyDlg.month)} already has a request (${ex.requestNo}). Open it, or choose another month.`);
+    setPendingCopy(copyDlg); setMonth(copyDlg.month); setTab('monthly'); setCopyDlg(null); };
+  useEffect(() => {
+    if (loading || !pendingCopy || pendingCopy.month !== month || saved) return;
+    const src = pendingCopy.src;
+    const lines: PpeLine[] = people.map(e => { const l = src.lines.find(x => x.empId === e.empId);
+      return { ...e, shoeSize: l?.shoeSize || '', coverallSize: l?.coverallSize || '', gloveSize: l?.gloveSize || '', remarks: '',
+        qty: Object.fromEntries(Object.entries(l?.qty || {}).filter(([id, q]) => Number(q) > 0 && active.some(a => a.id === id))) as Record<string, number> }; });
+    setDraft({ id: '', requestNo: '(new)', type: 'Monthly', month, items: snapItems(), lines, projLines: [], notes: src.notes || '', status: 'Draft', sentTo: '', sentCc: '', receivedAt: '', createdBy: '', history: [], createdAt: '', updatedAt: '' });
+    setDirty(true); setPendingCopy(null);
+  }, [loading, month, pendingCopy, saved?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const startMonth = (mode: 'standard' | 'suggest' | 'copy' | 'blank') => {
     setDraft({ id: '', requestNo: '(new)', type: 'Monthly', month, items: snapItems(), lines: buildLines(mode), projLines: [], notes: '', status: 'Draft', sentTo: '', sentCc: '', receivedAt: '', createdBy: '', history: [], createdAt: '', updatedAt: '' });
     setDirty(true);
@@ -304,7 +323,7 @@ export default function PpeRequests() {
 
   const pendingN = indiv.filter(r => r.status === 'Pending').length;
   const tabs: [Tab, string, React.ReactNode][] = [['store', 'PPE stock', <Package size={14}/>], ['individual', `Employee PPE requests${isManager && pendingN ? ` (${pendingN})` : ''}`, <UserPlus size={14}/>], ['project', 'Project PPE requests', <Briefcase size={14}/>],
-    ['monthly', 'Monthly PPE', <CalendarDays size={14}/>], ['master', 'PPE master list', <ListChecks size={14}/>], ['report', 'Report', <BarChart3 size={14}/>],
+    ['master', 'PPE master list', <ListChecks size={14}/>], ['report', 'Report', <BarChart3 size={14}/>],
     ['history', 'Monthly / project requests', <History size={14}/>]];
   const projects = reqs.filter(r => r.type === 'Project');
 
@@ -338,6 +357,7 @@ export default function PpeRequests() {
       : tab === 'monthly' ? (
         <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid #E5E7EB', flexWrap: 'wrap' }}>
+            <button onClick={() => setTab('history')} style={btn('#fff', '#E2E8F0', '#475569')}>‹ Monthly / project requests</button>
             <button onClick={() => setMonth(addMonth(month, -1))} style={btn('#fff', '#E2E8F0', '#475569')}>‹</button>
             <input type="month" value={month} onChange={e => e.target.value && setMonth(e.target.value)} style={{ ...inp, width: 160 }}/>
             <button onClick={() => setMonth(addMonth(month, 1))} style={btn('#fff', '#E2E8F0', '#475569')}>›</button>
@@ -530,6 +550,15 @@ export default function PpeRequests() {
         </div>
       ) : (
         <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', borderBottom: '1px solid #E5E7EB', flexWrap: 'wrap' }}>
+            <div style={{ fontWeight: 800, color: '#1E293B' }}>Monthly / project requests to Safety</div>
+            <span style={{ fontSize: 12, color: '#94A3B8' }}>{reqs.filter(r => r.type === 'Monthly').length} monthly · {reqs.filter(r => r.type === 'Project').length} project</span>
+            {isManager && <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+              {lastMonthly() && <button onClick={() => openCopy(lastMonthly()!)} style={btn('#fff', '#C7D2FE', '#4338CA')}><Copy size={13}/> Copy last month ({monthLabel(lastMonthly()!.month)})</button>}
+              <button onClick={() => { setMonth(freeMonth(lastMonthly() ? addMonth(lastMonthly()!.month, 1) : thisMonth())); setTab('monthly'); }} style={btn('#2563EB', '#2563EB', '#fff')}><Plus size={13}/> New monthly request</button>
+              <button onClick={() => { setTab('project'); newProject(); }} style={btn('#fff', '#E2E8F0', '#334155')}><Plus size={13}/> New project request</button>
+            </div>}
+          </div>
           <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 900 }}>
             <thead><tr><th>Ref</th><th>Type</th><th>For</th><th>Quantity</th><th>Status</th><th>Sent</th><th>Actions</th></tr></thead>
             <tbody>
@@ -543,6 +572,7 @@ export default function PpeRequests() {
                   <td style={{ fontSize: 11, color: '#64748B' }}>{r.sentAt ? <>{fmtDT(r.sentAt)}<div>{r.sentTo}</div></> : '—'}{r.receivedAt && <div style={{ color: '#15803D' }}>received {fmtD(r.receivedAt)}{(() => { const x = receivedSummary(r, items, txns); return x.received ? ` · ${x.received} of ${x.requested} pcs` : ''; })()}</div>}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <button onClick={() => { if (r.type === 'Monthly') { setMonth(r.month); setTab('monthly'); } else openProject(r); }} style={btn('#fff', '#E2E8F0', '#334155')}>Open</button>{' '}
+                    {isManager && r.type === 'Monthly' && <><button onClick={() => openCopy(r)} title="Copy to another month, then change and save" style={btn('#fff', '#C7D2FE', '#4338CA')}><Copy size={12}/> Copy</button>{' '}</>}
                     <button onClick={() => downloadPdf(r)} style={btn('#fff', '#E2E8F0', '#334155')}><FileDown size={12}/></button>{' '}
                     <button onClick={() => setRecId(r.id)} style={btn('#fff', '#E2E8F0', '#334155')} title="Requested / received / not supplied / balance, deliveries"><History size={12}/> Record</button>{' '}
                     {isManager && canReceive(r, txns) && openBal(r) > 0 && <><button onClick={() => setRcv({ r, mode: 'full' })} style={btn('#15803D', '#15803D', '#fff')} title="Everything arrived — add all balance to stock">Fully received</button>{' '}
@@ -626,6 +656,13 @@ export default function PpeRequests() {
         </div>
       ), <><button className="btn-secondary" onClick={() => setEdit(null)} style={{ fontSize: 13 }}>Cancel</button><button className="btn-primary" disabled={saving} onClick={saveItem} style={{ fontSize: 13 }}>{saving ? 'Saving…' : 'Save'}</button></>)}
 
+      {copyDlg && modal(() => setCopyDlg(null), 460, `Copy ${copyDlg.src.requestNo} (${monthLabel(copyDlg.src.month)})`, (
+        <div style={{ display: 'grid', gap: 10 }}>
+          <label><span style={lbl}>Copy to month *</span><input type="month" style={inp} value={copyDlg.month} onChange={e => e.target.value && setCopyDlg(c => c && { ...c, month: e.target.value })}/></label>
+          {reqs.some(r => r.type === 'Monthly' && r.month === copyDlg.month) && <div style={{ fontSize: 12, color: '#B91C1C' }}>{monthLabel(copyDlg.month)} already has a request — choose another month.</div>}
+          <div style={{ fontSize: 12, color: '#475569' }}>All quantities and sizes per employee are copied. New employees get an empty row; inactive items are left out. The copy opens for editing. Change what you need, then click <b>Save</b>.</div>
+        </div>
+      ), <><button className="btn-secondary" onClick={() => setCopyDlg(null)} style={{ fontSize: 13 }}>Cancel</button><button className="btn-primary" onClick={doCopy} style={{ fontSize: 13 }}><Copy size={13} style={{ verticalAlign: -2 }}/> Copy &amp; edit</button></>)}
       {rcv && <ReceiveModal key={`${rcv.r?.id || 'direct'}-${rcv.mode || 'full'}`} request={rcv.r} mode={rcv.mode} reqs={reqs} items={items} txns={txns} saving={saving} onClose={() => setRcv(null)} onSave={saveRcv}/>}
       {recId && (() => { const r = reqs.find(x => x.id === recId); return r ? <RequestRecordModal request={r} items={items} txns={txns} isManager={isManager} saving={saving} onClose={() => setRecId(null)}
         onReceive={mode => { setRecId(null); setRcv({ r, mode }); }} onUndoReject={rid => undoReject(r, rid)}/> : null; })()}
