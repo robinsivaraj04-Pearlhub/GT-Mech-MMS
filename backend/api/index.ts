@@ -11,7 +11,11 @@ let isConnected = false;
 
 async function connectDB() {
   if (isConnected) return;
-  await mongoose.connect(process.env.MONGO_URI!, { family: 4 });
+  await mongoose.connect(process.env.MONGO_URI!, {
+    family: 4,
+    serverSelectionTimeoutMS: 8000,
+    connectTimeoutMS: 8000,
+  });
   await seedUsers();
   isConnected = true;
 }
