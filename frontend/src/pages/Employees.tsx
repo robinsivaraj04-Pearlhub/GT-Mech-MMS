@@ -26,8 +26,18 @@ const STATUS_LABEL: Record<string, string> = {
 };
 const DEPT_COLOR = ['#3b82f6', '#8b5cf6', '#22c55e', '#f59e0b', '#ef4444'];
 
+const MECH_DESIGNATIONS = [
+  'Manager', 'Deputy Manager', 'Shift Engineer', 'General Engineer',
+  'Junior Engineer', 'Supervisor', 'Technician', 'Apprentice',
+];
+const MECH_DEPARTMENTS = [
+  'Mechanical & Utility', 'Production', 'Quality', 'HSE / Safety',
+  'Administration', 'Finance', 'HR', 'Other',
+];
+const GRADES = ['G10', 'G9', 'G8', 'G7', 'G6', 'G5', 'G4', 'G3', 'G2'];
+
 const BLANK_EMP_FORM = {
-  name: '', empId: '', designation: '', department: 'Electrical & Instrumentation',
+  name: '', empId: '', designation: '', department: 'Mechanical & Utility',
   section: '', reportingManager: '', employeeType: 'Permanent', grade: '',
   nationality: 'Indian', gender: 'Male', dateOfBirth: '', bloodGroup: '',
   maritalStatus: 'Single', indiaPhone: '', uaePhone: '', companyPhone: '',
@@ -90,8 +100,8 @@ function totalExp(prevYears: number, joinDate: string, endDate?: string): string
   return m === 0 ? `${y}y` : `${y}y ${m}m`;
 }
 
-const lbl: React.CSSProperties = { fontSize: 11, color: '#64748b', display: 'block', marginBottom: 4 };
-const inp: React.CSSProperties = { width: '100%', padding: '8px 10px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 7, color: '#1e293b', fontSize: 12, outline: 'none', boxSizing: 'border-box', colorScheme: 'dark' };
+const lbl: React.CSSProperties = { fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 5, textTransform: 'uppercase', letterSpacing: 0.4 };
+const inp: React.CSSProperties = { width: '100%', padding: '10px 12px', background: '#ffffff', border: '1.5px solid #cbd5e1', borderRadius: 6, color: '#1e293b', fontSize: 13, outline: 'none', boxSizing: 'border-box' };
 
 function FRow({ label, field, form, setFn, type = 'text', options }: {
   label: string; field: string; form: Record<string, any>;
@@ -934,60 +944,90 @@ export default function Employees() {
 
       {/* ── ADD EMPLOYEE MODAL ── */}
       {showAddEmp && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 20 }}>
-          <div className="glass-card" style={{ width: '100%', maxWidth: 760, maxHeight: '94vh', overflowY: 'auto', padding: 28, position: 'relative' }}>
-            <button onClick={() => setShowAddEmp(false)} style={{ position: 'absolute', top: 16, right: 16, background: 'none', border: 'none', color: '#64748b', cursor: 'pointer' }}><X size={18} /></button>
-            <div style={{ fontSize: 15, fontWeight: 700, color: '#1e293b', marginBottom: 20 }}>Add New Employee</div>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
+          <div style={{ width: '100%', maxWidth: 820, maxHeight: '95vh', overflowY: 'auto', background: '#f8fafc', borderRadius: 12, boxShadow: '0 20px 60px rgba(0,0,0,0.4)', position: 'relative' }}>
 
-            {/* Basic Info */}
-            <div style={{ fontSize: 11, color: '#3b82f6', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 10 }}>Basic Information</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginBottom: 18 }}>
-              <FRow label="Full Name *" field="name" form={empForm} setFn={setEF} />
-              <FRow label="Employee ID" field="empId" form={empForm} setFn={setEF} />
-              <FRow label="Department *" field="department" form={empForm} setFn={setEF} options={['Electrical & Instrumentation', 'IT']} />
-              <FRow label="Designation *" field="designation" form={empForm} setFn={setEF} />
-              <FRow label="Section" field="section" form={empForm} setFn={setEF} />
-              <FRow label="Reporting Manager" field="reportingManager" form={empForm} setFn={setEF} />
-              <FRow label="Employee Type" field="employeeType" form={empForm} setFn={setEF} options={['Permanent', 'Contract', 'Casual', 'Trainee']} />
-              <FRow label="Grade" field="grade" form={empForm} setFn={setEF} />
-              <FRow label="Joining Date" field="joiningDate" form={empForm} setFn={setEF} type="date" />
-              <FRow label="Years of Experience" field="yearsOfExperience" form={empForm} setFn={setEF} type="number" />
-              <FRow label="Nationality" field="nationality" form={empForm} setFn={setEF} options={['Indian', 'Emirati', 'Pakistani', 'Filipino', 'Bangladeshi', 'Other']} />
-              <FRow label="Gender" field="gender" form={empForm} setFn={setEF} options={['Male', 'Female']} />
-              <FRow label="Date of Birth" field="dateOfBirth" form={empForm} setFn={setEF} type="date" />
-              <FRow label="Blood Group" field="bloodGroup" form={empForm} setFn={setEF} options={['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']} />
-              <FRow label="Marital Status" field="maritalStatus" form={empForm} setFn={setEF} options={['Single', 'Married', 'Divorced', 'Widowed']} />
+            {/* Modal Header */}
+            <div style={{ background: 'linear-gradient(135deg,#1e40af,#3b82f6)', padding: '18px 24px', borderRadius: '12px 12px 0 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <UserPlus size={18} color="white" />
+                <span style={{ fontSize: 16, fontWeight: 700, color: 'white' }}>Add New Employee</span>
+              </div>
+              <button onClick={() => setShowAddEmp(false)} style={{ background: 'rgba(255,255,255,0.2)', border: 'none', borderRadius: 6, color: 'white', cursor: 'pointer', padding: '4px 8px', display: 'flex' }}><X size={16} /></button>
             </div>
 
-            {/* Contact */}
-            <div style={{ fontSize: 11, color: '#3b82f6', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 10 }}>Contact Information</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginBottom: 18 }}>
-              <FRow label="India Phone" field="indiaPhone" form={empForm} setFn={setEF} />
-              <FRow label="UAE Phone" field="uaePhone" form={empForm} setFn={setEF} />
-              <FRow label="Company Phone" field="companyPhone" form={empForm} setFn={setEF} />
-              <FRow label="Personal Email" field="personalEmail" form={empForm} setFn={setEF} type="email" />
-              <FRow label="Company Email" field="companyEmail" form={empForm} setFn={setEF} type="email" />
-            </div>
+            <div style={{ padding: '20px 24px' }}>
+              {/* ── BASIC INFORMATION ── */}
+              <div style={{ background: '#fff', border: '1.5px solid #e2e8f0', borderRadius: 10, padding: 18, marginBottom: 16 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: '#2563eb', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ width: 3, height: 14, background: '#3b82f6', borderRadius: 2 }} /> Basic Information
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+                  <FRow label="Full Name *" field="name" form={empForm} setFn={setEF} />
+                  <FRow label="Employee ID" field="empId" form={empForm} setFn={setEF} />
+                  <FRow label="Department *" field="department" form={empForm} setFn={setEF} options={MECH_DEPARTMENTS} />
+                  <FRow label="Designation *" field="designation" form={empForm} setFn={setEF} options={['', ...MECH_DESIGNATIONS]} />
+                  <FRow label="Grade" field="grade" form={empForm} setFn={setEF} options={['', ...GRADES]} />
+                  <FRow label="Employee Type" field="employeeType" form={empForm} setFn={setEF} options={['Permanent', 'Contract', 'Casual', 'Trainee']} />
+                  <FRow label="Section" field="section" form={empForm} setFn={setEF} />
+                  <FRow label="Reporting Manager" field="reportingManager" form={empForm} setFn={setEF} />
+                  <FRow label="Joining Date" field="joiningDate" form={empForm} setFn={setEF} type="date" />
+                  <FRow label="Years of Experience" field="yearsOfExperience" form={empForm} setFn={setEF} type="number" />
+                </div>
+              </div>
 
-            {/* Address */}
-            <div style={{ fontSize: 11, color: '#3b82f6', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 10 }}>Address</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 18 }}>
-              <FRow label="Current Address (UAE)" field="currentAddress" form={empForm} setFn={setEF} />
-              <FRow label="Permanent Address (India)" field="permanentAddress" form={empForm} setFn={setEF} />
-              <FRow label="Emergency Contact Person" field="emergencyContactPerson" form={empForm} setFn={setEF} />
-              <FRow label="Emergency Contact Number" field="emergencyContactNumber" form={empForm} setFn={setEF} />
-            </div>
+              {/* ── PERSONAL INFORMATION ── */}
+              <div style={{ background: '#fff', border: '1.5px solid #e2e8f0', borderRadius: 10, padding: 18, marginBottom: 16 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: '#2563eb', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ width: 3, height: 14, background: '#3b82f6', borderRadius: 2 }} /> Personal Information
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+                  <FRow label="Nationality" field="nationality" form={empForm} setFn={setEF} options={['Indian', 'Emirati', 'Pakistani', 'Filipino', 'Bangladeshi', 'Other']} />
+                  <FRow label="Gender" field="gender" form={empForm} setFn={setEF} options={['Male', 'Female']} />
+                  <FRow label="Date of Birth" field="dateOfBirth" form={empForm} setFn={setEF} type="date" />
+                  <FRow label="Blood Group" field="bloodGroup" form={empForm} setFn={setEF} options={['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']} />
+                  <FRow label="Marital Status" field="maritalStatus" form={empForm} setFn={setEF} options={['Single', 'Married', 'Divorced', 'Widowed']} />
+                </div>
+              </div>
 
+              {/* ── CONTACT INFORMATION ── */}
+              <div style={{ background: '#fff', border: '1.5px solid #e2e8f0', borderRadius: 10, padding: 18, marginBottom: 16 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: '#2563eb', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ width: 3, height: 14, background: '#3b82f6', borderRadius: 2 }} /> Contact Information
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+                  <FRow label="India Phone" field="indiaPhone" form={empForm} setFn={setEF} />
+                  <FRow label="UAE Phone" field="uaePhone" form={empForm} setFn={setEF} />
+                  <FRow label="Company Phone" field="companyPhone" form={empForm} setFn={setEF} />
+                  <FRow label="Personal Email" field="personalEmail" form={empForm} setFn={setEF} type="email" />
+                  <FRow label="Company Email" field="companyEmail" form={empForm} setFn={setEF} type="email" />
+                </div>
+              </div>
 
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-              <button onClick={() => setShowAddEmp(false)} className="btn-secondary" style={{ fontSize: 12 }}>Cancel</button>
-              <button
-                onClick={handleAddEmployee}
-                className="btn-primary"
-                style={{ fontSize: 12, opacity: (!empForm.name.trim() || !empForm.designation.trim()) ? 0.5 : 1 }}
-              >
-                <Plus size={13} /> Add Employee
-              </button>
+              {/* ── ADDRESS ── */}
+              <div style={{ background: '#fff', border: '1.5px solid #e2e8f0', borderRadius: 10, padding: 18, marginBottom: 20 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: '#2563eb', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ width: 3, height: 14, background: '#3b82f6', borderRadius: 2 }} /> Address & Emergency Contact
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+                  <FRow label="Current Address (UAE)" field="currentAddress" form={empForm} setFn={setEF} />
+                  <FRow label="Permanent Address (India)" field="permanentAddress" form={empForm} setFn={setEF} />
+                  <FRow label="Emergency Contact Person" field="emergencyContactPerson" form={empForm} setFn={setEF} />
+                  <FRow label="Emergency Contact Number" field="emergencyContactNumber" form={empForm} setFn={setEF} />
+                </div>
+              </div>
+
+              {/* Footer buttons */}
+              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+                <button onClick={() => setShowAddEmp(false)} style={{ padding: '10px 22px', fontSize: 13, background: '#f1f5f9', border: '1.5px solid #cbd5e1', borderRadius: 8, color: '#475569', cursor: 'pointer', fontWeight: 600 }}>Cancel</button>
+                <button
+                  onClick={handleAddEmployee}
+                  style={{ padding: '10px 24px', fontSize: 13, background: (!empForm.name.trim() || !empForm.designation.trim()) ? '#93c5fd' : '#2563eb', border: 'none', borderRadius: 8, color: 'white', cursor: (!empForm.name.trim() || !empForm.designation.trim()) ? 'not-allowed' : 'pointer', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}
+                  disabled={!empForm.name.trim() || !empForm.designation.trim()}
+                >
+                  <Plus size={14} /> Add Employee
+                </button>
+              </div>
             </div>
           </div>
         </div>
