@@ -3,34 +3,30 @@ import OrgPosition from '../models/OrgPosition';
 
 const router = Router();
 
-// ── Default M&U Department Structure ──────────────────────────────────────────
-// Hierarchy: Manager → Deputy Manager → [Gen M&U | Auto | IT | SE-A | SE-B | SE-C | Reliving]
-//            All 4 Shift Engineers report DIRECTLY to Deputy Manager.
-//            General M&U, Automation, IT Engineers are leaf nodes (no subordinates).
+// ── Default Mechanical Department Structure ───────────────────────────────────
+// Hierarchy: Manager → Deputy Manager → Shift Engineers (A/B/C/General)
+//            → Junior Engineers → Technicians
+// All positions start vacant (pending) — assign names via the Edit Structure UI.
 const SEED_POSITIONS = [
   // Level 0
-  { posId:'p01', parentId:null,  role:'E & I, IT Manager',          team:'', personName:'Mr. Sathish Venmani', urgent:false, sortOrder:0, roleCategory:'Manager',             recruitmentStatus:'joined'        },
+  { posId:'p01', parentId:null,  role:'Mechanical Manager',       team:'', personName:'', urgent:true,  sortOrder:0, roleCategory:'Manager',        recruitmentStatus:'pending' },
   // Level 1
-  { posId:'p02', parentId:'p01', role:'E & I, Deputy Manager',      team:'', personName:'Mr. Rabin Sivaraj',   urgent:false, sortOrder:0, roleCategory:'Dy Manager',           recruitmentStatus:'joined'        },
-  // Level 2 — Engineer roles (leaf nodes, no subordinates)
-  { posId:'p03', parentId:'p02', role:'General E & I Engineer',     team:'', personName:'',                    urgent:false, sortOrder:0, roleCategory:'General M&U Engineer', recruitmentStatus:'pending'       },
-  { posId:'p14', parentId:'p02', role:'Automation Engineer',        team:'', personName:'',                    urgent:false, sortOrder:1, roleCategory:'Automation Engineer',   recruitmentStatus:'pending'       },
-  { posId:'p17', parentId:'p02', role:'IT Engineer',                team:'', personName:'Mr. Castero',          urgent:false, sortOrder:2, roleCategory:'IT Engineer',           recruitmentStatus:'joined'        },
-  // Level 2 — Four Shift Engineers, all reporting directly to Deputy Manager
-  { posId:'p04', parentId:'p02', role:'Shift Engineer',             team:'Team A',    personName:'Mr. Praveen Kumar',         urgent:false, sortOrder:3, roleCategory:'Shift Engineer', recruitmentStatus:'joined'        },
-  { posId:'p07', parentId:'p02', role:'Shift Engineer',             team:'Team B',    personName:'Mr. Hari Krishna',          urgent:false, sortOrder:4, roleCategory:'Shift Engineer', recruitmentStatus:'joined'        },
-  { posId:'p10', parentId:'p02', role:'Shift Engineer',             team:'Team C',    personName:'Mr. Arun',                  urgent:false, sortOrder:5, roleCategory:'Shift Engineer', recruitmentStatus:'joined'        },
-  { posId:'p13', parentId:'p02', role:'Reliving Shift Engineer',    team:'',          personName:'',                          urgent:true,  sortOrder:6, roleCategory:'Shift Engineer', recruitmentStatus:'ready_to_join' },
-  // Level 3 — Sub-roles under each Shift Engineer
-  { posId:'p05', parentId:'p04', role:'Junior Shift Engineer',      team:'Team A', personName:'Mr. Vivek Surendra Singh', urgent:false, sortOrder:0, roleCategory:'Junior Engineer', recruitmentStatus:'joined'  },
-  { posId:'p08', parentId:'p07', role:'Junior Shift Engineer',      team:'Team B', personName:'Mr. Mohit Thalaviya',      urgent:false, sortOrder:0, roleCategory:'Junior Engineer', recruitmentStatus:'joined'  },
-  { posId:'p11', parentId:'p10', role:'Junior Shift Engineer',      team:'Team C', personName:'Mr. Aniket',               urgent:false, sortOrder:0, roleCategory:'Junior Engineer', recruitmentStatus:'joined'  },
-  { posId:'p15', parentId:'p13', role:'Team Member',                team:'Reliving', personName:'',                       urgent:false, sortOrder:0, roleCategory:'Technician',      recruitmentStatus:'pending' },
-  // Level 4 — Team Members
-  { posId:'p06', parentId:'p05', role:'Team Member', team:'Team A',   personName:'Mr. Krishna', urgent:false, sortOrder:0, roleCategory:'Technician', recruitmentStatus:'joined'  },
-  { posId:'p09', parentId:'p08', role:'Team Member', team:'Team B',   personName:'Mr. Rajan',   urgent:false, sortOrder:0, roleCategory:'Technician', recruitmentStatus:'joined'  },
-  { posId:'p12', parentId:'p11', role:'Team Member', team:'Team C',   personName:'',            urgent:false, sortOrder:0, roleCategory:'Technician', recruitmentStatus:'pending' },
-  { posId:'p16', parentId:'p15', role:'Team Member', team:'Reliving', personName:'',            urgent:false, sortOrder:0, roleCategory:'Technician', recruitmentStatus:'pending' },
+  { posId:'p02', parentId:'p01', role:'Mechanical Deputy Manager',team:'', personName:'', urgent:true,  sortOrder:0, roleCategory:'Dy Manager',     recruitmentStatus:'pending' },
+  // Level 2 — Shift Engineers reporting to Deputy Manager
+  { posId:'p04', parentId:'p02', role:'Shift Engineer', team:'Team A', personName:'', urgent:false, sortOrder:0, roleCategory:'Shift Engineer', recruitmentStatus:'pending' },
+  { posId:'p07', parentId:'p02', role:'Shift Engineer', team:'Team B', personName:'', urgent:false, sortOrder:1, roleCategory:'Shift Engineer', recruitmentStatus:'pending' },
+  { posId:'p10', parentId:'p02', role:'Shift Engineer', team:'Team C', personName:'', urgent:false, sortOrder:2, roleCategory:'Shift Engineer', recruitmentStatus:'pending' },
+  { posId:'p13', parentId:'p02', role:'Shift Engineer', team:'General',personName:'', urgent:false, sortOrder:3, roleCategory:'Shift Engineer', recruitmentStatus:'pending' },
+  // Level 3 — Junior Engineers under each Shift Engineer
+  { posId:'p05', parentId:'p04', role:'Junior Engineer', team:'Team A', personName:'', urgent:false, sortOrder:0, roleCategory:'Junior Engineer', recruitmentStatus:'pending' },
+  { posId:'p08', parentId:'p07', role:'Junior Engineer', team:'Team B', personName:'', urgent:false, sortOrder:0, roleCategory:'Junior Engineer', recruitmentStatus:'pending' },
+  { posId:'p11', parentId:'p10', role:'Junior Engineer', team:'Team C', personName:'', urgent:false, sortOrder:0, roleCategory:'Junior Engineer', recruitmentStatus:'pending' },
+  // Level 4 — Technicians
+  { posId:'p06', parentId:'p05', role:'Technician', team:'Team A', personName:'', urgent:false, sortOrder:0, roleCategory:'Technician', recruitmentStatus:'pending' },
+  { posId:'p09', parentId:'p08', role:'Technician', team:'Team B', personName:'', urgent:false, sortOrder:0, roleCategory:'Technician', recruitmentStatus:'pending' },
+  { posId:'p12', parentId:'p11', role:'Technician', team:'Team C', personName:'', urgent:false, sortOrder:0, roleCategory:'Technician', recruitmentStatus:'pending' },
+  { posId:'p15', parentId:'p04', role:'Technician', team:'Team A', personName:'', urgent:false, sortOrder:1, roleCategory:'Technician', recruitmentStatus:'pending' },
+  { posId:'p16', parentId:'p07', role:'Technician', team:'Team B', personName:'', urgent:false, sortOrder:1, roleCategory:'Technician', recruitmentStatus:'pending' },
 ];
 
 // GET all positions
