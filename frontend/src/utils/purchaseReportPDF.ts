@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { STATUS_FLOW, STATUS_XLS, STATUS_WEB, normaliseStatus, isRejected, statusLabel } from '../config/purchaseStatus';
-import { analyse, stageCells, fmt, days, type Rec } from '../components/PurchaseStatusHistory';
+import { analyse, columnCells, COLS, fmt, days, type Rec, type ColCell } from '../components/PurchaseStatusHistory';
 import { COMPANY_NAME, COMPANY_LOC, DEPT_NAME } from '../config/dept';
 
 // PDF for the purchase team: Pending Purchase list, then the Pending Purchase
@@ -162,12 +162,12 @@ export async function exportPurchaseReportPDF(all: ReportRecord[]) {
   doc.addPage();
   y = 16;
   section('2. Pending Purchase History', 'Date each step was reached; "+N d" = days since the previous step. Current = step reached before history tracking started. Nil = not reached yet.');
-  const cellText = (c: ReturnType<typeof stageCells>[number]) =>
-    c.kind === 'date' ? `${fmt(c.date)}${c.gap !== null ? `\n+${c.gap} d` : ''}` : c.kind === 'current' ? 'Current\n(no date)' : c.kind === 'done' ? 'Done' : NIL;
-  const histCells = pending.map(p => stageCells(p.a));
+  const cellText = (c: ColCell) =>
+    c.kind === 'date' ? `${fmt(c.date)}${c.gap !== null ? `\n+${c.gap} d` : ''}${c.note ? `\n${c.note}` : ''}` : c.kind === 'current' ? `Current\n(no date)${c.note ? `\n${c.note}` : ''}` : c.kind === 'done' ? 'Done' : NIL;
+  const histCells = pending.map(p => columnCells(p.a));   // Technical Review (steps 3 + 4) in one column
   autoTable(doc, {
     startY: y, margin: { left: M, right: M, top: 14, bottom: 14 }, rowPageBreak: 'avoid',   // keep rows whole; leave room for the footer
-    head: [['Sl.', 'Item / PR No.', ...STATUS_FLOW.map((_, i) => `Step ${i + 1}\n${SHORT[i]}`), 'Days Open']],
+    head: [['Sl.', 'Item / PR No.', ...COLS.map((c, i) => `Step ${i + 1}\n${c.label}`), 'Days Open']],
     body: pending.map(({ r, a }, i) => [
       String(slOf.get(r.id) ?? i + 1), `${or(r.itemDescription)}\n${or(r.prNumber)}`,
       ...histCells[i].map(cellText),
@@ -176,15 +176,15 @@ export async function exportPurchaseReportPDF(all: ReportRecord[]) {
     theme: 'grid',
     headStyles: { fillColor: [30, 58, 95], textColor: 255, fontSize: 7, halign: 'center', valign: 'middle' },
     bodyStyles: { fontSize: 7.5, halign: 'center', valign: 'middle', textColor: [30, 41, 59], minCellHeight: 9.5, cellPadding: 1.2 },
-    columnStyles: { 0: { cellWidth: 9 }, 1: { cellWidth: 62, halign: 'left' }, 9: { cellWidth: 17, fontStyle: 'bold', textColor: [180, 83, 9] } },
+    columnStyles: { 0: { cellWidth: 9 }, 1: { cellWidth: 62, halign: 'left' }, [COLS.length + 2]: { cellWidth: 17, fontStyle: 'bold', textColor: [180, 83, 9] } },
     didParseCell: d => {
       const k = d.column.index - 2;           // step index
-      if (d.section === 'head' && k >= 0 && k < STATUS_FLOW.length) {
-        d.cell.styles.fillColor = hex(STATUS_XLS[STATUS_FLOW[k]]);
+      if (d.section === 'head' && k >= 0 && k < COLS.length) {
+        d.cell.styles.fillColor = hex(STATUS_XLS[COLS[k].steps[COLS[k].steps.length - 1]]);
       }
-      if (d.section !== 'body' || k < 0 || k >= STATUS_FLOW.length) return;
+      if (d.section !== 'body' || k < 0 || k >= COLS.length) return;
       const c = histCells[d.row.index][k];
-      const col = hex(STATUS_XLS[STATUS_FLOW[k]]);
+      const col = hex(STATUS_XLS[c.colorStep]);
       if ((c.kind === 'date' && c.current) || c.kind === 'current') {
         d.cell.styles.fillColor = col; d.cell.styles.textColor = [255, 255, 255]; d.cell.styles.fontStyle = 'bold';
       } else if (c.kind === 'date') {
