@@ -55,17 +55,6 @@ const navItems: NavItem[] = [
       { label: 'Spare Consumption', path: '/spare-consumption', icon: <TrendingUp size={14} /> },
     ],
   },
-  {
-    label: 'E&I Load Card', icon: <Zap size={16} />,
-    children: [
-      { label: 'Area Load Card',    path: '/energy',  icon: <Gauge size={14} /> },
-      { label: 'Consumption & Costing', path: '/energy/consumption', icon: <TrendingUp size={14} /> },
-      { label: 'HV Load Card',      path: '/energy/hv-load', icon: <Zap size={14} /> },
-      { label: 'LV Load Card',      path: '/energy/lv-load', icon: <Building size={14} /> },
-      { label: 'Electrical BOM',    path: '/energy/bom',     icon: <ClipboardList size={14} /> },
-      { label: 'Utility Monitoring',path: '/utility', icon: <Activity size={14} /> },
-    ],
-  },
   { label: 'Projects',     icon: <Building size={16} />, path: '/projects' },
   {
     label: 'Safety',       icon: <Shield size={16} />,
@@ -198,10 +187,10 @@ export default function Sidebar({ collapsed, onToggle, isMobile, mobileOpen }: S
         flexShrink: 0,
       }}>
         {collapsed ? (
-          <div style={{ width: 36, height: 36, borderRadius: 10, background: 'rgba(255,255,255,0.18)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18 }}>⚡</div>
+          <div style={{ width: 36, height: 36, borderRadius: 10, background: 'rgba(255,255,255,0.18)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18 }}>🔧</div>
         ) : (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
-            <div style={{ width: 36, height: 36, borderRadius: 10, background: 'rgba(255,255,255,0.18)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, flexShrink: 0 }}>⚡</div>
+            <div style={{ width: 36, height: 36, borderRadius: 10, background: 'rgba(255,255,255,0.18)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, flexShrink: 0 }}>🔧</div>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 13, fontWeight: 900, color: '#FFFFFF', letterSpacing: 0.5 }}>MMS</div>
               <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.6)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{DEPT_NAME} Maintenance</div>
@@ -308,7 +297,7 @@ export default function Sidebar({ collapsed, onToggle, isMobile, mobileOpen }: S
       {/* Version */}
       {!collapsed && (
         <div style={{ padding: '10px 14px', borderTop: '1px solid #F1F5F9', fontSize: 10, color: '#9CA3AF', textAlign: 'center', background: '#FAFAFA', flexShrink: 0 }}>
-          MMS v2.0.0 — E&amp;I Dept.
+          MMS v2.0.0 — Mech. Dept.
         </div>
       )}
     </aside>
