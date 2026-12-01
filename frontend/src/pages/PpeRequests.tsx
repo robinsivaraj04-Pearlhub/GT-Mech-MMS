@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { HardHat, CalendarDays, Briefcase, ListChecks, History, FileDown, Send, Save, Wand2, Copy, Plus, Trash2, X, CheckCircle2, Mail, BarChart3, UserPlus, BookmarkCheck, Download } from 'lucide-react';
+import { HardHat, CalendarDays, Briefcase, ListChecks, History, FileDown, Send, Save, Wand2, Copy, Plus, Trash2, X, Mail, BarChart3, UserPlus, BookmarkCheck, Download, Package, PackagePlus, PackageMinus } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
@@ -7,13 +7,14 @@ import { useEmployees } from '../context/EmployeeContext';
 import { byHierarchy } from '../utils/designationRank';
 import { DEPT_NAME } from '../config/dept';
 import { PPE_CATEGORIES, PPE_UNITS, PROJECT_PER, SIZE_TYPES, monthLabel, monthsBetween, projectDays, projectQtyOf, ruleText, everyText,
-  GENERAL_ID, GENERAL_LINE, PPE_REASONS, REASON_NEEDS_DETAILS, type PpeItem, type PpeLine, type PpeProjLine, type PpeRequest, type PpeIndividual } from '../config/ppe';
+  GENERAL_ID, GENERAL_LINE, PPE_REASONS, REASON_NEEDS_DETAILS, type PpeItem, type PpeLine, type PpeProjLine, type PpeRequest, type PpeIndividual, type PpeStockTxn, stockKey } from '../config/ppe';
 import { buildPpePdf, ppeFileName } from '../utils/ppePDF';
+import { PpeStoreTab, ReceiveModal, IssueModal, AdjustModal, balancesOf, canReceive, receivedSummary } from '../components/ppe/PpeStore';
 
 // Safety → PPE Requests: PPE master list for E&I, monthly PPE per employee, project PPE (manpower × duration),
 // PDF + e-mail to the Safety team.
 
-type Tab = 'monthly' | 'individual' | 'project' | 'report' | 'master' | 'history';
+type Tab = 'monthly' | 'individual' | 'store' | 'project' | 'report' | 'master' | 'history';
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const todayIso = () => iso(new Date());
 const thisMonth = () => todayIso().slice(0, 7);
@@ -21,11 +22,11 @@ const addMonth = (m: string, n: number) => { const [y, mo] = m.split('-').map(Nu
 const fmtD = (s?: string) => { if (!s) return '—'; const d = new Date(s.length === 10 ? s + 'T00:00:00' : s); return isNaN(d.getTime()) ? s : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }); };
 const fmtDT = (s?: string) => s ? new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 const nameOnly = (s: string) => (s || '').replace(/\s*\(.*\)$/, '');
-const STAT: Record<string, [string, string]> = { Draft: ['#F1F5F9', '#475569'], Sent: ['#DBEAFE', '#1D4ED8'], Received: ['#DCFCE7', '#15803D'] };
+const STAT: Record<string, [string, string]> = { Draft: ['#F1F5F9', '#475569'], Sent: ['#DBEAFE', '#1D4ED8'], 'Partly received': ['#FEF3C7', '#B45309'], Received: ['#DCFCE7', '#15803D'] };
 const LS_TO = 'ppe.safetyTo', LS_CC = 'ppe.safetyCc';
 const ls = (k: string) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
-const BLANK_ITEM: Omit<PpeItem, 'id'> = { name: '', category: 'Other', spec: '', unit: 'Nos', sized: false, sizeType: '', qtyPerIssue: 1, everyMonths: 0, projectQty: 0, projectPer: 'none', active: true, sortOrder: 0, remarks: '' };
+const BLANK_ITEM: Omit<PpeItem, 'id'> = { name: '', category: 'Other', spec: '', unit: 'Nos', sized: false, sizeType: '', qtyPerIssue: 1, everyMonths: 0, projectQty: 0, projectPer: 'none', active: true, sortOrder: 0, minStock: 0, remarks: '' };
 const BLANK_PROJ = { name: '', location: '', manpowerType: 'Own team', contractor: '', manpower: 1, startDate: '', endDate: '' };
 
 export default function PpeRequests() {
@@ -41,6 +42,7 @@ export default function PpeRequests() {
   const [reqs, setReqs] = useState<PpeRequest[]>([]);
   const [indiv, setIndiv] = useState<PpeIndividual[]>([]);
   const [standard, setStandard] = useState<{ lines: { empId: string; shoeSize: string; coverallSize: string; gloveSize: string; qty: Record<string, number> }[]; updatedBy?: string; updatedAt?: string }>({ lines: [] });
+  const [txns, setTxns] = useState<PpeStockTxn[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -48,8 +50,8 @@ export default function PpeRequests() {
   const load = async () => {
     setLoading(true); setError('');
     try {
-      const [i, r, n, st] = await Promise.all([apiFetch('/api/ppe/items'), apiFetch('/api/ppe/requests'), apiFetch('/api/ppe/individual').catch(() => []), apiFetch('/api/ppe/standard').catch(() => ({ lines: [] }))]);
-      setItems(i); setReqs(r); setIndiv(n); setStandard(st);
+      const [i, r, n, st, tx] = await Promise.all([apiFetch('/api/ppe/items'), apiFetch('/api/ppe/requests'), apiFetch('/api/ppe/individual').catch(() => []), apiFetch('/api/ppe/standard').catch(() => ({ lines: [] })), apiFetch('/api/ppe/stock').catch(() => [])]);
+      setItems(i); setReqs(r); setIndiv(n); setStandard(st); setTxns(tx);
     }
     catch (e: any) { setError(e?.message || 'Could not load PPE data'); }
     finally { setLoading(false); }
@@ -58,6 +60,23 @@ export default function PpeRequests() {
   const active = useMemo(() => items.filter(i => i.active), [items]);
   const call = async (fn: () => Promise<void>) => { setSaving(true); try { await fn(); } catch (e: any) { alert(e?.message || 'Could not save'); } finally { setSaving(false); } };
   const upsertReq = (r: PpeRequest) => setReqs(x => x.some(y => y.id === r.id) ? x.map(y => y.id === r.id ? r : y) : [r, ...x]);
+
+  // ── PPE store (department stock) ──
+  const [rcv, setRcv] = useState<{ r?: PpeRequest } | null>(null);
+  const [iss, setIss] = useState<{ r?: PpeRequest } | null>(null);
+  const [adj, setAdj] = useState(false);
+  const reloadStock = async () => setTxns(await apiFetch('/api/ppe/stock'));
+  const saveRcv = (body: any) => call(async () => {
+    const res = await apiFetch('/api/ppe/stock/receive', { method: 'POST', body: JSON.stringify(body) });
+    if (res.request) upsertReq(res.request);
+    await reloadStock(); setRcv(null);
+    alert(`${res.txnNo}: ${res.txns.reduce((s2: number, t: PpeStockTxn) => s2 + t.qty, 0)} pcs added to the PPE store${res.request ? ` — ${res.request.requestNo} is now “${res.request.status}”` : ''}.`);
+  });
+  const saveIss = (body: any) => call(async () => { const res = await apiFetch('/api/ppe/stock/issue', { method: 'POST', body: JSON.stringify(body) }); setTxns(res.txns); setIss(null); });
+  const saveAdj = (body: any) => call(async () => { await apiFetch('/api/ppe/stock/adjust', { method: 'POST', body: JSON.stringify(body) }); await reloadStock(); setAdj(false); });
+  const undoStock = (t: PpeStockTxn) => window.confirm(`Undo ${t.txnNo} (${t.kind === 'Receipt' ? 'receipt' : t.kind === 'Issue' ? 'issue' : 'correction'} of ${t.date})? All its lines are removed from the stock.${t.refType === 'individual' ? ' The employee request stays “Handed over”.' : ''}`) && call(async () => {
+    const res = await apiFetch(`/api/ppe/stock/${t.groupId}`, { method: 'DELETE' }); if (res.request) upsertReq(res.request); await reloadStock(); });
+  const stockBal = useMemo(() => balancesOf(txns), [txns]);
 
   // ── Monthly ──
   const [month, setMonth] = useState(thisMonth());
@@ -187,7 +206,6 @@ export default function PpeRequests() {
   });
   const mailto = (s: NonNullable<typeof send>) => `mailto:${encodeURIComponent(s.to)}?${new URLSearchParams({ ...(s.cc ? { cc: s.cc } : {}), subject: s.subject, body: `${s.message}\n\n(PDF attached: ${ppeFileName(s.r)})` }).toString().replace(/\+/g, '%20')}`;
   const markSent = (r: PpeRequest, to: string) => call(async () => { upsertReq(await apiFetch(`/api/ppe/requests/${r.id}/mark-sent`, { method: 'POST', body: JSON.stringify({ to }) })); setSend(null); });
-  const markReceived = (r: PpeRequest) => window.confirm(`Mark ${r.requestNo} as received from Safety (today)?`) && call(async () => { upsertReq(await apiFetch(`/api/ppe/requests/${r.id}/received`, { method: 'POST', body: JSON.stringify({ date: todayIso() }) })); });
   const delReq = (r: PpeRequest) => window.confirm(`Delete ${r.requestNo}?`) && call(async () => { await apiFetch(`/api/ppe/requests/${r.id}`, { method: 'DELETE' }); setReqs(x => x.filter(y => y.id !== r.id)); if (proj?.id === r.id) setProj(null); });
   const saveThen = async (fn: (r: PpeRequest) => void, kind: 'monthly' | 'project') => {
     const cur = kind === 'monthly' ? (dirty || !draft?.id ? await saveMonthly() : draft) : await saveProject();
@@ -235,7 +253,7 @@ export default function PpeRequests() {
   });
   const saveHand = () => hand && call(async () => {
     const r = await apiFetch(`/api/ppe/individual/${hand.r.id}/handover`, { method: 'POST', body: JSON.stringify({ date: hand.date, receivedBy: hand.receivedBy }) });
-    setIndiv(x => x.map(y => y.id === r.id ? r : y)); setHand(null); printIssue(r);
+    setIndiv(x => x.map(y => y.id === r.id ? r : y)); setHand(null); reloadStock().catch(() => {}); printIssue(r);
   });
   const delIndiv = (r: PpeIndividual) => window.confirm(`Delete ${r.reqNo}?`) && call(async () => { await apiFetch(`/api/ppe/individual/${r.id}`, { method: 'DELETE' }); setIndiv(x => x.filter(y => y.id !== r.id)); });
   const esc = (v: any) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]);
@@ -304,12 +322,14 @@ export default function PpeRequests() {
       {isManager && <button disabled={saving} onClick={() => kind === 'monthly' ? saveMonthly() : saveProject()} className="btn-secondary" style={{ ...btn('#fff', '#E2E8F0', '#334155') }}><Save size={13}/> {saving ? 'Saving…' : 'Save'}</button>}
       <button disabled={saving} onClick={() => isManager ? saveThen(downloadPdf, kind) : r?.id && downloadPdf(r)} style={btn('#fff', '#E2E8F0', '#334155')}><FileDown size={13}/> PDF</button>
       {isManager && <button disabled={saving} onClick={() => saveThen(openSend, kind)} style={btn('#2563EB', '#2563EB', '#fff')}><Send size={13}/> Send to Safety</button>}
-      {isManager && r?.id && r.status === 'Sent' && <button onClick={() => markReceived(r)} style={btn('#F0FDF4', '#86EFAC', '#15803D')}><CheckCircle2 size={13}/> Mark received</button>}
+      {isManager && r?.id && canReceive(r, txns) && <button onClick={() => setRcv({ r })} style={btn('#F0FDF4', '#86EFAC', '#15803D')}><PackagePlus size={13}/> Receive into stock</button>}
+      {isManager && r?.id && r.type === 'Monthly' && (r.status === 'Partly received' || r.status === 'Received') && <button onClick={() => setIss({ r })} style={btn('#EFF6FF', '#93C5FD', '#1D4ED8')}><PackageMinus size={13}/> Issue to employees</button>}
+      {r?.id && (r.status === 'Partly received' || r.status === 'Received') && (() => { const x = receivedSummary(r, items, txns); return x.received ? <span style={{ fontSize: 11, color: x.received >= x.requested ? '#15803D' : '#B45309', fontWeight: 700 }}>{x.received} of {x.requested} received</span> : null; })()}
     </div>
   );
 
   const pendingN = indiv.filter(r => r.status === 'Pending').length;
-  const tabs: [Tab, string, React.ReactNode][] = [['monthly', 'Monthly PPE (employees)', <CalendarDays size={14}/>], ['individual', `Employee PPE requests${isManager && pendingN ? ` (${pendingN})` : ''}`, <UserPlus size={14}/>], ['project', 'Project PPE', <Briefcase size={14}/>],
+  const tabs: [Tab, string, React.ReactNode][] = [['monthly', 'Monthly PPE (employees)', <CalendarDays size={14}/>], ['individual', `Employee PPE requests${isManager && pendingN ? ` (${pendingN})` : ''}`, <UserPlus size={14}/>], ['store', 'PPE store (stock)', <Package size={14}/>], ['project', 'Project PPE', <Briefcase size={14}/>],
     ['report', 'Report', <BarChart3 size={14}/>], ['master', 'PPE master list', <ListChecks size={14}/>], ['history', 'Requests sent', <History size={14}/>]];
   const projects = reqs.filter(r => r.type === 'Project');
 
@@ -442,6 +462,10 @@ export default function PpeRequests() {
           </table>
         </div>
       )
+      : tab === 'store' ? (
+        <PpeStoreTab items={items} txns={txns} reqs={reqs} isManager={isManager} onReceive={r => setRcv({ r })} onIssue={r => setIss({ r })} onAdjust={() => setAdj(true)} onUndo={undoStock}
+          onOpenRequest={r => { if (r.type === 'Monthly') { setMonth(r.month); setTab('monthly'); } else openProject(r); }}/>
+      )
       : tab === 'report' ? (
         <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid #E5E7EB', flexWrap: 'wrap' }}>
@@ -573,11 +597,11 @@ export default function PpeRequests() {
                   <td style={{ fontWeight: 700 }}>{r.type === 'Monthly' ? monthLabel(r.month) : r.project?.name}<div style={{ fontSize: 11, color: '#94A3B8', fontWeight: 400 }}>{r.type === 'Monthly' ? `${r.lines.filter(l => Object.values(l.qty || {}).some(q => Number(q) > 0)).length} employees` : `${r.project?.manpower} persons · ${r.project?.days} days`}</div></td>
                   <td>{qty} pcs</td>
                   <td>{chip(r.status)}</td>
-                  <td style={{ fontSize: 11, color: '#64748B' }}>{r.sentAt ? <>{fmtDT(r.sentAt)}<div>{r.sentTo}</div></> : '—'}{r.receivedAt && <div style={{ color: '#15803D' }}>received {fmtD(r.receivedAt)}</div>}</td>
+                  <td style={{ fontSize: 11, color: '#64748B' }}>{r.sentAt ? <>{fmtDT(r.sentAt)}<div>{r.sentTo}</div></> : '—'}{r.receivedAt && <div style={{ color: '#15803D' }}>received {fmtD(r.receivedAt)}{(() => { const x = receivedSummary(r, items, txns); return x.received ? ` · ${x.received} of ${x.requested} pcs` : ''; })()}</div>}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <button onClick={() => { if (r.type === 'Monthly') { setMonth(r.month); setTab('monthly'); } else openProject(r); }} style={btn('#fff', '#E2E8F0', '#334155')}>Open</button>{' '}
                     <button onClick={() => downloadPdf(r)} style={btn('#fff', '#E2E8F0', '#334155')}><FileDown size={12}/></button>{' '}
-                    {isManager && r.status === 'Sent' && <><button onClick={() => markReceived(r)} style={btn('#F0FDF4', '#86EFAC', '#15803D')}>Received</button>{' '}</>}
+                    {isManager && canReceive(r, txns) && <><button onClick={() => setRcv({ r })} style={btn('#F0FDF4', '#86EFAC', '#15803D')}><PackagePlus size={12}/> Receive</button>{' '}</>}
                     {isManager && <button onClick={() => delReq(r)} style={{ ...btn('#fff', '#FECACA', '#DC2626'), padding: '6px 8px' }}><Trash2 size={12}/></button>}
                   </td>
                 </tr>); })}
@@ -630,10 +654,11 @@ export default function PpeRequests() {
 
       {hand && modal(() => setHand(null), 460, `Hand over ${hand.r.reqNo}`, (
         <div style={{ display: 'grid', gap: 10 }}>
-          <div style={{ fontSize: 12, color: '#475569' }}>{hand.r.items.filter(i => i.qty > 0).map(i => `${i.qty} ${i.unit.toLowerCase()} ${i.name}`).join(', ')}</div>
+          <div style={{ fontSize: 12, color: '#475569' }}>{hand.r.items.filter(i => i.qty > 0).map((i, k) => { const st = stockBal.get(stockKey(i)) || 0; return <div key={k}>{i.qty} {i.unit.toLowerCase()} <b>{i.name}</b>{i.size ? ` (${i.size})` : ''} — <span style={{ color: st >= i.qty ? '#15803D' : '#DC2626', fontWeight: 700 }}>{st} in store</span></div>; })}</div>
+          {hand.r.items.some(i => i.qty > 0 && (stockBal.get(stockKey(i)) || 0) < i.qty) && <div style={{ fontSize: 11, padding: '6px 9px', borderRadius: 8, background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E' }}>Not enough in the PPE store for some items — you can still hand over (the store goes negative); receive the PPE into stock first if it came from Safety.</div>}
           <label><span style={lbl}>Handed over on</span><input type="date" style={inp} max={todayIso()} value={hand.date} onChange={e => setHand(h => h && { ...h, date: e.target.value })}/></label>
           <label><span style={lbl}>Received by</span><input style={inp} value={hand.receivedBy} onChange={e => setHand(h => h && { ...h, receivedBy: e.target.value })} placeholder="name of the person who received it"/></label>
-          <div style={{ fontSize: 11, color: '#94A3B8' }}>A PPE issue slip opens for signature. It counts in the Report from this date.</div>
+          <div style={{ fontSize: 11, color: '#94A3B8' }}>The items are issued from the PPE store, and a PPE issue slip opens for signature. It counts in the Report from this date.</div>
         </div>
       ), <><button className="btn-secondary" onClick={() => setHand(null)} style={{ fontSize: 13 }}>Cancel</button><button className="btn-primary" disabled={saving} onClick={saveHand} style={{ fontSize: 13 }}>Hand over &amp; print slip</button></>)}
 
@@ -645,6 +670,7 @@ export default function PpeRequests() {
           <label><span style={lbl}>Unit</span><select style={inp} value={edit.unit} onChange={e => setEdit(x => x && { ...x, unit: e.target.value })}>{PPE_UNITS.map(c => <option key={c}>{c}</option>)}</select></label>
           <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Specification / standard</span><input style={inp} value={edit.spec} onChange={e => setEdit(x => x && { ...x, spec: e.target.value })} placeholder="e.g. 1000 V AC, IEC 60903"/></label>
           <label><span style={lbl}>Size needed</span><select style={inp} value={edit.sizeType} onChange={e => setEdit(x => x && { ...x, sizeType: e.target.value })}>{SIZE_TYPES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
+          <label><span style={lbl}>Re-order level (PPE store)</span><input style={inp} type="number" min={0} value={edit.minStock ?? 0} onChange={e => setEdit(x => x && { ...x, minStock: Math.max(0, Number(e.target.value) || 0) })}/><div style={{ fontSize: 10, color: '#94A3B8', marginTop: 2 }}>stock at or below this shows “Low — re-order” (0 = off)</div></label>
           <label><span style={lbl}>Active</span><select style={inp} value={edit.active ? '1' : '0'} onChange={e => setEdit(x => x && { ...x, active: e.target.value === '1' })}><option value="1">Active</option><option value="0">Inactive</option></select></label>
           <div style={{ gridColumn: '1 / -1', fontSize: 11, fontWeight: 800, color: '#2563EB', borderBottom: '1px solid #DBEAFE', paddingBottom: 3 }}>Monthly — per employee</div>
           <label><span style={lbl}>Quantity each time</span><input style={inp} type="number" min={0} value={edit.qtyPerIssue} onChange={e => setEdit(x => x && { ...x, qtyPerIssue: Number(e.target.value) })}/></label>
@@ -654,6 +680,10 @@ export default function PpeRequests() {
           <label><span style={lbl}>Per</span><select style={inp} value={edit.projectPer} onChange={e => setEdit(x => x && { ...x, projectPer: e.target.value as any })}>{PROJECT_PER.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
         </div>
       ), <><button className="btn-secondary" onClick={() => setEdit(null)} style={{ fontSize: 13 }}>Cancel</button><button className="btn-primary" disabled={saving} onClick={saveItem} style={{ fontSize: 13 }}>{saving ? 'Saving…' : 'Save'}</button></>)}
+
+      {rcv && <ReceiveModal request={rcv.r} reqs={reqs} items={items} txns={txns} saving={saving} onClose={() => setRcv(null)} onSave={saveRcv}/>}
+      {iss && <IssueModal request={iss.r} items={items} txns={txns} people={people} saving={saving} onClose={() => setIss(null)} onSave={saveIss}/>}
+      {adj && <AdjustModal items={items} txns={txns} saving={saving} onClose={() => setAdj(false)} onSave={saveAdj}/>}
 
       {/* Send */}
       {send && modal(() => setSend(null), 620, `Send ${send.r.requestNo} to Safety`, (
