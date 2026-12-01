@@ -14,6 +14,42 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 
     <title>%VITE_DEPT_ABBR% MMS</title>
+    <!-- Boot guard: if the app script fails to load or start (e.g. an old offline copy right after an update),
+         clear the offline copy once and reload; if it still fails, show a message instead of a blank page. -->
+    <script>
+      (function () {
+        var KEY = 'mms-boot-retry', lastErr = '';
+        window.__mmsBooted = function () { window.__mmsOk = true; try { sessionStorage.removeItem(KEY); } catch (e) {} };
+        function clearAll() {
+          var jobs = [];
+          try { if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })); } catch (e) {}
+          try { if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })); } catch (e) {}
+          return Promise.all(jobs).catch(function () {});
+        }
+        function show() {
+          var root = document.getElementById('root'); if (!root || root.childElementCount) return;
+          root.innerHTML = '<div style="font-family:system-ui,sans-serif;max-width:520px;margin:60px auto;padding:22px;border:1px solid #FECACA;border-radius:14px;background:#fff">'
+            + '<div style="font-size:17px;font-weight:800;color:#B91C1C">The app could not start</div>'
+            + '<div style="font-size:13px;color:#475569;margin:6px 0 12px">This usually happens right after an update. Press <b>Clear cache &amp; reload</b>. If it stays like this, send a screenshot to the administrator.</div>'
+            + (lastErr ? '<pre style="font-size:12px;background:#FEF2F2;color:#991B1B;padding:8px 10px;border-radius:8px;white-space:pre-wrap">' + lastErr.replace(/</g, '&lt;') + '</pre>' : '')
+            + '<button id="mms-clear" style="padding:8px 14px;border-radius:8px;border:none;background:#2563EB;color:#fff;font-weight:700;cursor:pointer">Clear cache &amp; reload</button></div>';
+          document.getElementById('mms-clear').onclick = function () { clearAll().then(function () { location.reload(); }); };
+        }
+        function recover() {
+          if (window.__mmsOk) return;
+          var tried = false; try { tried = !!sessionStorage.getItem(KEY); sessionStorage.setItem(KEY, '1'); } catch (e) {}
+          if (tried) { show(); return; }
+          clearAll().then(function () { location.reload(); });
+        }
+        window.addEventListener('error', function (e) {
+          var t = e && e.target;
+          if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) { lastErr = 'Could not load ' + (t.src || t.href); recover(); }
+          else if (e && e.message && !window.__mmsOk) lastErr = e.message;
+        }, true);
+        // the app script marks itself as started; if it never does, recover (data loading from the server is not waited for)
+        setTimeout(function () { if (!window.__mmsOk) recover(); }, 15000);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
