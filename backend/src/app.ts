@@ -52,7 +52,12 @@ app.set('trust proxy', 1);   // behind Render's proxy: use the client IP for log
 app.use(compression());      // gzip all responses — reduces bandwidth by ~70%
 app.use(helmet());
 app.use(cors({ origin: CLIENT_ORIGIN, credentials: true }));
-app.use(mongoSanitize());
+// express-mongo-sanitize can't reassign req.query in Express 5 (getter-only); sanitize body/params manually
+app.use((req, _res, next) => {
+  if (req.body)   req.body   = mongoSanitize.sanitize(req.body);
+  if (req.params) req.params = mongoSanitize.sanitize(req.params) as Record<string, string>;
+  next();
+});
 app.get('/api/health', (_,res)=>res.json({status:'ok',service:'MMS API',version:'2.0.0'}));
 // Public login route gets a 4 KB body cap to prevent unauthenticated DoS
 app.use('/api/auth', express.json({ limit: '4kb' }), authRoutes);
