@@ -254,6 +254,20 @@ export default function EmployeeProfile() {
   const deleteSkill = (idx: number) => confirmDel('Delete this skill?', () =>
     saveEmp({ skills: emp.skills.filter((_, i) => i !== idx) }));
 
+  // Documents — download any file (PDF, Word, zip…); view only PDFs and images
+  const EXT: Record<string, string> = { 'application/pdf': 'pdf', 'application/zip': 'zip', 'application/x-zip-compressed': 'zip', 'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx', 'image/jpeg': 'jpg', 'image/png': 'png' };
+  const mimeOf = (d?: string) => (d || '').slice(5, (d || '').indexOf(';'));
+  const canView = (d?: string) => /^data:(application\/pdf|image\/)/.test(d || '');
+  const downloadDoc = (doc: { name: string; dataUrl?: string; fileName?: string }) => {
+    if (!doc.dataUrl) return;
+    const ext = EXT[mimeOf(doc.dataUrl)] || '';
+    let fn = doc.fileName || doc.name || 'resume';
+    if (ext && !/\.[a-z0-9]{2,5}$/i.test(fn)) fn += '.' + ext;
+    const a = document.createElement('a'); a.href = doc.dataUrl; a.download = `${emp.name || 'employee'} - ${fn}`.replace(/[\\/:*?"<>|]+/g, ' ');
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+
   // Documents
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -265,6 +279,7 @@ export default function EmployeeProfile() {
   };
   const saveDoc = () => {
     if (!pendingFile) return;
+    if (pendingFile.size > 5 * 1024 * 1024) { alert('This file is larger than 5 MB. Compress it first (e.g. save the PDF with “Reduce file size”) and upload again.'); return; }
     const sizeKB = pendingFile.size / 1024;
     const sizeStr = sizeKB >= 1024 ? `${(sizeKB/1024).toFixed(1)} MB` : `${Math.round(sizeKB)} KB`;
     const reader = new FileReader();
@@ -276,6 +291,7 @@ export default function EmployeeProfile() {
         uploadDate: today(),
         expiryDate: docForm.expiryDate,
         size: sizeStr,
+        fileName: pendingFile.name,
         dataUrl: reader.result as string,
       };
       saveEmp({ documents: [...emp.documents, newDoc] });
@@ -996,7 +1012,7 @@ export default function EmployeeProfile() {
             <button className="btn-primary" style={{ fontSize:12, display:'flex', alignItems:'center', gap:4 }} onClick={() => fileRef.current?.click()}>
               <Upload size={13}/> Upload Resume
             </button>
-            <input ref={fileRef} type="file" style={{ display:'none' }} onChange={handleFileSelect}/>
+            <input ref={fileRef} type="file" accept=".pdf,.doc,.docx,.zip,.jpg,.jpeg,.png" style={{ display:'none' }} onChange={handleFileSelect}/>
           </div>
           <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
             {emp.documents.map(doc => {
@@ -1019,6 +1035,9 @@ export default function EmployeeProfile() {
                   </div>
                   <div style={{ display:'flex', gap:4, flexShrink:0 }}>
                     {doc.dataUrl && (
+                      <button style={iconBtn('22,163,74')} title="Download" onClick={() => downloadDoc(doc as any)}><Download size={11}/></button>
+                    )}
+                    {doc.dataUrl && canView(doc.dataUrl) && (
                       <button
                         style={iconBtn('59,130,246')}
                         title="View document"
@@ -1048,6 +1067,13 @@ export default function EmployeeProfile() {
               <div style={{ fontSize:12, color:'#94a3b8', background:'rgba(59,130,246,0.08)', padding:'8px 12px', borderRadius:8 }}>
                 File selected: <strong>{pendingFile?.name}</strong> ({pendingFile ? `${Math.round(pendingFile.size/1024)} KB` : ''})
               </div>
+              {pendingFile && pendingFile.size > 1024 * 1024 && (
+                <div style={{ fontSize:12, padding:'8px 12px', borderRadius:8, background: pendingFile.size > 5*1024*1024 ? '#FEF2F2' : '#FFFBEB', border:`1px solid ${pendingFile.size > 5*1024*1024 ? '#FECACA' : '#FCD34D'}`, color: pendingFile.size > 5*1024*1024 ? '#991B1B' : '#92400E' }}>
+                  {pendingFile.size > 5*1024*1024
+                    ? <><b>Too large ({(pendingFile.size/1024/1024).toFixed(1)} MB).</b> Files over 5 MB cannot be saved. Compress it first, then upload again.</>
+                    : <><b>Large file ({(pendingFile.size/1024/1024).toFixed(1)} MB).</b> Files are stored in the database. Please compress it first if possible: save the PDF with “Reduce file size”, or scan at 150 dpi in black &amp; white. Aim for under 500 KB. You can still upload it.</>}
+                </div>
+              )}
               <TI label="Document Name" field="name" form={docForm} setForm={setDocForm}/>
               <F label="Document Type"><select style={inp} value={docForm.type||''} onChange={e=>setDocForm(p=>({...p,type:e.target.value}))}>
                 <option value="">Select Type</option>
