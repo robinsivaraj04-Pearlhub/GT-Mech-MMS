@@ -9,7 +9,7 @@ import { DEPT_NAME } from '../config/dept';
 import { PPE_CATEGORIES, PPE_UNITS, PROJECT_PER, SIZE_TYPES, monthLabel, monthsBetween, projectDays, projectQtyOf, ruleText, everyText,
   GENERAL_ID, GENERAL_LINE, PPE_REASONS, REASON_NEEDS_DETAILS, type PpeItem, type PpeLine, type PpeProjLine, type PpeRequest, type PpeIndividual, type PpeStockTxn, stockKey } from '../config/ppe';
 import { buildPpePdf, ppeFileName } from '../utils/ppePDF';
-import { PpeStoreTab, ReceiveModal, IssueModal, AdjustModal, balancesOf, canReceive, receivedSummary } from '../components/ppe/PpeStore';
+import { PpeStoreTab, ReceiveModal, IssueModal, AdjustModal, RequestRecordModal, balancesOf, canReceive, receivedSummary, requestProgress } from '../components/ppe/PpeStore';
 
 // Safety → PPE Requests: PPE master list for E&I, monthly PPE per employee, project PPE (manpower × duration),
 // PDF + e-mail to the Safety team.
@@ -22,7 +22,7 @@ const addMonth = (m: string, n: number) => { const [y, mo] = m.split('-').map(Nu
 const fmtD = (s?: string) => { if (!s) return '—'; const d = new Date(s.length === 10 ? s + 'T00:00:00' : s); return isNaN(d.getTime()) ? s : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }); };
 const fmtDT = (s?: string) => s ? new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 const nameOnly = (s: string) => (s || '').replace(/\s*\(.*\)$/, '');
-const STAT: Record<string, [string, string]> = { Draft: ['#F1F5F9', '#475569'], Sent: ['#DBEAFE', '#1D4ED8'], 'Partly received': ['#FEF3C7', '#B45309'], Received: ['#DCFCE7', '#15803D'] };
+const STAT: Record<string, [string, string]> = { Draft: ['#F1F5F9', '#475569'], Sent: ['#DBEAFE', '#1D4ED8'], 'Partly received': ['#FEF3C7', '#B45309'], Received: ['#DCFCE7', '#15803D'], Closed: ['#E0E7FF', '#4338CA'] };
 const LS_TO = 'ppe.safetyTo', LS_CC = 'ppe.safetyCc';
 const ls = (k: string) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
@@ -35,7 +35,7 @@ export default function PpeRequests() {
   const { employees } = useEmployees();
   const staff = useMemo(() => employees.filter(e => e.status !== 'resigned' && e.status !== 'not_joined').sort(byHierarchy), [employees]);
 
-  const [tab, setTab] = useState<Tab>(isManager ? 'monthly' : 'individual');
+  const [tab, setTab] = useState<Tab>('individual');
   const nk = (s: string) => (s || '').toLowerCase().replace(/^\s*(mr|mrs|ms|miss|dr)\b\.?/, '').replace(/[^a-z]/g, '');
   const meEmp = staff.find(e => !!user?.employeeId && e.empId === user.employeeId) || staff.find(e => nk(e.name) === nk(user?.name || ''));
   const [items, setItems] = useState<PpeItem[]>([]);
@@ -62,7 +62,8 @@ export default function PpeRequests() {
   const upsertReq = (r: PpeRequest) => setReqs(x => x.some(y => y.id === r.id) ? x.map(y => y.id === r.id ? r : y) : [r, ...x]);
 
   // ── PPE store (department stock) ──
-  const [rcv, setRcv] = useState<{ r?: PpeRequest } | null>(null);
+  const [rcv, setRcv] = useState<{ r?: PpeRequest; mode?: 'full' | 'part' } | null>(null);
+  const [recId, setRecId] = useState<string | null>(null);   // delivery record of a request
   const [iss, setIss] = useState<{ r?: PpeRequest } | null>(null);
   const [adj, setAdj] = useState(false);
   const reloadStock = async () => setTxns(await apiFetch('/api/ppe/stock'));
@@ -70,8 +71,11 @@ export default function PpeRequests() {
     const res = await apiFetch('/api/ppe/stock/receive', { method: 'POST', body: JSON.stringify(body) });
     if (res.request) upsertReq(res.request);
     await reloadStock(); setRcv(null);
-    alert(`${res.txnNo}: ${res.txns.reduce((s2: number, t: PpeStockTxn) => s2 + t.qty, 0)} pcs added to the PPE store${res.request ? ` — ${res.request.requestNo} is now “${res.request.status}”` : ''}.`);
+    const added = res.txns.reduce((s2: number, t: PpeStockTxn) => s2 + t.qty, 0);
+    alert(`${added ? `${res.txnNo}: ${added} pcs added to the PPE store` : 'Saved'}${res.request ? ` — ${res.request.requestNo} is now “${res.request.status}”` : ''}.`);
   });
+  const undoReject = (r: PpeRequest, rid: string) => window.confirm('Remove this “not supplied” entry? The balance is open again.') && call(async () => { upsertReq(await apiFetch(`/api/ppe/requests/${r.id}/rejected/${rid}`, { method: 'DELETE' })); });
+  const openBal = (r: PpeRequest) => requestProgress(r, items, txns).reduce((s2, x) => s2 + x.bal, 0);
   const saveIss = (body: any) => call(async () => { const res = await apiFetch('/api/ppe/stock/issue', { method: 'POST', body: JSON.stringify(body) }); setTxns(res.txns); setIss(null); });
   const saveAdj = (body: any) => call(async () => { await apiFetch('/api/ppe/stock/adjust', { method: 'POST', body: JSON.stringify(body) }); await reloadStock(); setAdj(false); });
   const undoStock = (t: PpeStockTxn) => window.confirm(`Undo ${t.txnNo} (${t.kind === 'Receipt' ? 'receipt' : t.kind === 'Issue' ? 'issue' : 'correction'} of ${t.date})? All its lines are removed from the stock.${t.refType === 'individual' ? ' The employee request stays “Handed over”.' : ''}`) && call(async () => {
@@ -322,15 +326,18 @@ export default function PpeRequests() {
       {isManager && <button disabled={saving} onClick={() => kind === 'monthly' ? saveMonthly() : saveProject()} className="btn-secondary" style={{ ...btn('#fff', '#E2E8F0', '#334155') }}><Save size={13}/> {saving ? 'Saving…' : 'Save'}</button>}
       <button disabled={saving} onClick={() => isManager ? saveThen(downloadPdf, kind) : r?.id && downloadPdf(r)} style={btn('#fff', '#E2E8F0', '#334155')}><FileDown size={13}/> PDF</button>
       {isManager && <button disabled={saving} onClick={() => saveThen(openSend, kind)} style={btn('#2563EB', '#2563EB', '#fff')}><Send size={13}/> Send to Safety</button>}
-      {isManager && r?.id && canReceive(r, txns) && <button onClick={() => setRcv({ r })} style={btn('#F0FDF4', '#86EFAC', '#15803D')}><PackagePlus size={13}/> Receive into stock</button>}
+      {r?.id && <button onClick={() => setRecId(r.id)} style={btn('#fff', '#E2E8F0', '#334155')}><History size={13}/> Delivery record</button>}
+      {isManager && r?.id && canReceive(r, txns) && openBal(r) > 0 && <><button onClick={() => setRcv({ r, mode: 'full' })} style={btn('#15803D', '#15803D', '#fff')}><PackagePlus size={13}/> Fully received</button>
+        <button onClick={() => setRcv({ r, mode: 'part' })} style={btn('#FFFBEB', '#FCD34D', '#B45309')}><PackagePlus size={13}/> Partly received</button></>}
       {isManager && r?.id && r.type === 'Monthly' && (r.status === 'Partly received' || r.status === 'Received') && <button onClick={() => setIss({ r })} style={btn('#EFF6FF', '#93C5FD', '#1D4ED8')}><PackageMinus size={13}/> Issue to employees</button>}
       {r?.id && (r.status === 'Partly received' || r.status === 'Received') && (() => { const x = receivedSummary(r, items, txns); return x.received ? <span style={{ fontSize: 11, color: x.received >= x.requested ? '#15803D' : '#B45309', fontWeight: 700 }}>{x.received} of {x.requested} received</span> : null; })()}
     </div>
   );
 
   const pendingN = indiv.filter(r => r.status === 'Pending').length;
-  const tabs: [Tab, string, React.ReactNode][] = [['monthly', 'Monthly PPE (employees)', <CalendarDays size={14}/>], ['individual', `Employee PPE requests${isManager && pendingN ? ` (${pendingN})` : ''}`, <UserPlus size={14}/>], ['store', 'PPE store (stock)', <Package size={14}/>], ['project', 'Project PPE', <Briefcase size={14}/>],
-    ['report', 'Report', <BarChart3 size={14}/>], ['master', 'PPE master list', <ListChecks size={14}/>], ['history', 'Requests sent', <History size={14}/>]];
+  const tabs: [Tab, string, React.ReactNode][] = [['individual', `Employee PPE requests${isManager && pendingN ? ` (${pendingN})` : ''}`, <UserPlus size={14}/>], ['project', 'Project PPE requests', <Briefcase size={14}/>],
+    ['monthly', 'Monthly PPE', <CalendarDays size={14}/>], ['store', 'PPE store (stock)', <Package size={14}/>], ['master', 'PPE master list', <ListChecks size={14}/>], ['report', 'Report', <BarChart3 size={14}/>],
+    ['history', 'Monthly / project requests', <History size={14}/>]];
   const projects = reqs.filter(r => r.type === 'Project');
 
   return (
@@ -601,7 +608,9 @@ export default function PpeRequests() {
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <button onClick={() => { if (r.type === 'Monthly') { setMonth(r.month); setTab('monthly'); } else openProject(r); }} style={btn('#fff', '#E2E8F0', '#334155')}>Open</button>{' '}
                     <button onClick={() => downloadPdf(r)} style={btn('#fff', '#E2E8F0', '#334155')}><FileDown size={12}/></button>{' '}
-                    {isManager && canReceive(r, txns) && <><button onClick={() => setRcv({ r })} style={btn('#F0FDF4', '#86EFAC', '#15803D')}><PackagePlus size={12}/> Receive</button>{' '}</>}
+                    <button onClick={() => setRecId(r.id)} style={btn('#fff', '#E2E8F0', '#334155')} title="Requested / received / not supplied / balance, deliveries"><History size={12}/> Record</button>{' '}
+                    {isManager && canReceive(r, txns) && openBal(r) > 0 && <><button onClick={() => setRcv({ r, mode: 'full' })} style={btn('#15803D', '#15803D', '#fff')} title="Everything arrived — add all balance to stock">Fully received</button>{' '}
+                      <button onClick={() => setRcv({ r, mode: 'part' })} style={btn('#FFFBEB', '#FCD34D', '#B45309')} title="Only part arrived — enter the quantities; mark the rest not supplied if Safety will not give it">Partly received</button>{' '}</>}
                     {isManager && <button onClick={() => delReq(r)} style={{ ...btn('#fff', '#FECACA', '#DC2626'), padding: '6px 8px' }}><Trash2 size={12}/></button>}
                   </td>
                 </tr>); })}
@@ -681,7 +690,9 @@ export default function PpeRequests() {
         </div>
       ), <><button className="btn-secondary" onClick={() => setEdit(null)} style={{ fontSize: 13 }}>Cancel</button><button className="btn-primary" disabled={saving} onClick={saveItem} style={{ fontSize: 13 }}>{saving ? 'Saving…' : 'Save'}</button></>)}
 
-      {rcv && <ReceiveModal request={rcv.r} reqs={reqs} items={items} txns={txns} saving={saving} onClose={() => setRcv(null)} onSave={saveRcv}/>}
+      {rcv && <ReceiveModal key={`${rcv.r?.id || 'direct'}-${rcv.mode || 'full'}`} request={rcv.r} mode={rcv.mode} reqs={reqs} items={items} txns={txns} saving={saving} onClose={() => setRcv(null)} onSave={saveRcv}/>}
+      {recId && (() => { const r = reqs.find(x => x.id === recId); return r ? <RequestRecordModal request={r} items={items} txns={txns} isManager={isManager} saving={saving} onClose={() => setRecId(null)}
+        onReceive={mode => { setRecId(null); setRcv({ r, mode }); }} onUndoReject={rid => undoReject(r, rid)}/> : null; })()}
       {iss && <IssueModal request={iss.r} items={items} txns={txns} people={people} saving={saving} onClose={() => setIss(null)} onSave={saveIss}/>}
       {adj && <AdjustModal items={items} txns={txns} saving={saving} onClose={() => setAdj(false)} onSave={saveAdj}/>}
 

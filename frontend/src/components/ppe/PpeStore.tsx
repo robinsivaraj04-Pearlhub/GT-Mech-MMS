@@ -51,42 +51,57 @@ export function receivedSummary(r: PpeRequest, items: PpeItem[], txns: PpeStockT
   const req = requestRows(r, items).reduce((s, x) => s + x.requested, 0), got = receiptsOf(txns, r.id).reduce((s, t) => s + t.qty, 0);
   return { requested: req, received: got };
 }
-export const canReceive = (r: PpeRequest, txns: PpeStockTxn[]) => r.status === 'Sent' || r.status === 'Partly received' || (r.status === 'Received' && !receiptsOf(txns, r.id).length);
+export const canReceive = (r: PpeRequest, txns: PpeStockTxn[]) => r.status === 'Draft' || r.status === 'Sent' || r.status === 'Partly received' || (r.status === 'Received' && !receiptsOf(txns, r.id).length);
+/** per request line: requested, received into stock, not supplied (rejected by Safety), balance still open */
+export function requestProgress(r: PpeRequest, items: PpeItem[], txns: PpeStockTxn[]) {
+  const got = receiptsOf(txns, r.id), rej = r.rejected || [];
+  return requestRows(r, items).map(x => {
+    const g = got.filter(t => t.itemId === x.itemId && (t.size || '') === x.size).reduce((s, t) => s + t.qty, 0);
+    const j = rej.filter(t => t.itemId === x.itemId && (t.size || '') === x.size).reduce((s, t) => s + (Number(t.qty) || 0), 0);
+    return { ...x, got: g, rej: j, bal: Math.max(0, x.requested - g - j) };
+  });
+}
 
-type Row = { itemId: string; name: string; unit: string; size: string; qty: number; requested?: number; got?: number; extra?: boolean; special?: boolean };
+type Row = { itemId: string; name: string; unit: string; size: string; qty: number; rejNow?: number; requested?: number; got?: number; rej?: number; extra?: boolean; special?: boolean };
 type Who = { empId: string; empName: string; designation: string };
 
-// ── Receive into stock ──
-export function ReceiveModal({ request, reqs, items, txns, saving, onClose, onSave }: {
-  request?: PpeRequest; reqs: PpeRequest[]; items: PpeItem[]; txns: PpeStockTxn[]; saving: boolean; onClose: () => void;
+// ── Receive into stock (fully / partly) and close what Safety will not supply ──
+export function ReceiveModal({ request, mode = 'full', reqs, items, txns, saving, onClose, onSave }: {
+  request?: PpeRequest; mode?: 'full' | 'part'; reqs: PpeRequest[]; items: PpeItem[]; txns: PpeStockTxn[]; saving: boolean; onClose: () => void;
   onSave: (body: any) => void;
 }) {
   const open = reqs.filter(r => canReceive(r, txns));
-  const rowsFor = (r?: PpeRequest): Row[] => {
+  const rowsFor = (r?: PpeRequest, m = mode): Row[] => {
     if (!r) return [{ itemId: '', name: '', unit: 'Nos', size: '', qty: 0, extra: true }];
-    const got = receiptsOf(txns, r.id);
-    return requestRows(r, items).map(x => { const g = got.filter(t => t.itemId === x.itemId && (t.size || '') === x.size).reduce((s, t) => s + t.qty, 0); return { ...x, got: g, qty: Math.max(0, x.requested - g) }; });
+    return requestProgress(r, items, txns).map(x => ({ ...x, qty: m === 'full' ? x.bal : 0, rejNow: 0 }));
   };
   const [reqId, setReqId] = useState(request?.id || '');
   const [date, setDate] = useState(todayIso());
   const [party, setParty] = useState('Safety department');
   const [refNo, setRefNo] = useState('');
   const [remarks, setRemarks] = useState('');
+  const [rejReason, setRejReason] = useState('');
   const [rows, setRows] = useState<Row[]>(rowsFor(request));
   const r = reqs.find(x => x.id === reqId);
   const pick = (id: string) => { setReqId(id); setRows(rowsFor(reqs.find(x => x.id === id))); };
   const setRow = (n: number, p: Partial<Row>) => setRows(x => x.map((y, k) => k === n ? { ...y, ...p } : y));
+  const balOf = (x: Row) => Math.max(0, (x.requested || 0) - (x.got || 0) - (x.rej || 0));
   const active = items.filter(i => i.active);
-  const total = rows.reduce((s, x) => s + (x.qty || 0), 0);
+  const total = rows.reduce((s, x) => s + (x.qty || 0), 0), totalRej = rows.reduce((s, x) => s + (x.rejNow || 0), 0);
+  const over = rows.filter(x => !x.extra && (x.qty || 0) + (x.rejNow || 0) > balOf(x) && (x.rejNow || 0) > 0);
   const save = () => {
     const lines = rows.filter(x => x.qty > 0 && (x.itemId || x.name.trim())).map(x => ({ itemId: x.itemId, name: x.name, unit: x.unit, size: x.size, qty: x.qty }));
-    if (!lines.length) return alert('Enter the received quantity for at least one item.');
-    onSave({ requestId: reqId || undefined, date, party, refNo, remarks, lines });
+    const rejects = rows.filter(x => !x.extra && (x.rejNow || 0) > 0).map(x => ({ itemId: x.itemId, name: x.name, unit: x.unit, size: x.size, qty: x.rejNow }));
+    if (!lines.length && !rejects.length) return alert('Enter the received quantity for at least one item.');
+    if (over.length) return alert(`Received + not supplied is more than the balance for: ${over.map(x => x.name).join(', ')}.`);
+    if (rejects.length && !rejReason.trim()) return alert('Give the reason why Safety will not supply the balance.');
+    onSave({ requestId: reqId || undefined, date, party, refNo, remarks, lines, rejects, rejectReason: rejReason.trim() });
   };
+  const head = r ? `${r.requestNo} — ${r.type === 'Monthly' ? `Monthly ${monthLabel(r.month)}` : `Project ${r.project?.name}`}` : '';
   return (
-    <Modal title="Receive PPE into the department store" width={820} onClose={() => !saving && onClose()} footer={<>
+    <Modal title={r ? `Receive into stock — ${head}` : 'Receive PPE into the department store'} width={940} onClose={() => !saving && onClose()} footer={<>
       <button className="btn-secondary" onClick={onClose} style={{ fontSize: 13 }}>Cancel</button>
-      <button className="btn-primary" disabled={saving || !total} onClick={save} style={{ fontSize: 13 }}>{saving ? 'Saving…' : `Add ${total} to stock`}</button></>}>
+      <button className="btn-primary" disabled={saving || (!total && !totalRej)} onClick={save} style={{ fontSize: 13 }}>{saving ? 'Saving…' : [total ? `Add ${total} to stock` : '', totalRej ? `${totalRej} not supplied` : ''].filter(Boolean).join(' · ')}</button></>}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
         <label style={{ gridColumn: 'span 2' }}><span style={lbl}>Received against</span>
           <select style={inp} value={reqId} onChange={e => pick(e.target.value)}>
@@ -98,12 +113,17 @@ export function ReceiveModal({ request, reqs, items, txns, saving, onClose, onSa
         {!reqId && <label><span style={lbl}>Delivery note / ref.</span><input style={inp} value={refNo} onChange={e => setRefNo(e.target.value)} placeholder="optional"/></label>}
         <label style={{ gridColumn: reqId ? 'span 2' : 'span 1' }}><span style={lbl}>Remarks</span><input style={inp} value={remarks} onChange={e => setRemarks(e.target.value)} placeholder="optional"/></label>
       </div>
-      {reqId && <div style={{ fontSize: 12, color: '#475569', margin: '12px 0 6px' }}>Enter what actually arrived. <b>Partly received?</b> Enter only those quantities — the balance stays open and you can receive it later against the same request.
-        <button type="button" onClick={() => setRows(x => x.map(y => y.extra ? y : { ...y, qty: 0 }))} style={{ ...btn('#fff', '#E2E8F0', '#475569'), marginLeft: 8, padding: '3px 8px', fontSize: 11 }}>Clear all</button>
-        <button type="button" onClick={() => setRows(x => x.map(y => y.extra ? y : { ...y, qty: Math.max(0, (y.requested || 0) - (y.got || 0)) }))} style={{ ...btn('#fff', '#E2E8F0', '#475569'), marginLeft: 6, padding: '3px 8px', fontSize: 11 }}>Fill all balance</button></div>}
+      {reqId && <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', margin: '12px 0 6px' }}>
+        <span style={{ fontSize: 12, color: '#475569', marginRight: 4 }}>Quick fill:</span>
+        <button type="button" onClick={() => setRows(x => x.map(y => y.extra ? y : { ...y, qty: balOf(y), rejNow: 0 }))} style={{ ...btn('#F0FDF4', '#86EFAC', '#15803D'), padding: '4px 10px', fontSize: 11 }}>Fully received (all balance)</button>
+        <button type="button" onClick={() => setRows(x => x.map(y => y.extra ? y : { ...y, qty: 0, rejNow: 0 }))} style={{ ...btn('#FFFBEB', '#FCD34D', '#B45309'), padding: '4px 10px', fontSize: 11 }}>Partly received (enter quantities)</button>
+        <button type="button" onClick={() => setRows(x => x.map(y => y.extra ? y : { ...y, rejNow: Math.max(0, balOf(y) - (y.qty || 0)) }))} style={{ ...btn('#FEF2F2', '#FECACA', '#B91C1C'), padding: '4px 10px', fontSize: 11 }}>Rest not supplied (reject balance)</button>
+      </div>}
+      {reqId && <div style={{ fontSize: 11, color: '#64748B', marginBottom: 6 }}>Enter what actually arrived. The balance stays open — receive it later against the same request, or mark it <b>not supplied</b> if Safety will not give it (the request is then closed).</div>}
       <table className="data-table" style={{ fontSize: 12, width: '100%', marginTop: reqId ? 0 : 12 }}>
-        <thead><tr><th>PPE item</th><th style={{ width: 90 }}>Size</th>{reqId && <><th style={{ textAlign: 'center', width: 80 }}>Requested</th><th style={{ textAlign: 'center', width: 80 }}>Received</th><th style={{ textAlign: 'center', width: 80 }}>Balance</th></>}<th style={{ textAlign: 'center', width: 100 }}>Receive now</th><th style={{ width: 30 }}/></tr></thead>
-        <tbody>{rows.map((x, n) => { const bal = (x.requested || 0) - (x.got || 0); return (
+        <thead><tr><th>PPE item</th><th style={{ width: 80 }}>Size</th>{reqId && <><th style={{ textAlign: 'center', width: 76 }}>Requested</th><th style={{ textAlign: 'center', width: 76 }}>Received</th><th style={{ textAlign: 'center', width: 82 }}>Not supplied</th><th style={{ textAlign: 'center', width: 70 }}>Balance</th></>}
+          <th style={{ textAlign: 'center', width: 96, background: '#F0FDF4' }}>Receive now</th>{reqId && <th style={{ textAlign: 'center', width: 96, background: '#FEF2F2' }}>Not supplied</th>}<th style={{ width: 30 }}/></tr></thead>
+        <tbody>{rows.map((x, n) => { const bal = balOf(x), left = bal - (x.qty || 0) - (x.rejNow || 0); return (
           <tr key={n} style={{ background: !x.extra && bal <= 0 ? '#F0FDF4' : undefined }}>
             <td>{x.extra ? <div style={{ display: 'flex', gap: 6 }}>
               <select style={{ ...inp, flex: 1 }} value={x.special ? '__special' : x.itemId} onChange={e => { const v = e.target.value, m = active.find(a => a.id === v); setRow(n, { itemId: v === '__special' ? '' : v, name: v === '__special' ? '' : m?.name || '', unit: m?.unit || 'Nos', special: v === '__special' }); }}>
@@ -111,13 +131,68 @@ export function ReceiveModal({ request, reqs, items, txns, saving, onClose, onSa
               {x.special && <input style={{ ...inp, flex: 1 }} value={x.name} onChange={e => setRow(n, { name: e.target.value })} placeholder="item name"/>}
             </div> : <><b>{x.name}</b> <span style={{ color: '#94A3B8' }}>{x.unit}</span></>}</td>
             <td>{x.extra ? <input style={inp} value={x.size} onChange={e => setRow(n, { size: e.target.value })} placeholder="—"/> : x.size || <span style={{ color: '#CBD5E1' }}>—</span>}</td>
-            {reqId && <><td style={{ textAlign: 'center' }}>{x.extra ? '—' : x.requested}</td><td style={{ textAlign: 'center', color: '#15803D', fontWeight: 700 }}>{x.extra ? '—' : x.got || ''}</td>
-              <td style={{ textAlign: 'center', fontWeight: 700, color: bal > 0 ? '#B45309' : '#15803D' }}>{x.extra ? '—' : bal > 0 ? bal : '✓'}</td></>}
-            <td style={{ textAlign: 'center' }}><input type="number" min={0} style={num} value={x.qty || ''} onChange={e => setRow(n, { qty: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}/></td>
+            {reqId && <><td style={{ textAlign: 'center' }}>{x.extra ? '—' : x.requested}</td>
+              <td style={{ textAlign: 'center', color: '#15803D', fontWeight: 700 }}>{x.extra ? '—' : x.got || ''}</td>
+              <td style={{ textAlign: 'center', color: '#B91C1C', fontWeight: 700 }}>{x.extra ? '—' : x.rej || ''}</td>
+              <td style={{ textAlign: 'center', fontWeight: 800, color: bal > 0 ? '#B45309' : '#15803D' }}>{x.extra ? '—' : bal > 0 ? bal : '✓'}</td></>}
+            <td style={{ textAlign: 'center', background: '#F7FEF9' }}><input type="number" min={0} disabled={!x.extra && bal <= 0} style={num} value={x.qty || ''} onChange={e => setRow(n, { qty: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}/>
+              {!x.extra && (x.qty || x.rejNow) ? <div style={{ fontSize: 10, color: left > 0 ? '#B45309' : left < 0 ? '#DC2626' : '#15803D', marginTop: 2 }}>{left > 0 ? `${left} stays open` : left < 0 ? `${-left} more than balance` : 'line complete'}</div> : null}</td>
+            {reqId && <td style={{ textAlign: 'center', background: '#FFF8F8' }}>{x.extra ? '—' : <input type="number" min={0} max={bal} disabled={bal <= 0} style={num} value={x.rejNow || ''} onChange={e => setRow(n, { rejNow: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}/>}</td>}
             <td>{x.extra && <button type="button" onClick={() => setRows(y => y.filter((_, k) => k !== n))} style={{ border: 'none', background: 'none', color: '#DC2626', cursor: 'pointer' }}><Trash2 size={13}/></button>}</td>
           </tr>); })}</tbody>
       </table>
+      {totalRej > 0 && <label style={{ display: 'block', marginTop: 10 }}><span style={{ ...lbl, color: '#B91C1C' }}>Reason — why Safety will not supply ({totalRej} pcs) *</span>
+        <input style={{ ...inp, borderColor: '#FCA5A5' }} value={rejReason} onChange={e => setRejReason(e.target.value)} placeholder="e.g. out of stock at Safety, item discontinued, not approved"/></label>}
       <button type="button" onClick={() => setRows(x => [...x, { itemId: '', name: '', unit: 'Nos', size: '', qty: 0, extra: true }])} style={{ ...btn('#fff', '#E2E8F0', '#334155'), marginTop: 8 }}><Plus size={12}/> {reqId ? 'Extra item (not in the request)' : 'Add item'}</button>
+    </Modal>
+  );
+}
+
+// ── Delivery record of one request: requested / received / not supplied / balance, deliveries, issues ──
+export function RequestRecordModal({ request: r, items, txns, isManager, saving, onClose, onReceive, onUndoReject }: {
+  request: PpeRequest; items: PpeItem[]; txns: PpeStockTxn[]; isManager: boolean; saving: boolean; onClose: () => void;
+  onReceive: (mode: 'full' | 'part') => void; onUndoReject: (rid: string) => void;
+}) {
+  const prog = requestProgress(r, items, txns);
+  const sum = prog.reduce((a, x) => ({ req: a.req + x.requested, got: a.got + x.got, rej: a.rej + x.rej, bal: a.bal + x.bal }), { req: 0, got: 0, rej: 0, bal: 0 });
+  const groups = new Map<string, PpeStockTxn[]>(); receiptsOf(txns, r.id).forEach(t => groups.set(t.groupId, [...(groups.get(t.groupId) || []), t]));
+  const issues = txns.filter(t => t.kind === 'Issue' && t.refType === 'request' && t.refId === r.id);
+  const issuedTo = new Map<string, PpeStockTxn[]>(); issues.forEach(t => issuedTo.set(t.party, [...(issuedTo.get(t.party) || []), t]));
+  const open = sum.bal > 0 && canReceive(r, txns);
+  const pct = sum.req ? Math.round(sum.got / sum.req * 100) : 0;
+  const sec = (t: string) => <div style={{ fontSize: 12, fontWeight: 800, color: '#1E293B', margin: '14px 0 6px' }}>{t}</div>;
+  return (
+    <Modal title={`Delivery record — ${r.requestNo} (${r.type === 'Monthly' ? monthLabel(r.month) : r.project?.name})`} width={900} onClose={onClose} footer={<>
+      <button className="btn-secondary" onClick={onClose} style={{ fontSize: 13 }}>Close</button>
+      {isManager && open && <><button disabled={saving} onClick={() => onReceive('part')} style={btn('#FFFBEB', '#FCD34D', '#B45309')}><PackagePlus size={13}/> Partly received</button>
+        <button disabled={saving} onClick={() => onReceive('full')} style={btn('#15803D', '#15803D', '#fff')}><PackagePlus size={13}/> Fully received</button></>}</>}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
+        {([['Requested', sum.req, '#334155'], ['Received into stock', sum.got, '#15803D'], ['Not supplied', sum.rej, '#B91C1C'], ['Balance open', sum.bal, sum.bal ? '#B45309' : '#15803D']] as const).map(([l, v, c]) =>
+          <div key={l} style={{ border: '1px solid #E2E8F0', borderRadius: 8, padding: '8px 10px' }}><div style={{ fontSize: 11, color: '#64748B' }}>{l}</div><div style={{ fontSize: 18, fontWeight: 800, color: c }}>{v} <span style={{ fontSize: 11, fontWeight: 600 }}>pcs</span></div></div>)}
+      </div>
+      <div style={{ height: 6, borderRadius: 3, background: '#E2E8F0', overflow: 'hidden', display: 'flex', marginTop: 8 }}>
+        <div style={{ width: `${sum.req ? sum.got / sum.req * 100 : 0}%`, background: '#16A34A' }}/><div style={{ width: `${sum.req ? sum.rej / sum.req * 100 : 0}%`, background: '#DC2626' }}/></div>
+      <div style={{ fontSize: 11, color: '#64748B', marginTop: 3 }}>Status: <b>{r.status}</b> · {pct}% received{sum.rej ? ` · ${sum.rej} pcs not supplied` : ''}</div>
+      {sec('Item-wise')}
+      <table className="data-table" style={{ fontSize: 12, width: '100%' }}>
+        <thead><tr><th>PPE item</th><th>Size</th><th style={{ textAlign: 'center' }}>Requested</th><th style={{ textAlign: 'center' }}>Received</th><th style={{ textAlign: 'center' }}>Not supplied</th><th style={{ textAlign: 'center' }}>Balance</th></tr></thead>
+        <tbody>{prog.map(x => <tr key={x.itemId + x.size}><td><b>{x.name}</b> <span style={{ color: '#94A3B8' }}>{x.unit}</span></td><td>{x.size || '—'}</td><td style={{ textAlign: 'center' }}>{x.requested}</td>
+          <td style={{ textAlign: 'center', color: '#15803D', fontWeight: 700 }}>{x.got || ''}</td><td style={{ textAlign: 'center', color: '#B91C1C', fontWeight: 700 }}>{x.rej || ''}</td>
+          <td style={{ textAlign: 'center', fontWeight: 800, color: x.bal ? '#B45309' : '#15803D' }}>{x.bal || '✓'}</td></tr>)}</tbody>
+      </table>
+      {sec(`Deliveries received (${groups.size})`)}
+      {groups.size === 0 ? <div style={{ fontSize: 12, color: '#94A3B8' }}>Nothing received yet.</div> :
+        <table className="data-table" style={{ fontSize: 12, width: '100%' }}><thead><tr><th>Date</th><th>Entry</th><th>From</th><th>Items</th><th>By</th></tr></thead>
+          <tbody>{[...groups.values()].sort((a, b) => a[0].date.localeCompare(b[0].date)).map(g => <tr key={g[0].groupId}><td style={{ whiteSpace: 'nowrap' }}>{fmtD(g[0].date)}</td><td style={{ fontFamily: 'monospace', color: '#64748B', whiteSpace: 'nowrap' }}>{g[0].txnNo}</td><td>{g[0].party}</td>
+            <td>{g.map(t => `${t.qty} ${t.name}${t.size ? ` (${t.size})` : ''}`).join(' · ')}</td><td style={{ fontSize: 11, color: '#64748B' }}>{nameOnly(g[0].by)}</td></tr>)}</tbody></table>}
+      {(r.rejected || []).length > 0 && <>{sec('Not supplied by Safety (closed)')}
+        <table className="data-table" style={{ fontSize: 12, width: '100%' }}><thead><tr><th>Date</th><th>Item</th><th style={{ textAlign: 'center' }}>Qty</th><th>Reason</th><th>By</th>{isManager && <th/>}</tr></thead>
+          <tbody>{(r.rejected || []).map(x => <tr key={x.rid}><td style={{ whiteSpace: 'nowrap' }}>{fmtD(x.date)}</td><td><b>{x.name}</b>{x.size ? ` (${x.size})` : ''}</td><td style={{ textAlign: 'center', color: '#B91C1C', fontWeight: 700 }}>{x.qty}</td><td>{x.reason}</td><td style={{ fontSize: 11, color: '#64748B' }}>{x.by}</td>
+            {isManager && <td><button disabled={saving} title="Undo — the balance is open again" onClick={() => onUndoReject(x.rid)} style={{ border: 'none', background: 'none', color: '#DC2626', cursor: 'pointer' }}><Trash2 size={13}/></button></td>}</tr>)}</tbody></table></>}
+      {r.type === 'Monthly' && <>{sec(`Issued to employees (${issuedTo.size})`)}
+        {issuedTo.size === 0 ? <div style={{ fontSize: 12, color: '#94A3B8' }}>Not issued yet{sum.got ? ' — use “Issue to employees” in the monthly view.' : '.'}</div> :
+          <table className="data-table" style={{ fontSize: 12, width: '100%' }}><thead><tr><th>Employee</th><th>Date</th><th>Items</th></tr></thead>
+            <tbody>{[...issuedTo.entries()].map(([who, ts]) => <tr key={who}><td><b>{who}</b></td><td style={{ whiteSpace: 'nowrap' }}>{fmtD(ts[0].date)}</td><td>{ts.map(t => `${-t.qty} ${t.name}${t.size ? ` (${t.size})` : ''}`).join(' · ')}</td></tr>)}</tbody></table>}</>}
     </Modal>
   );
 }
@@ -251,7 +326,7 @@ export function PpeStoreTab({ items, txns, reqs, isManager, onReceive, onIssue, 
   const shown = stock.filter(x => (allItems || !anyMoves || x.inQ || x.outQ || x.adj) && (!q || `${x.name} ${x.category}`.toLowerCase().includes(q.toLowerCase())));
   const moves = txns.filter(t => (!kind || t.kind === kind) && (!month || t.date.slice(0, 7) === month) && (!q || `${t.name} ${t.party} ${t.refNo} ${t.txnNo} ${t.remarks}`.toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
-  const pending = reqs.filter(r => canReceive(r, txns) && r.status !== 'Received');
+  const pending = reqs.filter(r => r.status === 'Sent' || r.status === 'Partly received');
   const pcs = stock.reduce((s, x) => s + Math.max(0, x.bal), 0), low = stock.filter(x => x.bal < 0 || ((x.inQ || x.outQ) && x.bal === 0) || (x.minStock && x.bal <= x.minStock && x.bal > 0)).length;
   const inM = txns.filter(t => t.kind === 'Receipt' && t.date.slice(0, 7) === thisMonth).reduce((s, t) => s + t.qty, 0), outM = -txns.filter(t => t.kind === 'Issue' && t.date.slice(0, 7) === thisMonth).reduce((s, t) => s + t.qty, 0);
   const exportXlsx = () => {

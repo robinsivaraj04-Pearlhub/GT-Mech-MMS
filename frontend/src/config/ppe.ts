@@ -12,7 +12,8 @@ export interface PpeRequest {
   lines: PpeLine[];
   project?: { name: string; location: string; manpowerType: string; contractor: string; manpower: number; startDate: string; endDate: string; days: number };
   projLines: PpeProjLine[];
-  notes: string; status: 'Draft' | 'Sent' | 'Partly received' | 'Received'; sentTo: string; sentCc: string; sentAt?: string; receivedAt: string; createdBy: string;
+  notes: string; status: 'Draft' | 'Sent' | 'Partly received' | 'Received' | 'Closed';
+  rejected?: { rid: string; itemId: string; name: string; unit: string; size: string; qty: number; reason: string; date: string; by: string }[]; sentTo: string; sentCc: string; sentAt?: string; receivedAt: string; createdBy: string;
   history: { action: string; by: string; at: string; comment: string }[]; createdAt: string; updatedAt: string;
 }
 
