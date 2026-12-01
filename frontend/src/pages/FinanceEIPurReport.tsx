@@ -184,7 +184,7 @@ export default function FinanceEIPurReport() {
 
   const currentMonthYear = new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
   const periodCaption = period === 'monthly' ? 'Monthly' : period === 'quarterly' ? 'Quarterly' : 'Yearly';
-  const reportTitle   = `GT-E&I-Purchase Report - ${currentMonthYear}`;
+  const reportTitle   = `GT-M&U-Purchase Report - ${currentMonthYear}`;
 
   const generatePDF = async () => {
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
@@ -200,7 +200,7 @@ export default function FinanceEIPurReport() {
     doc.setFontSize(14); doc.setFont('helvetica', 'bold'); doc.setTextColor(15, 23, 42);
     doc.text(reportTitle, pw / 2, 12, { align: 'center' });
     doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(100, 116, 139);
-    doc.text(`E&I Payment History — ${periodCaption} Report   |   Generated: ${fmtDate(new Date().toISOString())}`, pw / 2, 18, { align: 'center' });
+    doc.text(`M&U Payment History — ${periodCaption} Report   |   Generated: ${fmtDate(new Date().toISOString())}`, pw / 2, 18, { align: 'center' });
     doc.setDrawColor(203, 213, 225);
     doc.line(10, 21, pw - 10, 21);
 

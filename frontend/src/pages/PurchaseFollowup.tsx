@@ -55,7 +55,7 @@ const TIMELINES = ['', 'Need', 'Needed', 'Second Priority', 'Primary Priority'];
 
 // Completed → Storage options (mapped to the spare parts stores on the server)
 const STORAGES = ['Main Store', 'Electrical Store', 'IT', 'Consumable', 'Main OEM Store', 'Ele OEM Store'];
-const STORE_NAME: Record<string, string> = { 'Main Store': 'Main Store', 'Electrical Store': 'E&I Store', 'IT': 'IT Store', 'Consumable': 'Consumable Store', 'Main OEM Store': 'Main Store - OEM Spare', 'Ele OEM Store': 'Electrical Store - OEM Spare' };
+const STORE_NAME: Record<string, string> = { 'Main Store': 'Main Store', 'Electrical Store': 'M&U Store', 'IT': 'IT Store', 'Consumable': 'Consumable Store', 'Main OEM Store': 'Main Store - OEM Spare', 'Ele OEM Store': 'Electrical Store - OEM Spare' };
 const PAYMENT_STATUSES = ['', 'Payment Under-Progress', 'Payment Initiated', 'Partial Payment Done', 'Payment Done'];
 const PAYMENT_CFG: Record<string, { bg: string; tc: string }> = {
   'Payment Under-Progress': { bg: 'rgba(245,158,11,0.85)',  tc: '#fff' },

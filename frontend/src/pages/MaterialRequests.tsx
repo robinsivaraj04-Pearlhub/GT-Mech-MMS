@@ -167,7 +167,7 @@ export default function MaterialRequests() {
     const dates = mrs.map(r => r.requiredBy).filter(Boolean).sort();
     setGen({
       ids: mrs.map(r => r.id), combine: true, lines: buildLines(mrs, true),
-      subject: items.length === 1 ? `Supply of ${items[0]}` : `Supply of E&I materials (${items.length} items)`,
+      subject: items.length === 1 ? `Supply of ${items[0]}` : `Supply of M&U materials (${items.length} items)`,
       purposeOfRFQ: areas.join(', ') || 'Maintenance',
       scopeOfWork: [...new Set(mrs.map(r => r.purpose.trim()).filter(Boolean))].join('; '),
       requiredBy: dates[0] || '',

@@ -63,7 +63,7 @@ const FREQUENCIES  = ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly'];
 const JOB_STATUSES     = ['Open', 'Ongoing', 'Completed', 'Partially Done', 'Follow Up'];
 const FLW_STATUSES     = ['Pending', 'In Progress', 'Completed', 'Cancelled'];
 const PRIORITIES       = ['Low', 'Medium', 'High', 'Critical'];
-const RESPONSIBLE_LIST = ['GT-E&I', 'EBC', 'Creative', 'GT-PUR', 'GT-IT', 'Contractor', 'GT-M&U', 'GT-PRD', 'OEM', 'Others'];
+const RESPONSIBLE_LIST = ['GT-M&U', 'EBC', 'Creative', 'GT-PUR', 'GT-IT', 'Contractor', 'GT-M&U', 'GT-PRD', 'OEM', 'Others'];
 const AREA_LIST        = ['Batch Plant', 'Furnace', 'Rolling Machine', 'Lehr', 'Cutting Line', 'Cullet Return', 'Solar Line', 'Green House', 'Utility', 'Diesel Engine', 'UPS', 'Electrical Panel', 'Raw Material', 'General', 'Power Plant', 'IT', 'Project'];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -108,8 +108,8 @@ function isOverdue(dueDate: string, status: string) {
   const t = parseLocalDate(today);
   return !!d && !!t && d < t;
 }
-// ── Weekly E&I task list helpers ──
-// E&I jobs = Responsible "GT-E&I"
+// ── Weekly M&U task list helpers ──
+// M&U jobs = Responsible "GT-M&U"
 const isEIJob = (j: PendingJob) => /E\s*&\s*I/i.test(j.assignedTo || '');
 const isOpenJob = (j: PendingJob) => j.status !== 'Completed' && j.status !== 'Cancelled';
 // Weeks run Monday → Sunday
@@ -226,8 +226,8 @@ const StatCard = ({ label, value, sub, color, icon }: any) => (
 function downloadTemplate() {
   const ws = XLSX.utils.aoa_to_sheet([
     ['Created Date', 'Area / Location', 'Description', 'Priority', 'Responsible', 'Status', 'Doing / Completed By', 'Remarks'],
-    [today, 'Furnace', 'Replace bearing on main drive motor', 'High', 'GT-E&I', 'Open', '', ''],
-    [today, 'Lehr', 'Inspect and tension lehr conveyor belt', 'Medium', 'GT-E&I', 'Open', '', 'Check every joint'],
+    [today, 'Furnace', 'Replace bearing on main drive motor', 'High', 'GT-M&U', 'Open', '', ''],
+    [today, 'Lehr', 'Inspect and tension lehr conveyor belt', 'Medium', 'GT-M&U', 'Open', '', 'Check every joint'],
   ]);
   ws['!cols'] = [14, 22, 42, 12, 18, 16, 22, 28].map(w => ({ wch: w }));
   // Style header row
@@ -391,7 +391,7 @@ export default function JobTracker() {
   };
   useEffect(() => { fetchAll(); }, []);
 
-  // ── Weekly E&I task list ──
+  // ── Weekly M&U task list ──
   const weekGroups = useMemo(() => weeklyGroups(pendingJobs), [pendingJobs]);
   const [weekOpen, setWeekOpen] = useState<Record<string, boolean>>({});
   // Inline due-date editing in the weekly list (not for guests)
@@ -728,7 +728,7 @@ export default function JobTracker() {
       });
     }
     const fileLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).replace(/ /g, '_');
-    doc.save(`E&I_Job_Tracker_${fileLabel}.pdf`);
+    doc.save(`M&U_Job_Tracker_${fileLabel}.pdf`);
   };
 
   // ── Excel export ──
@@ -791,7 +791,7 @@ export default function JobTracker() {
     flwSheet['!cols'] = [{ wch: 5 }, ...cols];
     XLSX.utils.book_append_sheet(wb, flwSheet, 'Follow-up Jobs');
     const fileLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).replace(/ /g, '_');
-    XLSX.writeFile(wb, `E&I_Job_Tracker_${fileLabel}.xlsx`);
+    XLSX.writeFile(wb, `M&U_Job_Tracker_${fileLabel}.xlsx`);
   };
 
   // ── Tabs config ──
@@ -870,7 +870,7 @@ export default function JobTracker() {
             <StatCard label="Upcoming (7d)"    value={stats.upcoming}  color="#f472b6" icon={<CalendarDays size={20}/>}  sub="Within 7 days" />
           </div>
 
-          {/* ── E&I weekly task list (by due date) ── */}
+          {/* ── M&U weekly task list (by due date) ── */}
           <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
             <div style={{ padding: '12px 18px', borderBottom: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <CalendarDays size={16} color="#3b82f6" />

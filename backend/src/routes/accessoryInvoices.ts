@@ -166,7 +166,7 @@ router.post('/drafts/:id/approve', async (req, res) => {
         entryDate: x.invoiceDate || new Date(),
         equipmentName: x.equipmentName || duplicateOrExisting?.equipmentName || '',
         poNumber: doNo ? `D.O. No: ${doNo}` : (x.poNumber || ''),
-        department: 'E&I',
+        department: 'M&U',
         area: x.area || duplicateOrExisting?.area || '',
         items: [item],
         subTotal: x.subtotal ?? item.totalCost,

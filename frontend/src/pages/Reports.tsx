@@ -22,9 +22,9 @@ const REPORT_TYPES = [
 
 const MGMT_SECTIONS = [
   { key: 'attendance',  label: '👥 Employee Attendance' },
-  { key: 'purchase',    label: '🛒 E&I Purchase Status' },
+  { key: 'purchase',    label: '🛒 M&U Purchase Status' },
   { key: 'cost',        label: '💰 Purchase Cost Summary' },
-  { key: 'costing',     label: '📊 E&I Costing Report' },
+  { key: 'costing',     label: '📊 M&U Costing Report' },
   { key: 'overtime',    label: '⏰ Overtime Details' },
   { key: 'jobtracker',  label: '🔧 Job Tracker' },
 ];
@@ -32,7 +32,7 @@ const MGMT_SECTIONS = [
 const OEM_STORES = ['Main Store - OEM Spare', 'Electrical Store - OEM Spare'];
 const STORE_COLORS: Record<string, any> = {
   'Main Store':                   [59, 130, 246],
-  'E&I Store':                    [139, 92, 246],
+  'M&U Store':                    [139, 92, 246],
   'IT Store':                     [34, 197, 94],
   'Consumable Store':             [14, 165, 233],
   'Other Stores':                 [245, 158, 11],
@@ -44,7 +44,7 @@ function effectiveStore(s: any): string {
   const po = (s.poNumber || '').toLowerCase();
   if (po.includes('oem')) {
     if (s.storeName === 'Main Store') return 'Main Store - OEM Spare';
-    if (s.storeName === 'E&I Store')  return 'Electrical Store - OEM Spare';
+    if (s.storeName === 'M&U Store')  return 'Electrical Store - OEM Spare';
   }
   return s.storeName;
 }
@@ -86,7 +86,7 @@ async function generateManagementReport(dateFrom: string, dateTo: string, sectio
   const year       = from.getFullYear();
   const month      = from.getMonth() + 1;
   const monthLabel = from.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-  const reportTitle = `E&I ${monthLabel} Monthly Report`;
+  const reportTitle = `M&U ${monthLabel} Monthly Report`;
   const today      = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 
   const need = (k: string) => sections[k] === true;
@@ -119,7 +119,7 @@ async function generateManagementReport(dateFrom: string, dateTo: string, sectio
   const accEntries     = (accessoriesRes?.entries || []) as any[];
 
   // Spare parts  -  store-wise
-  const ALL_REGULAR_STORES = ['Main Store', 'E&I Store', 'IT Store', 'Consumable Store', 'Other Stores'];
+  const ALL_REGULAR_STORES = ['Main Store', 'M&U Store', 'IT Store', 'Consumable Store', 'Other Stores'];
   const ALL_OEM_STORES     = ['Main Store - OEM Spare', 'Electrical Store - OEM Spare'];
   const storeMap: Record<string, { count: number; value: number }> = {};
   inStockSpares.forEach(s => {
@@ -377,7 +377,7 @@ async function generateManagementReport(dateFrom: string, dateTo: string, sectio
   doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.setTextColor(...WHITE);
   doc.text(monthLabel, W - 8, 21, { align: 'right' });
   doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(160, 180, 210);
-  doc.text(`Prepared by: E&I Dept.  |  Generated: ${today}`, W - 8, 29, { align: 'right' });
+  doc.text(`Prepared by: M&U Dept.  |  Generated: ${today}`, W - 8, 29, { align: 'right' });
 
   y = cvH + 5;
 
@@ -549,11 +549,11 @@ async function generateManagementReport(dateFrom: string, dateTo: string, sectio
   let rPad: number = 3;
   let tBoxC: [number,number,number] = [200, 210, 225];
 
-  // â”€â”€â”€ 5. E&I PURCHASE STATUS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // â”€â”€â”€ 5. M&U PURCHASE STATUS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   if (need('purchase')) {
     // Page 1 continues from cover header — no extra sectionHeader needed
     if (pendingItems.length) {
-      y = subHeader(y, 'E&I Pending Purchase Items');
+      y = subHeader(y, 'M&U Pending Purchase Items');
       // Dynamic row height to fill remaining page 1 space
       const availH   = USABLE - y - 2;
       const totalRows = pendingItems.length + 1; // +1 for footer row
@@ -803,7 +803,7 @@ async function generateManagementReport(dateFrom: string, dateTo: string, sectio
     }
   }
 
-  // --- 9. E&I COSTING REPORT -------------------------------------------
+  // --- 9. M&U COSTING REPORT -------------------------------------------
   if (need('costing')) {
     const outsourceCostT = outsourceEntries.reduce((s: number, e: any) => s + (e.totalCost || 0), 0);
     const equipmentCostT = rentalEntries.reduce((s: number,   e: any) => s + (e.totalCost || 0), 0);
@@ -855,10 +855,10 @@ async function generateManagementReport(dateFrom: string, dateTo: string, sectio
       doc.lines(lines, cx, cy, [1, 1], 'F', true);
     };
 
-    // ── PAGE 3: E&I COSTING DASHBOARD ─────────────────────────────────────
+    // ── PAGE 3: M&U COSTING DASHBOARD ─────────────────────────────────────
     doc.addPage();
     drawPageBg();
-    drawHdrBand('E&I Costing Report', `Period: ${monthLabel}`, 0);
+    drawHdrBand('M&U Costing Report', `Period: ${monthLabel}`, 0);
     y = HDR_H + 4;
 
     // Subtitle info bar
@@ -1084,7 +1084,7 @@ async function generateManagementReport(dateFrom: string, dateTo: string, sectio
     // ── PAGE 2: COMBINED DETAILED BREAKDOWN (single page) ───────────────────
     doc.addPage();
     drawPageBg();
-    drawHdrBand('E&I Costing - Detailed Breakdown', `${monthLabel}  |  Outsource + Equipment + Accessories`, 0);
+    drawHdrBand('M&U Costing - Detailed Breakdown', `${monthLabel}  |  Outsource + Equipment + Accessories`, 0);
     y = HDR_H + 4;
 
     // Outsource labour detail
@@ -1148,7 +1148,7 @@ async function generateManagementReport(dateFrom: string, dateTo: string, sectio
     doc.text(fmtAED(grandCostT), W - ML - 6, finalCostY + 8, { align: 'right' });
   }
 
-  // â”€â”€â”€ 10. E&I PURCHASE PAYMENT REPORT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // â”€â”€â”€ 10. M&U PURCHASE PAYMENT REPORT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   if (need('payment')) {
     const FULL_PMT    = 'Payment Done';
     const PARTIAL_PMT = 'Partial Payment Done';
@@ -1184,7 +1184,7 @@ async function generateManagementReport(dateFrom: string, dateTo: string, sectio
     const fmtD           = (d: string) => d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }) : ' - ';
     const fmtE           = (n: number) => (n || 0).toLocaleString('en-AE', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 
-    y = sectionHeader('E&I Purchase Payment Report', monthLabel);
+    y = sectionHeader('M&U Purchase Payment Report', monthLabel);
 
     autoTable(doc, {
       startY: y, margin: { left: ML, right: ML },
@@ -1643,7 +1643,7 @@ async function generateManagementReport(dateFrom: string, dateTo: string, sectio
     doc.rect(0, footY + 1, 4, FOOT_H - 1, 'F');
     // Left: company
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(160, 180, 210);
-    doc.text('Glass Technology  |  E&I Department  |  Maintenance Management System', 7, H - 3.8);
+    doc.text('Glass Technology  |  M&U Department  |  Maintenance Management System', 7, H - 3.8);
     // Center: report title
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(160, 180, 210);
     doc.text(`Monthly Management Report  |  ${monthLabel}`, W / 2, H - 3.8, { align: 'center' });

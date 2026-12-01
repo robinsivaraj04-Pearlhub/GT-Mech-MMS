@@ -6,7 +6,7 @@ import { apiFetch } from '../utils/api';
 import { withToken } from '../utils/authFetch';
 
 const standards = ['ISO 9001:2026', 'ISO 14001:2026', 'ISO 45001:2018 + Amd 1:2024'];
-const departments = ['E&I','Mechanical','Production','Quality','HSE','Purchase','Store','HR','Utilities','Admin'];
+const departments = ['M&U','Mechanical','Production','Quality','HSE','Purchase','Store','HR','Utilities','Admin'];
 const inputStyle = { width:'100%', padding:'9px 10px', border:'1px solid #dbe2ea', borderRadius:7, fontSize:12, color:'#1e293b', background:'#fff', boxSizing:'border-box' as const };
 const labelStyle = { display:'block', fontSize:11, fontWeight:700, color:'#475569', marginBottom:5 };
 const buttonStyle = { border:0, borderRadius:7, padding:'9px 13px', fontSize:12, fontWeight:700, cursor:'pointer', display:'inline-flex', alignItems:'center', gap:6 };
@@ -41,7 +41,7 @@ export default function QualityModule() {
 
   const active = tab==='documents'?documents:tab==='audits'?audits:capas;
   const filtered = useMemo(()=>active.filter(r=>[r.recordNo,r.title,r.department,r.standard,r.owner,r.responsible,r.equipment].join(' ').toLowerCase().includes(search.toLowerCase())),[active,search]);
-  const openNew = () => { setForm({department:'E&I',standard:standards[0],revision:'00',documentType:'SOP',status:'Draft',auditType:'Internal',findingType:tab==='capas'?'Minor NC':'Observation',targetDate:'',issueDate:'',reviewDate:'',auditDate:''}); setShowForm(true); };
+  const openNew = () => { setForm({department:'M&U',standard:standards[0],revision:'00',documentType:'SOP',status:'Draft',auditType:'Internal',findingType:tab==='capas'?'Minor NC':'Observation',targetDate:'',issueDate:'',reviewDate:'',auditDate:''}); setShowForm(true); };
   const save = async (e) => {
     e.preventDefault(); setSaving(true);
     try {
@@ -94,7 +94,7 @@ export default function QualityModule() {
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:10}}>
           <div><label style={labelStyle}>Record / Document No. *</label><input required value={form.recordNo||''} onChange={e=>set('recordNo',e.target.value)} placeholder={tab==='documents'?'GT-EI-SOP-001':'GT-QA-2026-001'} style={inputStyle}/></div>
           <div><label style={labelStyle}>Title *</label><input required value={form.title||''} onChange={e=>set('title',e.target.value)} style={inputStyle}/></div>
-          <div><label style={labelStyle}>Department</label><select value={form.department||'E&I'} onChange={e=>set('department',e.target.value)} style={inputStyle}>{departments.map(x=><option key={x}>{x}</option>)}</select></div>
+          <div><label style={labelStyle}>Department</label><select value={form.department||'M&U'} onChange={e=>set('department',e.target.value)} style={inputStyle}>{departments.map(x=><option key={x}>{x}</option>)}</select></div>
           <div><label style={labelStyle}>ISO Standard</label><select value={form.standard||standards[0]} onChange={e=>set('standard',e.target.value)} style={inputStyle}>{standards.map(x=><option key={x}>{x}</option>)}</select></div>
           {tab==='documents'?<>
             <div><label style={labelStyle}>Document Type</label><select value={form.documentType||'SOP'} onChange={e=>set('documentType',e.target.value)} style={inputStyle}>{['Policy','Manual','Procedure','SOP','Work Instruction','Form','Checklist','Record','Drawing','OEM Manual','Certificate'].map(x=><option key={x}>{x}</option>)}</select></div>

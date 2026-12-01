@@ -214,7 +214,7 @@ export default function FinanceDashboard() {
       // ─────────────────────────────────────────────────────────────────────
       // PAGE 1 — Summary
       // ─────────────────────────────────────────────────────────────────────
-      drawHeader('E&I Department — Costing Report', 'Outsource Labour · Rental Equipment · Accessories');
+      drawHeader('M&U Department — Costing Report', 'Outsource Labour · Rental Equipment · Accessories');
 
       // KPI boxes
       const kpis = [
@@ -294,7 +294,7 @@ export default function FinanceDashboard() {
 
       // footer
       doc.setFontSize(7); doc.setTextColor(148,163,184);
-      doc.text('E&I Department — Confidential', 10, doc.internal.pageSize.getHeight() - 5);
+      doc.text('M&U Department — Confidential', 10, doc.internal.pageSize.getHeight() - 5);
       doc.text('Page 1', W - 20, doc.internal.pageSize.getHeight() - 5);
 
       // ─────────────────────────────────────────────────────────────────────
@@ -326,7 +326,7 @@ export default function FinanceDashboard() {
       }
 
       doc.setFontSize(7); doc.setTextColor(148,163,184);
-      doc.text('E&I Department — Confidential', 10, doc.internal.pageSize.getHeight() - 5);
+      doc.text('M&U Department — Confidential', 10, doc.internal.pageSize.getHeight() - 5);
       doc.text('Page 2', W - 20, doc.internal.pageSize.getHeight() - 5);
 
       // ─────────────────────────────────────────────────────────────────────
@@ -394,7 +394,7 @@ export default function FinanceDashboard() {
       doc.text(`AED ${fmt(grandTotal)}`, W - 16, finalY + 9, { align: 'right' });
 
       doc.setFontSize(7); doc.setTextColor(148,163,184);
-      doc.text('E&I Department — Confidential', 10, doc.internal.pageSize.getHeight() - 5);
+      doc.text('M&U Department — Confidential', 10, doc.internal.pageSize.getHeight() - 5);
       doc.text('Page 3', W - 20, doc.internal.pageSize.getHeight() - 5);
 
       // Save

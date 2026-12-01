@@ -67,7 +67,7 @@ export default function UserLogins() {
   const del = (u: Login) => window.confirm(`Delete the login of ${u.name} (${u.loginId})? They can no longer log in. Their records in the system stay.`) && call(async () => { await apiFetch(`/api/users/${u.id}`, { method: 'DELETE' }); setList(x => x.filter(y => y.id !== u.id)); });
 
   const appUrl = window.location.origin;
-  const shareText = (p: NonNullable<typeof pw>) => `Dear ${p.u.name},\nYour E&I MMS login${p.created ? ' is ready' : ' password was reset'}.\nLink: ${appUrl}\nLogin ID: ${p.u.loginId}\nTemporary password: ${p.password}\nPlease change the password after you log in.`;
+  const shareText = (p: NonNullable<typeof pw>) => `Dear ${p.u.name},\nYour M&U MMS login${p.created ? ' is ready' : ' password was reset'}.\nLink: ${appUrl}\nLogin ID: ${p.u.loginId}\nTemporary password: ${p.password}\nPlease change the password after you log in.`;
   const wa = (p: NonNullable<typeof pw>) => { const d = (p.u.phone || '').replace(/[^\d]/g, '').replace(/^00/, ''); return `https://wa.me/${d.length >= 8 ? d : ''}?text=${encodeURIComponent(shareText(p))}`; };
 
   const inp: React.CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '8px 10px', fontSize: 13, border: '1px solid #CBD5E1', borderRadius: 8, background: '#fff', color: '#1E293B' };

@@ -35,7 +35,7 @@ const calState = (t: Tool) => {
   return days < 0 ? { c: '#DC2626', t: `overdue ${-days}d` } : days <= 30 ? { c: '#D97706', t: `due in ${days}d` } : null;
 };
 
-const BLANK = { toolCode: '', name: '', category: '', make: '', modelNo: '', serialNo: '', purchaseDate: '', cost: '', lifeYears: '', quantity: '1', unit: 'Nos', homeLocation: 'E&I Store', condition: 'Good', calibrationDue: '', remarks: '' };
+const BLANK = { toolCode: '', name: '', category: '', make: '', modelNo: '', serialNo: '', purchaseDate: '', cost: '', lifeYears: '', quantity: '1', unit: 'Nos', homeLocation: 'M&U Store', condition: 'Good', calibrationDue: '', remarks: '' };
 
 // Excel column headings (template) → tool field. Several spellings are accepted on import.
 const COLS: [string, keyof typeof BLANK, string[]][] = [
@@ -319,7 +319,7 @@ export default function ToolsMaster() {
   };
   const instructionsSheet = () => {
     const ws = XLSX.utils.aoa_to_sheet([
-      ['E&I Tools Master — how to fill the “Tools list” sheet'],
+      ['M&U Tools Master — how to fill the “Tools list” sheet'],
       [],
       ['Column', 'Required?', 'What to enter', 'Example'],
       ['Sl. No', 'No', 'Running number, only for your reference (ignored on upload)', '1'],
@@ -334,7 +334,7 @@ export default function ToolsMaster() {
       ['Purchase date', 'No', 'DD/MM/YYYY (or an Excel date)', '15/03/2024'],
       ['Calibration due', 'No (optional)', 'DD/MM/YYYY — only for instruments that need calibration', '31/12/2026'],
       ['Cost (AED)', 'No (optional)', 'Cost of ONE unit in AED, numbers only', '4500'],
-      ['Kept at', 'No', 'Storage location: ' + TOOL_STORE_PLACES.join(' / ') + ' or your own', 'E&I Store'],
+      ['Kept at', 'No', 'Storage location: ' + TOOL_STORE_PLACES.join(' / ') + ' or your own', 'M&U Store'],
       ['Condition', 'No', TOOL_CONDITIONS.join(' / ') + ' (default Good)', 'Good'],
       ['Remarks', 'No', 'Anything else', 'with case and test leads'],
       [],

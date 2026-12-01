@@ -1,6 +1,6 @@
 // Department identity — set these in Vercel → Project Settings → Environment Variables
-// Each department deployment overrides these; defaults keep the E&I app working as-is.
-export const DEPT_ABBR    = import.meta.env.VITE_DEPT_ABBR    || 'E&I';
-export const DEPT_NAME    = import.meta.env.VITE_DEPT_NAME    || 'E & I';
+// Each department deployment overrides these; defaults keep the M&U app working as-is.
+export const DEPT_ABBR    = import.meta.env.VITE_DEPT_ABBR    || 'M&U';
+export const DEPT_NAME    = import.meta.env.VITE_DEPT_NAME    || 'M & U';
 export const COMPANY_NAME = import.meta.env.VITE_COMPANY_NAME || 'Glass Technology FZ-LLC';
 export const COMPANY_LOC  = import.meta.env.VITE_COMPANY_LOC  || 'Al Ghail Industrial Free Zone, Ras Al Khaimah, UAE';

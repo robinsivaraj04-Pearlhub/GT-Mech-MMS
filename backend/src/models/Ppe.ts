@@ -1,6 +1,6 @@
 import mongoose, { Schema } from 'mongoose';
 
-// PPE master list — what E&I staff need, how much and how often
+// PPE master list — what M&U staff need, how much and how often
 const PpeItemSchema = new Schema({
   name:        { type: String, required: true, trim: true },
   category:    { type: String, default: '' },          // Head / Eye & face / Hand / Foot / Body / Hearing / Respiratory / Fall protection / Arc flash / Other

@@ -43,7 +43,7 @@ async function start() {
 
     app.listen(PORT, () => {
       console.log(`🚀 MMS Server running on http://localhost:${PORT}`);
-      console.log(`📊 E&I Maintenance Management System v2.0.0`);
+      console.log(`📊 M&U Maintenance Management System v2.0.0`);
     });
   } catch (err) {
     console.error('❌ Failed to connect to MongoDB:', err);

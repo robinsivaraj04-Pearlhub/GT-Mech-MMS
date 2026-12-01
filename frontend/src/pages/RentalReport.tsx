@@ -194,7 +194,7 @@ export default function RentalReport() {
 
     // Summary sheet
     xlsx.utils.book_append_sheet(wb, xlsx.utils.aoa_to_sheet([
-      ['E&I DEPARTMENT — RENTAL EQUIPMENT COST REPORT'],
+      ['M&U DEPARTMENT — RENTAL EQUIPMENT COST REPORT'],
       ['Equipment:', equipLabel],
       ['Period:', label],
       ['Generated:', new Date().toLocaleString('en-GB')],
@@ -283,7 +283,7 @@ export default function RentalReport() {
     };
 
     // ── PAGE 1 ─────────────────────────────────────────────────────────────
-    drawPageHeader('RENTAL EQUIPMENT COST REPORT', 'E&I Department — Finance Submission');
+    drawPageHeader('RENTAL EQUIPMENT COST REPORT', 'M&U Department — Finance Submission');
 
     // Info block
     doc.setFillColor(...LIGHT_P);
@@ -358,7 +358,7 @@ export default function RentalReport() {
       doc.line(14, sigY, 90, sigY);
       doc.line(W - 90, sigY, W - 14, sigY);
       doc.setFontSize(8); doc.setTextColor(100,116,139); doc.setFont('helvetica','normal');
-      doc.text('Prepared by (E&I Dept.)', 14, sigY + 5);
+      doc.text('Prepared by (M&U Dept.)', 14, sigY + 5);
       doc.text('Approved by (Finance)', W - 90, sigY + 5);
     }
 
@@ -432,7 +432,7 @@ export default function RentalReport() {
     for (let i = 1; i <= pageCount; i++) {
       doc.setPage(i);
       doc.setFontSize(7); doc.setTextColor(148,163,184); doc.setFont('helvetica','normal');
-      doc.text(`Page ${i} of ${pageCount}  —  E&I Dept. Rental Equipment Report  —  ${label}`, W/2, doc.internal.pageSize.getHeight() - 5, { align: 'center' });
+      doc.text(`Page ${i} of ${pageCount}  —  M&U Dept. Rental Equipment Report  —  ${label}`, W/2, doc.internal.pageSize.getHeight() - 5, { align: 'center' });
     }
 
     doc.save(`Rental_Report_${equipLabel.replace(/[^a-zA-Z0-9]/g,'_')}_${label.replace(/\s+/g,'_')}.pdf`);

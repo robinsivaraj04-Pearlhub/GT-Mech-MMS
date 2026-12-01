@@ -42,7 +42,7 @@ const QualityRecordSchema = new Schema<IQualityRecord>({
   recordType: { type: String, enum: ['document', 'audit', 'capa'], required: true, index: true },
   recordNo: { type: String, required: true, trim: true },
   title: { type: String, required: true, trim: true },
-  department: { type: String, default: 'E&I', index: true },
+  department: { type: String, default: 'M&U', index: true },
   standard: { type: String, default: '' },
   clauses: { type: [String], default: [] },
   documentType: { type: String, default: '' },

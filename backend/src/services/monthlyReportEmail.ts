@@ -228,9 +228,9 @@ export async function sendMonthlyReport(year: number, month: number, force = fal
   });
 
   await transporter.sendMail({
-    from: `"E&I MMS" <${process.env.MAIL_USER}>`,
+    from: `"M&U MMS" <${process.env.MAIL_USER}>`,
     to: process.env.MAIL_TO,
-    subject: `📊 E&I Monthly Management Report — ${monthLabel}`,
+    subject: `📊 M&U Monthly Management Report — ${monthLabel}`,
     html,
   });
 

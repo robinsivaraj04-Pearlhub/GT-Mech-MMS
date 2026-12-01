@@ -12,7 +12,7 @@ const MODULE: Record<string, string> = {
   SparePart: 'Spare parts', SpareIssue: 'Spare issue slips', MaterialRequest: 'Material requests',
   Tool: 'Tools master', ToolLoan: 'Tools log', ToolReceipt: 'Tools received from others', ToolDamage: 'Tool damage slips', ToolClearance: 'Tool clearance', ToolSelfAudit: 'Tool self-audits', ToolAudit: 'Tool audits', ToolAuditSession: 'Tool audit sessions',
   PpeItem: 'PPE master list', PpeRequest: 'PPE requests', PpeIndividual: 'Employee PPE requests', PpeStockTxn: 'PPE stock movements', PpeSetting: 'PPE settings',
-  HvConfig: 'E&I load card settings', HvReading: 'HV readings', LvReading: 'LV readings',
+  HvConfig: 'M&U load card settings', HvReading: 'HV readings', LvReading: 'LV readings',
   PurchaseFollowup: 'Purchase follow-up', AccessoryEntry: 'Accessories', InvoiceDraft: 'Invoice scans', OutsourceEntry: 'Outsource', PurchasePO: 'Purchase orders', PurchaseRFQ: 'Purchase RFQs',
   QualityRecord: 'Quality records', Asset: 'Assets', Machine: 'Machines', MachineMaster: 'Machine master', Project: 'Projects', Contract: 'Contracts', Equipment: 'Rental equipment', EquipmentEntry: 'Rental equipment entries',
   Calibration: 'Calibration', AMCMaster: 'AMC', AMCSchedule: 'AMC schedule', AMCPayment: 'AMC payments', AMCBudget: 'AMC budget', ReportLog: 'Report e-mails',

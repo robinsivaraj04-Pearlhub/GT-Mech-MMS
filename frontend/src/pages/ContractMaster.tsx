@@ -243,7 +243,7 @@ export default function ContractMaster() {
               <div style={{ gridColumn: '1 / -1', fontSize: 11, fontWeight: 700, color: '#1e40af', textTransform: 'uppercase', letterSpacing: 1, paddingBottom: 6, borderBottom: '1px solid #e2e8f0' }}>
                 Contract Identity
               </div>
-              {fld('Contract Name *', <input style={inp} value={form.contractName} onChange={e => setForm(f => ({ ...f, contractName: e.target.value }))} placeholder="e.g. E&I Maintenance AMC 2025"/>)}
+              {fld('Contract Name *', <input style={inp} value={form.contractName} onChange={e => setForm(f => ({ ...f, contractName: e.target.value }))} placeholder="e.g. M&U Maintenance AMC 2025"/>)}
               {fld('Contractor Company *', <input style={inp} value={form.contractorCompany} onChange={e => setForm(f => ({ ...f, contractorCompany: e.target.value }))} placeholder="Company name"/>)}
               {fld('Contract Number *', <input style={inp} value={form.contractNumber} onChange={e => setForm(f => ({ ...f, contractNumber: e.target.value }))} placeholder="e.g. GT-EI-2025-001"/>)}
               {fld('PO Number', <input style={inp} value={form.poNumber} onChange={e => setForm(f => ({ ...f, poNumber: e.target.value }))} placeholder="e.g. PO/2025/0123 (if applicable)"/>)}

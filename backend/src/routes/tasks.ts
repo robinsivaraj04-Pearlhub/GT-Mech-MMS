@@ -74,7 +74,7 @@ async function ensureCurrent(audience: string) {
   for (const t of tpls) { try { await ensureOne(t); } catch { /* already created by a parallel request */ } }
 }
 
-// Standard routines for the E&I department
+// Standard routines for the M&U department
 const STD: [string, string, string, string, number, number, string, string, string][] = [
   // audience, title, frequency, link, dueDay, dueMonth, priority, category, description
   ['manager', 'Review last month\'s management report', 'monthly', '/reports', 2, 1, 'High', 'Reports', 'Attendance, accessories cost, pending purchases and jobs of the previous month'],

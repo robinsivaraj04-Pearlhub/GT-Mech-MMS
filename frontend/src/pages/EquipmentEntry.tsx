@@ -60,7 +60,7 @@ interface FormState {
 const BLANK: FormState = {
   equipmentId: '', equipmentName: '', equipmentType: '', vendorCompany: '',
   workDate: new Date().toISOString().slice(0, 10), poNumber: '',
-  department: 'E&I', area: '', shift: 'General',
+  department: 'M&U', area: '', shift: 'General',
   operatorName: '', startTime: '', endTime: '',
   workingHours: 8, overtimeHours: 0, otRatePercent: 125,
   workDescription: '', maintenanceType: 'Preventive',
@@ -215,7 +215,7 @@ export default function EquipmentEntry() {
       'Approved By', 'Supervisor Name', 'Remarks',
     ];
     const example = [
-      new Date().toISOString().slice(0, 10), 'Crane XL-500', 'PO-001', 'E&I', 'Plant Area', 'General',
+      new Date().toISOString().slice(0, 10), 'Crane XL-500', 'PO-001', 'M&U', 'Plant Area', 'General',
       'Operator Name', '08:00', '17:00', 8, 0, 125,
       'Equipment maintenance work', 'Preventive', 'Completed',
       'Manager Name', 'Supervisor Name', '',
@@ -262,7 +262,7 @@ export default function EquipmentEntry() {
         const workDate        = r[0] instanceof Date ? r[0].toISOString().slice(0,10) : String(r[0]).trim();
         const equipmentName   = String(r[1]).trim();
         const poNumber        = String(r[2]).trim();
-        const department      = String(r[3]).trim() || 'E&I';
+        const department      = String(r[3]).trim() || 'M&U';
         const area            = String(r[4]).trim();
         const shift           = String(r[5]).trim() || 'General';
         const operatorName    = String(r[6]).trim();
@@ -513,7 +513,7 @@ export default function EquipmentEntry() {
                 <div>
                   <label style={lbl}>Department</label>
                   <select style={inp} value={form.department} onChange={e => setForm(f => ({ ...f, department: e.target.value }))}>
-                    {['E&I','Mechanical','Civil','Instrumentation','Electrical','Operations'].map(d => <option key={d}>{d}</option>)}
+                    {['M&U','Mechanical','Civil','Instrumentation','Electrical','Operations'].map(d => <option key={d}>{d}</option>)}
                   </select>
                 </div>
                 <div>

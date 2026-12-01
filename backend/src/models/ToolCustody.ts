@@ -89,7 +89,7 @@ const ToolSelfAuditSchema = new Schema({
 }, { timestamps: true });
 export const ToolSelfAudit = mongoose.model('ToolSelfAudit', ToolSelfAuditSchema);
 
-// Tools received / borrowed from someone outside the E&I store (another department, contractor, vendor, employee).
+// Tools received / borrowed from someone outside the M&U store (another department, contractor, vendor, employee).
 // Open while held; 'Returned' once given back to the owner (kept as a record).
 const ToolReceiptSchema = new Schema({
   receiptNo:      { type: String, required: true, unique: true },     // TR-2026-001
@@ -106,7 +106,7 @@ const ToolReceiptSchema = new Schema({
   accessories:    { type: String, default: '' },
   purpose:        { type: String, default: '' },
   expectedReturn: { type: String, default: '' },
-  receivedBy:     { type: String, default: '' },                      // E&I person who received it
+  receivedBy:     { type: String, default: '' },                      // M&U person who received it
   keptAt:         { type: String, default: '' },
   remarks:        { type: String, default: '' },
   status:         { type: String, default: 'Held' },                  // Held / Returned

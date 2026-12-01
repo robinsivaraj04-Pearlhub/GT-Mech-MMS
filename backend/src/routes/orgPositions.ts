@@ -3,17 +3,17 @@ import OrgPosition from '../models/OrgPosition';
 
 const router = Router();
 
-// ── Default E&I Department Structure ──────────────────────────────────────────
-// Hierarchy: Manager → Deputy Manager → [Gen E&I | Auto | IT | SE-A | SE-B | SE-C | Reliving]
+// ── Default M&U Department Structure ──────────────────────────────────────────
+// Hierarchy: Manager → Deputy Manager → [Gen M&U | Auto | IT | SE-A | SE-B | SE-C | Reliving]
 //            All 4 Shift Engineers report DIRECTLY to Deputy Manager.
-//            General E&I, Automation, IT Engineers are leaf nodes (no subordinates).
+//            General M&U, Automation, IT Engineers are leaf nodes (no subordinates).
 const SEED_POSITIONS = [
   // Level 0
   { posId:'p01', parentId:null,  role:'E & I, IT Manager',          team:'', personName:'Mr. Sathish Venmani', urgent:false, sortOrder:0, roleCategory:'Manager',             recruitmentStatus:'joined'        },
   // Level 1
   { posId:'p02', parentId:'p01', role:'E & I, Deputy Manager',      team:'', personName:'Mr. Rabin Sivaraj',   urgent:false, sortOrder:0, roleCategory:'Dy Manager',           recruitmentStatus:'joined'        },
   // Level 2 — Engineer roles (leaf nodes, no subordinates)
-  { posId:'p03', parentId:'p02', role:'General E & I Engineer',     team:'', personName:'',                    urgent:false, sortOrder:0, roleCategory:'General E&I Engineer', recruitmentStatus:'pending'       },
+  { posId:'p03', parentId:'p02', role:'General E & I Engineer',     team:'', personName:'',                    urgent:false, sortOrder:0, roleCategory:'General M&U Engineer', recruitmentStatus:'pending'       },
   { posId:'p14', parentId:'p02', role:'Automation Engineer',        team:'', personName:'',                    urgent:false, sortOrder:1, roleCategory:'Automation Engineer',   recruitmentStatus:'pending'       },
   { posId:'p17', parentId:'p02', role:'IT Engineer',                team:'', personName:'Mr. Castero',          urgent:false, sortOrder:2, roleCategory:'IT Engineer',           recruitmentStatus:'joined'        },
   // Level 2 — Four Shift Engineers, all reporting directly to Deputy Manager

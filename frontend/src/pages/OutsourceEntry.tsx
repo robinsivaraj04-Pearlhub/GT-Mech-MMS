@@ -68,7 +68,7 @@ interface FormBase {
 const BLANK_BASE: FormBase = {
   contractId: '', contractName: '', contractorCompany: '',
   poNumber: '', workDate: new Date().toISOString().slice(0, 10),
-  department: 'E&I', area: '', shift: 'General',
+  department: 'M&U', area: '', shift: 'General',
   workDescription: '', maintenanceType: 'Preventive',
   costType: 'daily', packageCost: 0,
   approvedBy: '', supervisorName: '',
@@ -282,7 +282,7 @@ export default function OutsourceEntry() {
       'Approved By', 'Supervisor Name', 'Remarks',
     ];
     const example = [
-      new Date().toISOString().slice(0, 10), 'Contract A', 'PO-001', 'E&I', 'Plant Area', 'General',
+      new Date().toISOString().slice(0, 10), 'Contract A', 'PO-001', 'M&U', 'Plant Area', 'General',
       'daily', 0, 125,
       'John Doe', 'Fitter', 250, 0,
       'Preventive maintenance work', 'Preventive', 'Completed',
@@ -332,7 +332,7 @@ export default function OutsourceEntry() {
         const workDate        = r[0] instanceof Date ? r[0].toISOString().slice(0,10) : String(r[0]).trim();
         const contractName    = String(r[1]).trim();
         const poNumber        = String(r[2]).trim();
-        const department      = String(r[3]).trim() || 'E&I';
+        const department      = String(r[3]).trim() || 'M&U';
         const area            = String(r[4]).trim();
         const shift           = String(r[5]).trim() || 'General';
         const costType        = String(r[6]).trim() === 'package' ? 'package' : 'daily';
@@ -747,7 +747,7 @@ export default function OutsourceEntry() {
                 <div>
                   <label style={lbl}>Department</label>
                   <select style={inp} value={formBase.department} onChange={e => setFormBase(f => ({ ...f, department: e.target.value }))}>
-                    {['E&I','Mechanical','Civil','Instrumentation','Electrical','Operations'].map(d => <option key={d}>{d}</option>)}
+                    {['M&U','Mechanical','Civil','Instrumentation','Electrical','Operations'].map(d => <option key={d}>{d}</option>)}
                   </select>
                 </div>
                 <div>

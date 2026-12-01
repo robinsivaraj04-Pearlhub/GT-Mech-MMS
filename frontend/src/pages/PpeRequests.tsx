@@ -11,7 +11,7 @@ import { buildPpePdf, ppeFileName } from '../utils/ppePDF';
 import PpeReport from '../components/ppe/PpeReport';
 import { PpeStoreTab, ReceiveModal, IssueModal, AdjustModal, RequestRecordModal, balancesOf, canReceive, receivedSummary, requestProgress } from '../components/ppe/PpeStore';
 
-// Safety → PPE Requests: PPE master list for E&I, monthly PPE per employee, project PPE (manpower × duration),
+// Safety → PPE Requests: PPE master list for M&U, monthly PPE per employee, project PPE (manpower × duration),
 // PDF + e-mail to the Safety team.
 
 type Tab = 'monthly' | 'individual' | 'store' | 'project' | 'report' | 'master' | 'history';
@@ -248,7 +248,7 @@ export default function PpeRequests() {
     setItems(x => x.some(y => y.id === it.id) ? x.map(y => y.id === it.id ? it : y) : [...x, it]); setEdit(null);
   });
   const delItem = (it: PpeItem) => window.confirm(`Delete "${it.name}" from the PPE master list? (Old requests keep their copy.)`) && call(async () => { await apiFetch(`/api/ppe/items/${it.id}`, { method: 'DELETE' }); setItems(x => x.filter(y => y.id !== it.id)); });
-  const loadStandard = () => call(async () => { const r = await apiFetch('/api/ppe/items/standard', { method: 'POST' }); setItems(r.items); alert(r.added ? `${r.added} standard E&I PPE items added.` : 'All standard items are already in the list.'); });
+  const loadStandard = () => call(async () => { const r = await apiFetch('/api/ppe/items/standard', { method: 'POST' }); setItems(r.items); alert(r.added ? `${r.added} standard M&U PPE items added.` : 'All standard items are already in the list.'); });
 
   // ── Individual / additional PPE requests ──
   const canRaise = !!user;
@@ -548,7 +548,7 @@ export default function PpeRequests() {
                 <td>{it.active ? <span style={{ color: '#15803D', fontWeight: 700 }}>Active</span> : <span style={{ color: '#94A3B8' }}>Inactive</span>}</td>
                 {isManager && <td style={{ whiteSpace: 'nowrap' }}><button onClick={() => setEdit({ ...it })} style={btn('#fff', '#E2E8F0', '#334155')}>Edit</button> <button onClick={() => delItem(it)} style={{ ...btn('#fff', '#FECACA', '#DC2626'), padding: '6px 8px' }}><Trash2 size={12}/></button></td>}
               </tr>)}
-              {items.length === 0 && <tr><td colSpan={9} style={{ padding: 28, textAlign: 'center', color: '#94A3B8' }}>Empty — {isManager ? 'click “Add standard E&I items” to start with the electrical PPE list, then adjust.' : 'the Manager sets it up.'}</td></tr>}
+              {items.length === 0 && <tr><td colSpan={9} style={{ padding: 28, textAlign: 'center', color: '#94A3B8' }}>Empty — {isManager ? 'click “Add standard M&U items” to start with the electrical PPE list, then adjust.' : 'the Manager sets it up.'}</td></tr>}
             </tbody>
           </table>
         </div>

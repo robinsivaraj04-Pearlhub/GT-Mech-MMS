@@ -256,7 +256,7 @@ function drawOrgPage(pdf: jsPDF, positions: OrgPos[]): void {
   pdf.setTextColor(255, 255, 255);
   pdf.setFontSize(12);
   pdf.setFont('helvetica', 'bold');
-  pdf.text('E&I Department — Organization Chart', PW / 2, 8, { align: 'center' });
+  pdf.text('M&U Department — Organization Chart', PW / 2, 8, { align: 'center' });
   pdf.setFontSize(7);
   pdf.setFont('helvetica', 'normal');
   pdf.text('Confidential — For Plant Director Use', 8, 11.5);
@@ -345,7 +345,7 @@ function drawOrgPage(pdf: jsPDF, positions: OrgPos[]): void {
   pdf.line(8, PH - 5, PW - 8, PH - 5);
   pdf.setFontSize(5.5);
   pdf.setTextColor(130, 130, 150);
-  pdf.text('E&I Department | Internal Document | Page 1 of 2', PW / 2, PH - 2.5, { align: 'center' });
+  pdf.text('M&U Department | Internal Document | Page 1 of 2', PW / 2, PH - 2.5, { align: 'center' });
 }
 
 // ── Stats helpers ─────────────────────────────────────────────────────────────
@@ -394,7 +394,7 @@ function drawSummaryPage(pdf: jsPDF, positions: OrgPos[]): void {
   pdf.setTextColor(255, 255, 255);
   pdf.setFontSize(12);
   pdf.setFont('helvetica', 'bold');
-  pdf.text('E&I Department — Position Summary', PW / 2, 8, { align: 'center' });
+  pdf.text('M&U Department — Position Summary', PW / 2, 8, { align: 'center' });
   pdf.setFontSize(7);
   pdf.setFont('helvetica', 'normal');
   pdf.text('Confidential — For Plant Director Use', 8, 11.5);
@@ -437,7 +437,7 @@ function drawSummaryPage(pdf: jsPDF, positions: OrgPos[]): void {
     body: bodyRows,
     foot: [
       ['Total Positions', String(total.qty), String(total.joined), String(total.readyToJoin), String(total.hrProcess), String(total.pending)],
-      ['E&I Strength %',  '100%',            pct(total.joined),    pct(total.readyToJoin),    pct(total.hrProcess),    pct(total.pending)   ],
+      ['M&U Strength %',  '100%',            pct(total.joined),    pct(total.readyToJoin),    pct(total.hrProcess),    pct(total.pending)   ],
     ],
     theme: 'grid',
     styles: {
@@ -539,7 +539,7 @@ function drawSummaryPage(pdf: jsPDF, positions: OrgPos[]): void {
   pdf.line(8, PH - 9, PW - 8, PH - 9);
   pdf.setFontSize(6);
   pdf.setTextColor(130, 130, 150);
-  pdf.text('E&I Department | Internal Document | Page 2 of 2', PW / 2, PH - 5.5, { align: 'center' });
+  pdf.text('M&U Department | Internal Document | Page 2 of 2', PW / 2, PH - 5.5, { align: 'center' });
   pdf.setTextColor(160, 100, 50);
   pdf.text('Glass Technology — Confidential', PW / 2, PH - 2.2, { align: 'center' });
 }

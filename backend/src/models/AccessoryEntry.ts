@@ -12,7 +12,7 @@ const AccessoryItemSchema = new Schema<IAccessoryItem>({
 },{_id:false});
 const AccessoryEntrySchema = new Schema<IAccessoryEntry>({
  entryDate:{type:Date,required:true}, equipmentId:{type:Schema.Types.ObjectId,ref:'Equipment'},
- equipmentName:{type:String,default:''}, poNumber:{type:String,default:''}, department:{type:String,default:'E&I'},
+ equipmentName:{type:String,default:''}, poNumber:{type:String,default:''}, department:{type:String,default:'M&U'},
  area:{type:String,default:''}, items:{type:[AccessoryItemSchema],default:[]}, totalCost:{type:Number,default:0},
  approvedBy:{type:String,default:''}, remarks:{type:String,default:''}, supplierName:{type:String,default:''},
  invoiceNumber:{type:String,default:'',index:true}, deliveryOrderNumber:{type:String,default:'',index:true},

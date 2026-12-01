@@ -170,8 +170,8 @@ export default function OrgChartSummary() {
         <div style={{ width:1, height:24, background:'#e2e8f0' }}/>
         <div style={{ display:'flex', alignItems:'center', gap:8 }}>
           <BarChart2 size={17} color="#2563eb"/>
-          <span style={{ fontSize:14, fontWeight:700, color:'#1e293b' }}>E&I Team Summary</span>
-          <span style={{ fontSize:11, color:'#94a3b8', fontWeight:400 }}>— E&I Department</span>
+          <span style={{ fontSize:14, fontWeight:700, color:'#1e293b' }}>M&U Team Summary</span>
+          <span style={{ fontSize:11, color:'#94a3b8', fontWeight:400 }}>— M&U Department</span>
         </div>
         <div style={{ marginLeft:'auto', display:'flex', gap:8 }}>
           <button onClick={expandAll}
@@ -333,7 +333,7 @@ export default function OrgChartSummary() {
                 <td style={{ padding:'14px 16px', textAlign:'center', fontSize:17, fontWeight:900, color:'#fca5a5' }}>{total.pending}</td>
               </tr>
               <tr style={{ background:'#1e40af', position:'sticky', bottom:0 }}>
-                <td style={{ padding:'10px 16px 10px 20px', fontSize:11, color:'#93c5fd', fontStyle:'italic' }}>% of E&I Headcount</td>
+                <td style={{ padding:'10px 16px 10px 20px', fontSize:11, color:'#93c5fd', fontStyle:'italic' }}>% of M&U Headcount</td>
                 <td style={{ padding:'10px 16px', textAlign:'center', fontSize:12, fontWeight:700, color:'#fde68a' }}>100%</td>
                 <td style={{ padding:'10px 16px', textAlign:'center', fontSize:12, fontWeight:700, color:'#86efac' }}>{pct(total.joined)}</td>
                 <td style={{ padding:'10px 16px', textAlign:'center', fontSize:12, fontWeight:700, color:'#93c5fd' }}>{pct(total.readyToJoin)}</td>

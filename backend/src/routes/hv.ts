@@ -151,7 +151,7 @@ router.post('/bom/send', async (req, res) => {
   try {
     const transporter = nodemailer.createTransport({ service: 'gmail', auth: { user: process.env.MAIL_USER, pass: process.env.MAIL_PASS } });
     await transporter.sendMail({
-      from: `"E&I MMS — ${name}" <${process.env.MAIL_USER}>`, to: to.join(', '), cc: cc.length ? cc.join(', ') : undefined, replyTo,
+      from: `"M&U MMS — ${name}" <${process.env.MAIL_USER}>`, to: to.join(', '), cc: cc.length ? cc.join(', ') : undefined, replyTo,
       subject: String(b.subject || 'Electrical BOM — HV & LV panels'), text: message,
       html: `<div style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap">${message.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' } as any)[c])}</div>`,
       attachments: [

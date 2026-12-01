@@ -187,7 +187,7 @@ export default function Employees() {
 
   const deptDist = Array.from(
     employees.reduce((m, e) => { m.set(e.department, (m.get(e.department) || 0) + 1); return m; }, new Map<string, number>())
-  ).map(([name, value]) => ({ name: name === 'Electrical & Instrumentation' ? 'E&I' : name, value }));
+  ).map(([name, value]) => ({ name: name === 'Electrical & Instrumentation' ? 'M&U' : name, value }));
 
   const expDist = [
     { range: '0–2 yrs', count: employees.filter(e => e.yearsOfExperience <= 2).length },

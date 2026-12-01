@@ -9,8 +9,8 @@ import { COMPANY_NAME, COMPANY_LOC } from '../config/dept';
 import { splitCable, powerSpec, earthSpec } from '../utils/electricalBom';
 import { LV_AREAS } from './LvLoadCard';
 
-// E&I Load Card → Area Load Card (mode 'load'): LV feeders by plant area, demand factor per feeder (0 = not in use), estimated load, areas / UPS loads.
-// E&I Load Card → Consumption & Costing (mode 'cost'): energy (daily / monthly / yearly) and EWE cost of that estimated load, tariff & hours.
+// M&U Load Card → Area Load Card (mode 'load'): LV feeders by plant area, demand factor per feeder (0 = not in use), estimated load, areas / UPS loads.
+// M&U Load Card → Consumption & Costing (mode 'cost'): energy (daily / monthly / yearly) and EWE cost of that estimated load, tariff & hours.
 
 const NA = 'Not assigned';
 const n0 = (x: number) => Math.round(x).toLocaleString('en-US');

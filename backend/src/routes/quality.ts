@@ -45,7 +45,7 @@ router.post('/documents', upload.single('file'), async (req, res) => {
     const { recordNo, title, department, standard, clauses, documentType, equipment, revision, issueDate, reviewDate, owner, preparedBy, reviewedBy, approvedBy, status } = req.body;
     if (!recordNo?.trim() || !title?.trim()) return res.status(400).json({ message: 'Document number and title are required.' });
     const payload: any = {
-      recordType: 'document', recordNo: recordNo.trim(), title: title.trim(), department: department || 'E&I',
+      recordType: 'document', recordNo: recordNo.trim(), title: title.trim(), department: department || 'M&U',
       standard: standard || '', clauses: clauses ? String(clauses).split(',').map((x: string) => x.trim()).filter(Boolean) : [],
       documentType: documentType || 'Record', equipment: equipment || '', revision: revision || '00',
       issueDate: issueDate || null, reviewDate: reviewDate || null, owner: owner || '',
@@ -95,7 +95,7 @@ router.post('/audits', async (req, res) => {
   try {
     const { recordNo, title, department, standard, auditType, auditDate, auditor, findingType, finding, responsible, targetDate, status } = req.body;
     if (!recordNo?.trim() || !title?.trim()) return res.status(400).json({ message: 'Audit number and title are required.' });
-    const record = await QualityRecord.create({ recordType: 'audit', recordNo: recordNo.trim(), title: title.trim(), department: department || 'E&I', standard: standard || '', auditType: auditType || 'Internal', auditDate: auditDate || null, auditor: auditor || '', findingType: findingType || 'Observation', finding: finding || '', responsible: responsible || '', targetDate: targetDate || null, status: status || 'Open' });
+    const record = await QualityRecord.create({ recordType: 'audit', recordNo: recordNo.trim(), title: title.trim(), department: department || 'M&U', standard: standard || '', auditType: auditType || 'Internal', auditDate: auditDate || null, auditor: auditor || '', findingType: findingType || 'Observation', finding: finding || '', responsible: responsible || '', targetDate: targetDate || null, status: status || 'Open' });
     res.status(201).json({ record });
   } catch (err: any) {
     if (err?.code === 11000) return res.status(409).json({ message: 'This audit number already exists.' });
@@ -111,7 +111,7 @@ router.post('/capas', async (req, res) => {
   try {
     const { recordNo, title, department, standard, findingType, finding, rootCause, correction, correctiveAction, responsible, targetDate, status } = req.body;
     if (!recordNo?.trim() || !title?.trim()) return res.status(400).json({ message: 'NCR/CAPA number and title are required.' });
-    const record = await QualityRecord.create({ recordType: 'capa', recordNo: recordNo.trim(), title: title.trim(), department: department || 'E&I', standard: standard || '', findingType: findingType || 'Minor NC', finding: finding || '', rootCause: rootCause || '', correction: correction || '', correctiveAction: correctiveAction || '', responsible: responsible || '', targetDate: targetDate || null, status: status || 'Open' });
+    const record = await QualityRecord.create({ recordType: 'capa', recordNo: recordNo.trim(), title: title.trim(), department: department || 'M&U', standard: standard || '', findingType: findingType || 'Minor NC', finding: finding || '', rootCause: rootCause || '', correction: correction || '', correctiveAction: correctiveAction || '', responsible: responsible || '', targetDate: targetDate || null, status: status || 'Open' });
     res.status(201).json({ record });
   } catch (err: any) {
     if (err?.code === 11000) return res.status(409).json({ message: 'This NCR/CAPA number already exists.' });

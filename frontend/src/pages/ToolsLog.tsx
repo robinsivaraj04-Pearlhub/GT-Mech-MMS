@@ -147,7 +147,7 @@ export default function ToolsLog() {
   const openReturn = (l: Loan) => {
     const m = me();
     setRet({ loan: l, f: { ...BLANK_RETURN, returnDate: todayIso(), returnedByName: l.issuedToName, receivedByName: m?.name || user?.name || '', inspectedByName: m?.name || user?.name || '',
-      quantityReturned: String(l.quantity), storageLocation: tools.find(t => t.id === l.toolId)?.homeLocation || 'E&I Store' } });
+      quantityReturned: String(l.quantity), storageLocation: tools.find(t => t.id === l.toolId)?.homeLocation || 'M&U Store' } });
   };
   const setR = (k: keyof typeof BLANK_RETURN, v: string) => setRet(r => r ? { ...r, f: { ...r.f, [k]: v } } : r);
   const saveReturn = async () => {
@@ -195,8 +195,8 @@ export default function ToolsLog() {
   // ── Reminder / slip / export ──
   const reminderText = (l: Loan) => {
     const late = isOverdue(l) ? daysBetween(l.expectedReturn, todayIso()) : 0;
-    return `Dear ${l.issuedToName},\nReminder from E&I: the tool "${l.toolName}"${l.toolCode ? ` (${l.toolCode})` : ''}${l.quantity > 1 ? ` × ${l.quantity}` : ''} was issued to you on ${fmtD(l.issueDate)} (ref ${l.loanNo})`
-      + `${late > 0 ? ` and was due back on ${fmtD(l.expectedReturn)} — ${late} day${late > 1 ? 's' : ''} overdue` : ` and is due back on ${fmtD(l.expectedReturn)}`}.\nPlease return it to the E&I store${l.accessories ? ` with ${l.accessories}` : ''}.\nThank you,\n${nameOnly(user?.name || 'E&I Department')}`;
+    return `Dear ${l.issuedToName},\nReminder from M&U: the tool "${l.toolName}"${l.toolCode ? ` (${l.toolCode})` : ''}${l.quantity > 1 ? ` × ${l.quantity}` : ''} was issued to you on ${fmtD(l.issueDate)} (ref ${l.loanNo})`
+      + `${late > 0 ? ` and was due back on ${fmtD(l.expectedReturn)} — ${late} day${late > 1 ? 's' : ''} overdue` : ` and is due back on ${fmtD(l.expectedReturn)}`}.\nPlease return it to the M&U store${l.accessories ? ` with ${l.accessories}` : ''}.\nThank you,\n${nameOnly(user?.name || 'M&U Department')}`;
   };
   const waLink = (l: Loan) => { const d = (l.issuedToPhone || '').replace(/[^\d]/g, '').replace(/^00/, ''); return d.length >= 8 ? `https://wa.me/${d}?text=${encodeURIComponent(reminderText(l))}` : ''; };
 
@@ -565,7 +565,7 @@ export default function ToolsLog() {
           <label><span style={lbl}>Condition found *</span>
             <select style={{ ...inp, color: COND_COLOR[ret.f.conditionIn], fontWeight: 700 }} value={ret.f.conditionIn} onChange={e => setRet(r => r && { ...r, f: { ...r.f, conditionIn: e.target.value, quantityReturned: e.target.value === 'Lost' ? '0' : (r.f.quantityReturned === '0' ? String(r.loan.quantity) : r.f.quantityReturned) } })}>{COND_IN.map(c => <option key={c}>{c}</option>)}</select></label>
           <label><span style={lbl}>Quantity returned (of {ret.loan.quantity})</span><input style={inp} type="number" min={0} max={ret.loan.quantity} disabled={ret.f.conditionIn === 'Lost'} value={ret.f.quantityReturned} onChange={e => setR('quantityReturned', e.target.value)}/></label>
-          {ret.f.conditionIn !== 'Lost' && <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Kept at (storage location) *</span><input style={inp} list="tool-places-r" value={ret.f.storageLocation} onChange={e => setR('storageLocation', e.target.value)} placeholder="e.g. E&I Store – Cabinet 2, Rack B"/>
+          {ret.f.conditionIn !== 'Lost' && <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Kept at (storage location) *</span><input style={inp} list="tool-places-r" value={ret.f.storageLocation} onChange={e => setR('storageLocation', e.target.value)} placeholder="e.g. M&U Store – Cabinet 2, Rack B"/>
             <datalist id="tool-places-r">{places.map(p => <option key={p} value={p}/>)}</datalist></label>}
           <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Inspection remarks {ret.f.conditionIn !== 'Good' ? '*' : ''}</span>
             <textarea rows={2} style={{ ...inp, resize: 'vertical', fontFamily: 'inherit' }} value={ret.f.inspectionRemarks} onChange={e => setR('inspectionRemarks', e.target.value)} placeholder={ret.f.conditionIn === 'Good' ? 'e.g. Checked, working, all accessories received' : 'What was found / missing?'}/></label>
@@ -653,7 +653,7 @@ function RcvFields({ f, set, people }: { f: typeof BLANK_RCV; set: (k: keyof typ
     <div style={{ gridColumn: '1 / -1', fontSize: 11, fontWeight: 800, color: '#0F766E', borderBottom: '1px solid #CCFBF1', paddingBottom: 2, marginTop: 4 }}>USE &amp; RETURN</div>
     {L('Purpose / where used', 'purpose', {}, 2)}
     {L('Return to owner by', 'expectedReturn', { type: 'date' })}
-    {L('Received by (E&I)', 'receivedBy', { list: 'rcv-people-f' })}
+    {L('Received by (M&U)', 'receivedBy', { list: 'rcv-people-f' })}
     <label style={{ fontSize: 12 }}>Kept at<input value={f.keptAt} list="rcv-places" onChange={e => set('keptAt', e.target.value)} style={rInp}/></label>
     {L('Remarks', 'remarks')}
     <datalist id="rcv-people-f">{people.map(n => <option key={n} value={n}/>)}</datalist>

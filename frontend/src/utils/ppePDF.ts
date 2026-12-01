@@ -108,7 +108,7 @@ export async function buildPpePdf(r: PpeRequest, requestedBy: string, sizeTypeOf
   if (y > ph - 28) { doc.addPage(); y = 20; }
   doc.setDrawColor(120); doc.setLineWidth(0.2); doc.setTextColor(60); doc.setFontSize(9);
   const sy = Math.max(y + 14, ph - 24), w = (pw - 2 * M - 20) / 3;
-  ['Requested by (E&I Manager)', 'Approved by', 'Issued by (Safety)'].forEach((t, i) => { const x = M + i * (w + 10); doc.line(x, sy, x + w, sy); doc.text(t, x + w / 2, sy + 4.5, { align: 'center' }); });
+  ['Requested by (M&U Manager)', 'Approved by', 'Issued by (Safety)'].forEach((t, i) => { const x = M + i * (w + 10); doc.line(x, sy, x + w, sy); doc.text(t, x + w / 2, sy + 4.5, { align: 'center' }); });
   const n = doc.getNumberOfPages();
   for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(140); doc.text(`${r.requestNo} · page ${i} of ${n}`, pw - M, ph - 6, { align: 'right' }); }
   return doc;

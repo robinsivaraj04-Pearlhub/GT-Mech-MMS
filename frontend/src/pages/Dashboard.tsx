@@ -50,7 +50,7 @@ const JOB_STATUS_COLOR: Record<string, string> = { Open: '#3B82F6', Ongoing: '#F
 const PRIO_COLOR: Record<string, string> = { Critical: '#DC2626', High: '#EA580C', Medium: '#D97706', Low: '#16A34A' };
 
 // Responsible teams in Job Tracker order (same list as the Job Tracker form)
-const DEPT_ORDER = ['GT-E&I', 'EBC', 'Creative', 'GT-PUR', 'GT-IT', 'Contractor', 'GT-M&U', 'GT-PRD', 'OEM', 'Others'];
+const DEPT_ORDER = ['GT-M&U', 'EBC', 'Creative', 'GT-PUR', 'GT-IT', 'Contractor', 'GT-M&U', 'GT-PRD', 'OEM', 'Others'];
 const STATUS_ORDER = ['Open', 'Ongoing', 'Follow Up', 'Partially Done'];
 const isEI = (j: any) => /E\s*&\s*I/i.test(j.assignedTo || '');
 const isOpenJob = (j: any) => j.status !== 'Completed' && j.status !== 'Cancelled';
@@ -116,7 +116,7 @@ export default function Dashboard() {
   };
   useEffect(load, []);
 
-  // ── Job Tracker (E&I) ──
+  // ── Job Tracker (M&U) ──
   const J = useMemo(() => {
     const ei = jobs.filter(isEI);
     const open = ei.filter(isOpenJob);
@@ -258,7 +258,7 @@ export default function Dashboard() {
   ];
 
   const KPIS = [
-    { label: 'Open E&I Jobs', value: J.open.length, color: '#3B82F6', icon: <ClipboardList size={20}/>, path: '/job-tracker',
+    { label: 'Open M&U Jobs', value: J.open.length, color: '#3B82F6', icon: <ClipboardList size={20}/>, path: '/job-tracker',
       sub: <><b style={{ color: J.overdue.length ? '#DC2626' : '#16A34A' }}>{J.overdue.length} overdue</b> · {J.thisWeek.length} due this week</> },
     { label: 'Jobs Completed', value: J.doneThis, color: '#16A34A', icon: <CheckCircle2 size={20}/>, path: '/job-tracker',
       sub: <>this month · last month {J.doneLast}</> },
@@ -335,12 +335,12 @@ export default function Dashboard() {
         ))}
       </div>
 
-      {/* ══ E&I JOBS ══ */}
+      {/* ══ M&U JOBS ══ */}
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.7fr) minmax(0,1fr)', gap: 10, marginBottom: 14 }}>
-        <Section icon={<ClipboardList size={15}/>} title="E&I Jobs — Overdue & This Week"
+        <Section icon={<ClipboardList size={15}/>} title="M&U Jobs — Overdue & This Week"
           right={<span style={{ fontSize: 11, color: '#9CA3AF' }}>{weekStart.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – {weekEnd.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>}
           link={canGo('/job-tracker') ? 'Job Tracker' : undefined} onLink={() => go('/job-tracker')}>
-          {J.focus.length === 0 ? <Empty text={J.open.length ? `No E&I jobs overdue or due this week. ${J.noDate.length} open job(s) have no due date.` : 'No open E&I jobs.'}/> : (
+          {J.focus.length === 0 ? <Empty text={J.open.length ? `No M&U jobs overdue or due this week. ${J.noDate.length} open job(s) have no due date.` : 'No open M&U jobs.'}/> : (
             <div style={{ overflowX: 'auto', maxHeight: 330, overflowY: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead><tr>{['Due', 'Area', 'Description', 'Priority', 'In-Charge', 'Status'].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
@@ -366,8 +366,8 @@ export default function Dashboard() {
           )}
         </Section>
 
-        <Section icon={<ClipboardList size={15}/>} title="Open E&I Jobs" right={<span style={{ fontSize: 11, color: '#9CA3AF' }}>{J.open.length} total · {J.noDate.length} without due date</span>}>
-          {J.open.length === 0 ? <Empty text="No open E&I jobs."/> : (
+        <Section icon={<ClipboardList size={15}/>} title="Open M&U Jobs" right={<span style={{ fontSize: 11, color: '#9CA3AF' }}>{J.open.length} total · {J.noDate.length} without due date</span>}>
+          {J.open.length === 0 ? <Empty text="No open M&U jobs."/> : (
             <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr', gap: 10, alignItems: 'center' }}>
               <div style={{ position: 'relative', height: 130 }}>
                 <ResponsiveContainer width="100%" height="100%">
@@ -404,7 +404,7 @@ export default function Dashboard() {
       {/* ══ PURCHASE + ATTENDANCE ══ */}
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.3fr) minmax(0,1fr)', gap: 10, marginBottom: 14 }}>
         <Section icon={<ShoppingCart size={15}/>} title="Purchase Pipeline" right={<span style={{ fontSize: 11, color: '#9CA3AF' }}>{P.pending.length} pending · {aedK(P.budgetPending)}</span>}
-          link="E&I Purchase Status" onLink={() => go('/purchase/followup')}>
+          link="M&U Purchase Status" onLink={() => go('/purchase/followup')}>
           {P.pending.length === 0 ? <Empty text="No pending purchases."/> : (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
               <div>

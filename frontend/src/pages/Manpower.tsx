@@ -16,7 +16,7 @@ interface Employee {
 interface MatrixEmployee {
   id: string; name: string; empId: string; position: string;
   experience: number; isNA: boolean;
-  // E&I technical skills
+  // M&U technical skills
   electricalSafety: number; motorTroubleshooting: number; vfdProgramming: number;
   plcAutomation: number; calibration: number; servoDrive: number;
   industrialNetworking: number; maintenanceMgmt: number; panelTroubleshoot: number;
@@ -358,7 +358,7 @@ export default function Manpower() {
     const yr = today.getFullYear();
     const ds = today.toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' });
 
-    // ── E&I Section ──
+    // ── M&U Section ──
     doc.setFillColor(30, 58, 138); doc.rect(0, 0, 297, 16, 'F');
     doc.setFontSize(12); doc.setFont('helvetica','bold'); doc.setTextColor(255,255,255);
     doc.text('E & I Skill Matrix', 148.5, 10, { align:'center' });
@@ -449,7 +449,7 @@ export default function Manpower() {
       </div>
     );
 
-  // ── Skill table block (reused for E&I and IT) ──
+  // ── Skill table block (reused for M&U and IT) ──
   const renderSkillTable = (
     positions: PosGroup[],
     skills: { key: keyof MatrixEmployee; label: string }[],
@@ -722,7 +722,7 @@ export default function Manpower() {
             </button>
           </div>
 
-          {/* E&I Matrix Table */}
+          {/* M&U Matrix Table */}
           {renderSkillTable(
             EI_POSITIONS, MSKILLS, getAvg,
             'E & I — Skill Matrix',
@@ -804,11 +804,11 @@ export default function Manpower() {
                 </div>
               </div>
 
-              {/* E&I Skill ratings */}
+              {/* M&U Skill ratings */}
               {matrixForm.position !== 'IT Engineer' && (
                 <>
                   <div style={{ fontSize:11,color:'#3b82f6',fontWeight:600,textTransform:'uppercase',letterSpacing:1,marginTop:4 }}>
-                    E&I Skill Ratings (1 = Beginner · 5 = Expert)
+                    M&U Skill Ratings (1 = Beginner · 5 = Expert)
                   </div>
                   <div style={{ display:'grid',gridTemplateColumns:'1fr 1fr',gap:10 }}>
                     {MSKILLS.map(s => (

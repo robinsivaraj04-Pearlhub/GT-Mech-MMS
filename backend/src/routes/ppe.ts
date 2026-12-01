@@ -16,7 +16,7 @@ async function who(req: Request): Promise<string> {
 }
 const pick = (b: any, keys: string[]) => Object.fromEntries(keys.filter(k => b?.[k] !== undefined).map(k => [k, b[k]]));
 
-// Standard E&I PPE (electrical work, hot climate) — loaded with "Load standard list"
+// Standard M&U PPE (electrical work, hot climate) — loaded with "Load standard list"
 export const STANDARD_PPE = [
   ['Head', 'Safety helmet with chin strap', 'Non-conductive, Class E / EN 50365 (1000 V)', 'Nos', '', 1, 24, 1, 'project'],
   ['Eye & face', 'Safety glasses — clear, anti-fog', 'EN 166 / ANSI Z87.1', 'Nos', '', 1, 3, 1, 'project'],
@@ -162,7 +162,7 @@ router.post('/requests/:id/send', managerOnly, async (req, res) => {
     const transporter = nodemailer.createTransport({ service: 'gmail', auth: { user: process.env.MAIL_USER, pass: process.env.MAIL_PASS } });
     const message = String(b.message || '');
     await transporter.sendMail({
-      from: `"E&I MMS — ${name}" <${process.env.MAIL_USER}>`, to: to.join(', '), cc: cc.length ? cc.join(', ') : undefined, replyTo,
+      from: `"M&U MMS — ${name}" <${process.env.MAIL_USER}>`, to: to.join(', '), cc: cc.length ? cc.join(', ') : undefined, replyTo,
       subject: String(b.subject || `PPE request ${r.requestNo}`),
       text: message,
       html: `<div style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap">${message.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' } as any)[c])}</div>`,

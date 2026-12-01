@@ -1,6 +1,6 @@
 import mongoose, { Schema } from 'mongoose';
 
-// Tools master list — every tool / tool set the E&I department owns (used by the Tools Log and monthly audit).
+// Tools master list — every tool / tool set the M&U department owns (used by the Tools Log and monthly audit).
 const ToolSchema = new Schema({
   toolCode:       { type: String, default: '' },              // TL-001 (auto) or own tag
   name:           { type: String, required: true, trim: true },

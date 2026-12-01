@@ -546,7 +546,7 @@ export default function AMC() {
       'VAT Percent','Payment Terms','Remarks',
     ];
     const sample = [
-      'E&I','Production','HVAC','Air Handling Unit 01','EQ-001',
+      'M&U','Production','HVAC','Air Handling Unit 01','EQ-001',
       'Carrier','AHU-2000','SN12345','AST-001','Service Contract',
       'Quarterly','','2025-01-01','2025-12-31',
       'Yes','30','High','Active',

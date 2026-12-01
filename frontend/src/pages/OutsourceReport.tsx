@@ -180,7 +180,7 @@ export default function OutsourceReport() {
 
     // Summary
     xlsx.utils.book_append_sheet(wb, xlsx.utils.aoa_to_sheet([
-      ['E&I DEPARTMENT — OUTSOURCE COST REPORT'],
+      ['M&U DEPARTMENT — OUTSOURCE COST REPORT'],
       ['Contract:', contractLabel],
       ['Period:', label],
       ['Generated:', new Date().toLocaleString('en-GB')],
@@ -260,7 +260,7 @@ export default function OutsourceReport() {
     };
 
     // ── Page 1: Cover + Manpower Summary ──────────────────────────────────
-    drawHeader('OUTSOURCE WORK COST REPORT', 'E&I Department — Finance Submission');
+    drawHeader('OUTSOURCE WORK COST REPORT', 'M&U Department — Finance Submission');
 
     // Info block
     doc.setTextColor(30, 41, 59);
@@ -325,7 +325,7 @@ export default function OutsourceReport() {
       doc.line(14, sigY, 90, sigY);
       doc.line(W-90, sigY, W-14, sigY);
       doc.setFontSize(8); doc.setTextColor(100,116,139); doc.setFont('helvetica','normal');
-      doc.text('Prepared by (E&I Dept.)', 14, sigY+5);
+      doc.text('Prepared by (M&U Dept.)', 14, sigY+5);
       doc.text('Approved by (Finance)', W-90, sigY+5);
     }
 
@@ -372,7 +372,7 @@ export default function OutsourceReport() {
     for (let i = 1; i <= pageCount; i++) {
       doc.setPage(i);
       doc.setFontSize(7); doc.setTextColor(148,163,184); doc.setFont('helvetica','normal');
-      doc.text(`Page ${i} of ${pageCount}  —  E&I Dept. Outsource Report  —  ${label}`, W/2, doc.internal.pageSize.getHeight()-5, { align: 'center' });
+      doc.text(`Page ${i} of ${pageCount}  —  M&U Dept. Outsource Report  —  ${label}`, W/2, doc.internal.pageSize.getHeight()-5, { align: 'center' });
     }
 
     const filename = `Outsource_${contractLabel.replace(/[^a-zA-Z0-9]/g,'_')}_${label.replace(/\s+/g,'_')}.pdf`;

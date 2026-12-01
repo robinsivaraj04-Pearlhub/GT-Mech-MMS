@@ -241,7 +241,7 @@ export default function ToolCustody() {
     const e = empOf(h.empId, h.name); const m = me();
     const all = holders.find(x => x.key === h.key) || h;
     setClr({ h: all, reason: e?.status === 'resigned' ? 'Resignation' : 'Resignation', lastWorkingDay: todayIso(), clearanceDate: todayIso(), receivedByName: m?.name || user?.name || '',
-      inspectedByName: m?.name || user?.name || '', storageLocation: 'E&I Store', remarks: '', items: Object.fromEntries(all.loans.map(l => [l.id, { conditionIn: 'Good', remarks: '' }])) });
+      inspectedByName: m?.name || user?.name || '', storageLocation: 'M&U Store', remarks: '', items: Object.fromEntries(all.loans.map(l => [l.id, { conditionIn: 'Good', remarks: '' }])) });
   };
   const saveClearance = () => clr && call(async () => {
     const bad = clr.h.loans.find(l => clr.items[l.id].conditionIn !== 'Good' && !clr.items[l.id].remarks.trim());
@@ -274,7 +274,7 @@ export default function ToolCustody() {
     setSaDec(null); await load();
   });
   const delAudit = (a: SelfAudit) => window.confirm(`Delete self-audit ${a.auditNo}?`) && call(async () => { await apiFetch(`/api/tool-self-audits/${a.id}`, { method: 'DELETE' }); setAudits(x => x.filter(y => y.id !== a.id)); });
-  const openReturn = (l: Loan) => { const m = me(); setRet({ l, returnDate: todayIso(), receivedByName: m?.name || user?.name || '', inspectedByName: m?.name || user?.name || '', conditionIn: 'Good', quantityReturned: String(l.quantity), storageLocation: tools.find(t => t.id === l.toolId)?.homeLocation || 'E&I Store', inspectionRemarks: '' }); };
+  const openReturn = (l: Loan) => { const m = me(); setRet({ l, returnDate: todayIso(), receivedByName: m?.name || user?.name || '', inspectedByName: m?.name || user?.name || '', conditionIn: 'Good', quantityReturned: String(l.quantity), storageLocation: tools.find(t => t.id === l.toolId)?.homeLocation || 'M&U Store', inspectionRemarks: '' }); };
   const saveReturn = () => ret && call(async () => {
     if (!ret.receivedByName || !ret.inspectedByName) return alert('Select who received and who inspected the tool.');
     if (ret.conditionIn !== 'Lost' && !ret.storageLocation.trim()) return alert('Enter where the tool is kept now.');

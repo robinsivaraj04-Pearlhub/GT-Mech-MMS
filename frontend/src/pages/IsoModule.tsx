@@ -7,7 +7,7 @@ import { withToken } from '../utils/authFetch';
 import { useAuth } from '../context/AuthContext';
 import { ISO_STDS, ISO_CATALOGUE, CLAUSES, DOC_TYPES, EI_AREAS, ALL_AREAS, type IsoStd, type IsoReq, type IsoKind } from '../config/isoCatalogue';
 
-// ISO management system — E&I department documents for ISO 9001 (QMS), ISO 14001 (EMS) and ISO 45001 (OH&S):
+// ISO management system — M&U department documents for ISO 9001 (QMS), ISO 14001 (EMS) and ISO 45001 (OH&S):
 // audit checklist per clause, controlled documents with revisions, certificate & audit dates, IMS dashboard.
 
 interface Rev { revision: string; fileId: string; fileName: string; mimeType: string; fileSize: number; issueDate: string; changeNote: string; by: string; at: string; }
@@ -67,7 +67,7 @@ function evaluate(r: IsoReq, docs: Doc[], na: boolean): { status: Status; note: 
 const isReady = (s: Status) => s === 'OK' || s === 'Due soon';
 // Documents with no area, or 'All areas', count for every area
 const coversArea = (d: Doc, a: string) => !d.areas?.length || d.areas.includes(ALL_AREAS) || d.areas.includes(a);
-// Requirements needed for every E&I area: ready only when each area has its own (or an all-areas) document
+// Requirements needed for every M&U area: ready only when each area has its own (or an all-areas) document
 function evaluateAreas(r: IsoReq, docs: Doc[], na: boolean): { status: Status; note: string; areaStatus?: AreaSt[] } {
   const all = evaluate(r, docs, na);
   if (!r.perArea || na) return all;
@@ -77,7 +77,7 @@ function evaluateAreas(r: IsoReq, docs: Doc[], na: boolean): { status: Status; n
   return { status: 'Partial', note: `${ready.length}/${areaStatus.length} areas ready — missing: ${areaStatus.filter(a => !isReady(a.status)).map(a => a.area).join(', ')}`, areaStatus };
 }
 
-const BLANK_DOC = { docNo: '', title: '', docType: 'Procedure', standards: [] as IsoStd[], requirementIds: [] as string[], areas: [ALL_AREAS] as string[], revision: '00', issueDate: '', reviewDate: '', owner: '', department: 'E&I', status: 'Approved', remarks: '' };
+const BLANK_DOC = { docNo: '', title: '', docType: 'Procedure', standards: [] as IsoStd[], requirementIds: [] as string[], areas: [ALL_AREAS] as string[], revision: '00', issueDate: '', reviewDate: '', owner: '', department: 'M&U', status: 'Approved', remarks: '' };
 
 export default function IsoModule() {
   const { std: stdParam } = useParams();
@@ -164,7 +164,7 @@ export default function IsoModule() {
     if (!docForm) return;
     if (!docForm.title.trim()) return alert('Enter the document title.');
     if (!docForm.standards.length) return alert('Tick at least one ISO standard.');
-    if (!docForm.areas.length) return alert('Select the E&I area(s) this document covers (or “All areas”).');
+    if (!docForm.areas.length) return alert('Select the M&U area(s) this document covers (or “All areas”).');
     setSaving(true);
     try {
       if (docForm.id) {
@@ -244,7 +244,7 @@ export default function IsoModule() {
       XLSX.utils.book_append_sheet(wb, ws, ISO_STDS[s].code);
     }
     const reg = XLSX.utils.json_to_sheet(docs.map(d => ({
-      'Doc no.': d.docNo, Title: d.title, Type: d.docType, 'E&I area': (d.areas?.length ? d.areas : [ALL_AREAS]).join(', '), Standards: d.standards.map(s => ISO_STDS[s].code).join(', '), Rev: d.revision, 'Issue date': d.issueDate,
+      'Doc no.': d.docNo, Title: d.title, Type: d.docType, 'M&U area': (d.areas?.length ? d.areas : [ALL_AREAS]).join(', '), Standards: d.standards.map(s => ISO_STDS[s].code).join(', '), Rev: d.revision, 'Issue date': d.issueDate,
       'Review / valid until': d.reviewDate, Owner: d.owner, Status: d.status, File: d.fileName, 'Previous revisions': d.history.length,
     })));
     XLSX.utils.book_append_sheet(wb, reg, 'Document register');
@@ -391,7 +391,7 @@ export default function IsoModule() {
           </table>
         </div>
 
-        {/* E&I area coverage */}
+        {/* M&U area coverage */}
         <div className="glass-card" style={{ padding: 16, overflowX: 'auto' }}>
           <div style={{ fontSize: 13, fontWeight: 800, color: '#1E293B', marginBottom: 4 }}>E&amp;I area coverage</div>
           <div style={{ fontSize: 11, color: '#94A3B8', marginBottom: 8 }}>Records needed for every area — green ready, amber due / in progress, red missing or overdue. Click a red cell to upload for that area.</div>
@@ -508,7 +508,7 @@ export default function IsoModule() {
         {tab === 'checklist' && <select value={filter} onChange={e => setFilter(e.target.value as any)} style={{ ...inp, width: 'auto', height: 34, padding: '0 8px', fontSize: 12 }}>
           <option value="all">All requirements</option><option value="attention">Needs attention</option><option value="missing">Missing only</option><option value="mandatory">Mandatory only</option>
         </select>}
-        <select value={area} onChange={e => setArea(e.target.value)} style={{ ...inp, width: 'auto', height: 34, padding: '0 8px', fontSize: 12 }} title="E&I area">
+        <select value={area} onChange={e => setArea(e.target.value)} style={{ ...inp, width: 'auto', height: 34, padding: '0 8px', fontSize: 12 }} title="M&U area">
           <option value="">All E&amp;I areas</option>{EI_AREAS.map(a => <option key={a}>{a}</option>)}
         </select>
         {tab === 'checklist' && canEdit && <button onClick={() => setNewReq({ standard: std, clause: '', title: '', kind: 'Plant specific', hint: '', frequencyDays: '0' })} style={pill('#fff', '#CBD5E1', '#334155')}><Plus size={12}/> Add requirement</button>}
@@ -532,7 +532,7 @@ export default function IsoModule() {
                         <td><button onClick={() => setOpenReq(open ? null : r.id)} style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#94A3B8', padding: 0 }}>{open ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}</button></td>
                         <td style={{ fontWeight: 700, color: '#475569', whiteSpace: 'nowrap' }}>{r.clause}</td>
                         <td><div style={{ fontWeight: 700, color: r.na ? '#94A3B8' : '#1E293B', textDecoration: r.na ? 'line-through' : 'none' }}>{r.title}</div>
-                          <div style={{ fontSize: 10, color: '#94A3B8' }}>{[r.perArea ? 'needed for each E&I area' : '', r.freq ? `needed ${freqText(r.freq)}` : '', r.owner ? `owner: ${r.owner}` : '', r.custom ? 'added by plant' : ''].filter(Boolean).join(' · ')}</div></td>
+                          <div style={{ fontSize: 10, color: '#94A3B8' }}>{[r.perArea ? 'needed for each M&U area' : '', r.freq ? `needed ${freqText(r.freq)}` : '', r.owner ? `owner: ${r.owner}` : '', r.custom ? 'added by plant' : ''].filter(Boolean).join(' · ')}</div></td>
                         <td><span style={{ fontSize: 10, fontWeight: 800, color: KIND_C[r.kind] || '#475569' }}>{r.kind}</span></td>
                         <td>
                           {r.na ? <span style={{ fontSize: 11, color: '#64748B', fontStyle: 'italic' }}>N/A — {r.justification}</span>

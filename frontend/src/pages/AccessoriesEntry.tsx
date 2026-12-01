@@ -73,7 +73,7 @@ const blankItem = (): AccessoryItem => ({
 const BLANK_FORM: FormState = {
   entryDate: new Date().toISOString().slice(0, 10),
   equipmentId: '', equipmentName: '', poNumber: '',
-  department: 'E&I', area: '', approvedBy: '', remarks: '',
+  department: 'M&U', area: '', approvedBy: '', remarks: '',
   vatPercent: 5,
 };
 
@@ -458,7 +458,7 @@ export default function AccessoriesEntry() {
                 <div>
                   <label style={lbl}>Department</label>
                   <select style={inp} value={form.department} onChange={e => setForm(f => ({ ...f, department: e.target.value }))}>
-                    {['E&I','Mechanical','Civil','Instrumentation','Electrical','Operations'].map(d => <option key={d}>{d}</option>)}
+                    {['M&U','Mechanical','Civil','Instrumentation','Electrical','Operations'].map(d => <option key={d}>{d}</option>)}
                   </select>
                 </div>
                 <div>

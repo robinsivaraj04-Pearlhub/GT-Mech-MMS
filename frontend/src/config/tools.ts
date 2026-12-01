@@ -1,6 +1,6 @@
 // Shared by Tools Master and Tools Log
 export const TOOL_CATEGORIES = ['Power tool', 'Hand tool', 'Test & measuring instrument', 'Calibrator', 'Crimping / cable tool', 'Safety equipment', 'Ladder / access', 'Lifting', 'Laptop / programming', 'Other'];
-export const TOOL_STORE_PLACES = ['E&I Store', 'E&I Workshop', 'Tool cabinet', 'Control room', 'Instrument room'];
+export const TOOL_STORE_PLACES = ['M&U Store', 'M&U Workshop', 'Tool cabinet', 'Control room', 'Instrument room'];
 export const TOOL_CONDITIONS = ['Good', 'Under repair', 'Out of service'] as const;
 export const TOOL_UNITS = ['Nos', 'Set', 'Pair', 'Kit'];
 export const SHIFTS = ['A', 'B', 'C', 'General'];

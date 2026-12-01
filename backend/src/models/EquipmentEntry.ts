@@ -36,7 +36,7 @@ const EquipmentEntrySchema = new Schema<IEquipmentEntry>({
   vendorCompany:    { type: String, default: '' },
   workDate:         { type: Date, required: true },
   poNumber:         { type: String, default: '' },
-  department:       { type: String, default: 'E&I' },
+  department:       { type: String, default: 'M&U' },
   area:             { type: String, default: '' },
   shift:            { type: String, default: 'General' },
   operatorName:     { type: String, default: '' },

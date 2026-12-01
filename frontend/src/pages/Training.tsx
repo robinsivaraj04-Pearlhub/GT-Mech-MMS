@@ -321,7 +321,7 @@ export default function Training() {
     const xlsMonthLabel = fMonth !== 'all' ? MONTHS_FULL[parseInt(fMonth,10)-1] : '';
     const xlsYearLabel  = fYear  !== 'all' ? fYear : String(new Date().getFullYear());
     const xlsPeriod     = xlsMonthLabel ? `${xlsMonthLabel}-${xlsYearLabel}` : xlsYearLabel;
-    XLSX.writeFile(wb, `GT-E&I-Training-Report-${xlsPeriod}.xlsx`);
+    XLSX.writeFile(wb, `GT-M&U-Training-Report-${xlsPeriod}.xlsx`);
   };
 
   const exportPDF = async () => {
@@ -342,8 +342,8 @@ export default function Training() {
     const yearLabel   = fYear  !== 'all' ? fYear : String(new Date().getFullYear());
     const periodLabel = monthLabel ? `${monthLabel} ${yearLabel}` : yearLabel;
     const todayStr    = new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
-    const reportTitle = `GT-E&I-Training Report - ${periodLabel} - ${todayStr}`;
-    const fileName    = `GT-E&I-Training-Report-${yearLabel}${fMonth!=='all'?'-'+String(fMonth).padStart(2,'0'):''}.pdf`;
+    const reportTitle = `GT-M&U-Training Report - ${periodLabel} - ${todayStr}`;
+    const fileName    = `GT-M&U-Training-Report-${yearLabel}${fMonth!=='all'?'-'+String(fMonth).padStart(2,'0'):''}.pdf`;
 
     const doc  = new jsPDF({ orientation:'landscape', unit:'mm', format:'a4' });
     const pw   = doc.internal.pageSize.getWidth();
@@ -642,7 +642,7 @@ export default function Training() {
       doc.setFillColor(245,248,252); doc.rect(0,ph-FOOT,pw,FOOT,'F');
       doc.setDrawColor(226,232,240); doc.setLineWidth(0.25); doc.line(0,ph-FOOT,pw,ph-FOOT);
       doc.setTextColor(100,116,139); doc.setFontSize(6); doc.setFont('helvetica','normal');
-      doc.text(`GT-E&I Maintenance Management System  |  ${reportTitle}`, ML, ph-2.8);
+      doc.text(`GT-M&U Maintenance Management System  |  ${reportTitle}`, ML, ph-2.8);
       doc.text(`Page ${p} of ${totalPages}`, pw-MR, ph-2.8, { align:'right' });
     }
 

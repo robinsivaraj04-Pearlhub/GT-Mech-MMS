@@ -67,7 +67,7 @@ const OutsourceEntrySchema = new Schema<IOutsourceEntry>({
   poNumber:          { type: String, default: '' },
   workDate:          { type: Date, required: true },
   workers:           { type: [WorkerItemSchema], default: [] },
-  department:        { type: String, default: 'E&I' },
+  department:        { type: String, default: 'M&U' },
   area:              { type: String, default: '' },
   shift:             { type: String, default: 'General' },
   workDescription:   { type: String, default: '' },

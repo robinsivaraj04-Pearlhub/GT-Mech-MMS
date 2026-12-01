@@ -27,7 +27,7 @@ export function printIssueSlip(s: any) {
   const w = window.open('', '_blank'); if (!w) return; w.document.write(html); w.document.close();
 }
 
-// Spare categories (E&I store). Anything else goes to OTHERS.
+// Spare categories (M&U store). Anything else goes to OTHERS.
 export const SPARE_OTHERS = 'OTHERS';
 export const SPARE_CATEGORIES = [
   'CABLE', 'CONTACTOR', 'CONTROLLER', 'DRIVE & STARTER', 'FUSE', 'HEATER', 'INDICATOR & LAMP', 'ISOLATOR & OLR', 'IT', 'MOTOR',

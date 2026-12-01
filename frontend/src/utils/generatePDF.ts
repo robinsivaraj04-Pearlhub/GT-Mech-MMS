@@ -752,5 +752,5 @@ export async function exportAttendancePDF(
     drawFooter(doc, i, total);
   }
 
-  doc.save(`GT-E&I-ATD-${MONTHS[month - 1]}-${year}.pdf`);
+  doc.save(`GT-M&U-ATD-${MONTHS[month - 1]}-${year}.pdf`);
 }

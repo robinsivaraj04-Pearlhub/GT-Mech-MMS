@@ -127,7 +127,7 @@ router.patch('/:id/stage-date', async (req, res) => {
 // inventory (one linked spare per purchase line); changing it moves the spare; clearing it removes the spare
 // again if nothing has been issued from it.
 export const STORAGE_TO_STORE: Record<string, string> = {
-  'Main Store': 'Main Store', 'Electrical Store': 'E&I Store', 'IT': 'IT Store', 'Consumable': 'Consumable Store',
+  'Main Store': 'Main Store', 'Electrical Store': 'M&U Store', 'IT': 'IT Store', 'Consumable': 'Consumable Store',
   'Main OEM Store': 'Main Store - OEM Spare', 'Ele OEM Store': 'Electrical Store - OEM Spare',
 };
 async function nextSpareCode() {
@@ -152,7 +152,7 @@ router.post('/:id/storage', async (req, res) => {
       if (!(qty > 0)) return res.status(400).json({ message: 'Enter the quantity received' });
       const storeName = STORAGE_TO_STORE[storage] as any, unitPrice = rec.budget && qty ? Math.round(rec.budget / qty * 100) / 100 : 0;
       const fields = { itemName: rec.itemDescription || 'Purchased material', storeName, unit, receivedQty: qty, unitPrice, poNumber: rec.prNumber || '', category,
-        remarks: `From E&I purchase ${rec.prNumber || ''}${rec.receivedDate ? `, received ${rec.receivedDate}` : ''}`.trim() };
+        remarks: `From M&U purchase ${rec.prNumber || ''}${rec.receivedDate ? `, received ${rec.receivedDate}` : ''}`.trim() };
       if (linked) {
         const cur = (Number(linked.openingStock) || 0) + qty - (Number(linked.issuedQty) || 0);
         await SparePart.findByIdAndUpdate(String(linked._id), { $set: { ...fields, currentStock: cur, totalValue: cur * unitPrice } });

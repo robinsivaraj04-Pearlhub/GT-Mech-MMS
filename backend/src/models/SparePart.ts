@@ -5,7 +5,7 @@ export interface ISparePart extends Document {
   itemName: string;
   category: string;
   area: string;
-  storeName: 'Main Store' | 'E&I Store' | 'IT Store' | 'Consumable Store' | 'Other Stores' | 'Main Store - OEM Spare' | 'Electrical Store - OEM Spare';
+  storeName: 'Main Store' | 'M&U Store' | 'IT Store' | 'Consumable Store' | 'Other Stores' | 'Main Store - OEM Spare' | 'Electrical Store - OEM Spare';
   unit: string;
   openingStock: number;
   receivedQty: number;
@@ -27,7 +27,7 @@ const SparePartSchema = new Schema<ISparePart>({
   itemName:      { type: String, required: true, trim: true },
   category:      { type: String, default: 'General', trim: true },
   area:          { type: String, default: '', trim: true },
-  storeName:     { type: String, enum: ['Main Store', 'E&I Store', 'IT Store', 'Consumable Store', 'Other Stores', 'Main Store - OEM Spare', 'Electrical Store - OEM Spare'], default: 'Main Store' },
+  storeName:     { type: String, enum: ['Main Store', 'M&U Store', 'IT Store', 'Consumable Store', 'Other Stores', 'Main Store - OEM Spare', 'Electrical Store - OEM Spare'], default: 'Main Store' },
   unit:          { type: String, default: 'Nos' },
   openingStock:  { type: Number, default: 0 },
   receivedQty:   { type: Number, default: 0 },
