@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, BarChart2, Edit2, ChevronDown, ChevronRight,
   Users, CheckCircle2, Clock, AlertCircle, RefreshCw, Download,
+  Plus, Trash2, Save, X, Settings,
 } from 'lucide-react';
 import { exportOrgChartPDF } from '../utils/exportOrgPDF';
 import { apiFetch } from '../utils/api';
@@ -103,6 +104,10 @@ export default function OrgChartSummary() {
   const [expandedCats,  setExpandedCats]  = useState<Set<string>>(new Set());
   const [savingPosId,   setSavingPosId]   = useState<string | null>(null);
   const [pdfExporting,  setPdfExporting]  = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editRows,      setEditRows]      = useState<{ category: string; qty: number; orig: string }[]>([]);
+  const [editSaving,    setEditSaving]    = useState(false);
+  const [editError,     setEditError]     = useState('');
 
   const fetchPositions = useCallback(async (showRefresh = false) => {
     if (showRefresh) setRefreshing(true);
@@ -128,6 +133,50 @@ export default function OrgChartSummary() {
   };
   const expandAll   = () => setExpandedCats(new Set(rows.map(r => r.category)));
   const collapseAll = () => setExpandedCats(new Set());
+
+  const openEditModal = () => {
+    setEditRows(rows.map(r => ({ category: r.category, qty: r.qty, orig: r.category })));
+    setEditError('');
+    setShowEditModal(true);
+  };
+
+  const saveStructure = async () => {
+    if (editRows.some(r => !r.category.trim())) { setEditError('Position name cannot be blank.'); return; }
+    if (editRows.some(r => r.qty < 1))           { setEditError('Quantity must be at least 1.'); return; }
+    setEditSaving(true); setEditError('');
+    try {
+      for (const row of editRows) {
+        const existing = positions.filter(p => (p.roleCategory || p.role) === row.orig);
+        const diff = row.qty - existing.length;
+        // Rename category on existing positions
+        if (row.category !== row.orig) {
+          await Promise.all(existing.map(p =>
+            apiFetch(`${API}/${p.posId}`, { method: 'PATCH', body: JSON.stringify({ roleCategory: row.category, role: row.category }) })
+          ));
+        }
+        // Add extra positions
+        if (diff > 0) {
+          for (let i = 0; i < diff; i++) {
+            await apiFetch(API, { method: 'POST', body: JSON.stringify({
+              role: row.category, roleCategory: row.category,
+              team: '', department: 'Mechanical', personName: '',
+              linkedEmpId: '', urgent: false,
+              sortOrder: (existing[0]?.sortOrder ?? 0) + existing.length + i,
+              recruitmentStatus: 'pending', parentId: existing[0]?.parentId ?? null,
+            })});
+          }
+        }
+        // Remove excess positions (vacant ones first)
+        if (diff < 0) {
+          const toRemove = [...existing].sort((a, b) => (a.personName ? 1 : 0) - (b.personName ? 1 : 0)).slice(0, Math.abs(diff));
+          await Promise.all(toRemove.map(p => apiFetch(`${API}/${p.posId}`, { method: 'DELETE' })));
+        }
+      }
+      await fetchPositions(true);
+      setShowEditModal(false);
+    } catch (e: any) { setEditError(e.message || 'Failed to save.'); }
+    finally { setEditSaving(false); }
+  };
 
   const handleStatusChange = async (posId: string, rs: string) => {
     if (readOnly) return;   // view-only
@@ -174,6 +223,12 @@ export default function OrgChartSummary() {
           <span style={{ fontSize:11, color:'#94a3b8', fontWeight:400 }}>— M&U Department</span>
         </div>
         <div style={{ marginLeft:'auto', display:'flex', gap:8 }}>
+          {!readOnly && (
+            <button onClick={openEditModal}
+              style={{ padding:'6px 12px', background:'#fefce8', border:'1px solid #fde68a', borderRadius:7, fontSize:10, fontWeight:600, color:'#92400e', cursor:'pointer', display:'flex', alignItems:'center', gap:5 }}>
+              <Settings size={12}/> Edit Structure
+            </button>
+          )}
           <button onClick={expandAll}
             style={{ padding:'6px 12px', background:'#f8fafc', border:'1px solid #e2e8f0', borderRadius:7, fontSize:10, fontWeight:600, color:'#374151', cursor:'pointer' }}>
             Expand All
@@ -357,6 +412,64 @@ export default function OrgChartSummary() {
           </div>
         </div>
       </div>
+
+      {/* ── Edit Structure Modal ── */}
+      {showEditModal && (
+        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.5)', zIndex:200, display:'flex', alignItems:'center', justifyContent:'center' }}>
+          <div style={{ background:'#fff', borderRadius:16, width:520, maxHeight:'80vh', display:'flex', flexDirection:'column', boxShadow:'0 20px 60px rgba(0,0,0,0.3)' }}>
+            <div style={{ padding:'20px 24px', borderBottom:'1px solid #e2e8f0', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+              <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+                <Settings size={18} color="#92400e"/>
+                <span style={{ fontSize:15, fontWeight:700, color:'#1e293b' }}>Edit Team Structure</span>
+              </div>
+              <button onClick={() => setShowEditModal(false)} style={{ background:'none', border:'none', cursor:'pointer', color:'#94a3b8' }}><X size={16}/></button>
+            </div>
+
+            <div style={{ flex:1, overflowY:'auto', padding:'16px 24px' }}>
+              <div style={{ fontSize:11, color:'#64748b', marginBottom:14 }}>Edit position names and quantities. Changes are saved to the database.</div>
+              <div style={{ display:'grid', gridTemplateColumns:'1fr 90px 36px', gap:8, marginBottom:8 }}>
+                <div style={{ fontSize:10, fontWeight:700, color:'#94a3b8', textTransform:'uppercase' }}>Position / Role Name</div>
+                <div style={{ fontSize:10, fontWeight:700, color:'#94a3b8', textTransform:'uppercase', textAlign:'center' }}>Qty</div>
+                <div/>
+              </div>
+              {editRows.map((row, i) => (
+                <div key={i} style={{ display:'grid', gridTemplateColumns:'1fr 90px 36px', gap:8, marginBottom:8, alignItems:'center' }}>
+                  <input
+                    value={row.category}
+                    onChange={e => setEditRows(prev => prev.map((r, j) => j === i ? { ...r, category: e.target.value } : r))}
+                    style={{ padding:'8px 10px', border:'1px solid #e2e8f0', borderRadius:8, fontSize:13, outline:'none', width:'100%', boxSizing:'border-box' }}
+                  />
+                  <input
+                    type="number" min={1} max={99}
+                    value={row.qty}
+                    onChange={e => setEditRows(prev => prev.map((r, j) => j === i ? { ...r, qty: Math.max(1, Number(e.target.value)) } : r))}
+                    style={{ padding:'8px 10px', border:'1px solid #e2e8f0', borderRadius:8, fontSize:13, textAlign:'center', outline:'none', width:'100%', boxSizing:'border-box' }}
+                  />
+                  <button onClick={() => setEditRows(prev => prev.filter((_, j) => j !== i))}
+                    style={{ background:'#fef2f2', border:'1px solid #fecaca', borderRadius:7, padding:'7px', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}>
+                    <Trash2 size={13} color="#dc2626"/>
+                  </button>
+                </div>
+              ))}
+              <button onClick={() => setEditRows(prev => [...prev, { category: '', qty: 1, orig: '' }])}
+                style={{ display:'flex', alignItems:'center', gap:6, padding:'8px 14px', background:'#f0fdf4', border:'1px dashed #86efac', borderRadius:8, cursor:'pointer', fontSize:12, fontWeight:600, color:'#15803d', marginTop:8, width:'100%', justifyContent:'center' }}>
+                <Plus size={13}/> Add Position
+              </button>
+            </div>
+
+            <div style={{ padding:'16px 24px', borderTop:'1px solid #e2e8f0' }}>
+              {editError && <div style={{ color:'#dc2626', fontSize:12, marginBottom:10, background:'#fef2f2', padding:'6px 10px', borderRadius:6 }}>{editError}</div>}
+              <div style={{ display:'flex', gap:10 }}>
+                <button onClick={() => setShowEditModal(false)} style={{ flex:1, padding:'9px', border:'1px solid #e2e8f0', borderRadius:8, cursor:'pointer', fontSize:13, color:'#64748b', background:'#f8fafc' }}>Cancel</button>
+                <button onClick={saveStructure} disabled={editSaving}
+                  style={{ flex:2, padding:'9px', border:'none', borderRadius:8, cursor:'pointer', fontSize:13, fontWeight:700, color:'#fff', background:'#1d4ed8', display:'flex', alignItems:'center', justifyContent:'center', gap:6 }}>
+                  <Save size={13}/> {editSaving ? 'Saving…' : 'Save Structure'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
