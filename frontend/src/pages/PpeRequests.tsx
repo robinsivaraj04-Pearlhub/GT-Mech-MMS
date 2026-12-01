@@ -51,7 +51,11 @@ export default function PpeRequests() {
     setLoading(true); setError('');
     try {
       const [i, r, n, st, tx] = await Promise.all([apiFetch('/api/ppe/items'), apiFetch('/api/ppe/requests'), apiFetch('/api/ppe/individual').catch(() => []), apiFetch('/api/ppe/standard').catch(() => ({ lines: [] })), apiFetch('/api/ppe/stock').catch(() => [])]);
-      setItems(i); setReqs(r); setIndiv(n); setStandard(st); setTxns(tx);
+      // guard against unexpected server replies (e.g. backend not yet redeployed): lists must be arrays
+      const arr = (x: any) => (Array.isArray(x) ? x : []);
+      setItems(arr(i)); setReqs(arr(r).map((q: any) => ({ ...q, items: arr(q.items), lines: arr(q.lines), projLines: arr(q.projLines), rejected: arr(q.rejected) })));
+      setIndiv(arr(n).map((q: any) => ({ ...q, items: arr(q.items) }))); setStandard(st && Array.isArray(st.lines) ? st : { lines: [] });
+      setTxns(arr(tx).filter((t: any) => t && t.name && typeof t.qty === 'number').map((t: any) => ({ ...t, date: String(t.date || ''), size: t.size || '', createdAt: String(t.createdAt || '') })));
     }
     catch (e: any) { setError(e?.message || 'Could not load PPE data'); }
     finally { setLoading(false); }
@@ -135,7 +139,7 @@ export default function PpeRequests() {
   const [copyDlg, setCopyDlg] = useState<{ src: PpeRequest; month: string } | null>(null);
   const [pendingCopy, setPendingCopy] = useState<{ src: PpeRequest; month: string } | null>(null);
   const freeMonth = (m: string) => { let x = m; for (let i = 0; i < 24 && reqs.some(r => r.type === 'Monthly' && r.month === x); i++) x = addMonth(x, 1); return x; };
-  const lastMonthly = () => reqs.filter(r => r.type === 'Monthly').sort((a, b) => b.month.localeCompare(a.month))[0];
+  const lastMonthly = () => reqs.filter(r => r.type === 'Monthly' && r.month).sort((a, b) => String(b.month).localeCompare(String(a.month)))[0];
   const openCopy = (src: PpeRequest) => setCopyDlg({ src, month: freeMonth(addMonth(src.month, 1)) });
   const doCopy = () => { if (!copyDlg) return;
     const ex = reqs.find(r => r.type === 'Monthly' && r.month === copyDlg.month);
