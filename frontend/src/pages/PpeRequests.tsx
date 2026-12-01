@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { HardHat, CalendarDays, Briefcase, ListChecks, History, FileDown, Send, Save, Wand2, Copy, Plus, Trash2, X, Mail, BarChart3, UserPlus, BookmarkCheck, Download, Package, PackagePlus, PackageMinus } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { HardHat, CalendarDays, Briefcase, ListChecks, History, FileDown, Send, Save, Wand2, Copy, Plus, Trash2, X, Mail, BarChart3, UserPlus, BookmarkCheck, Package, PackagePlus, PackageMinus } from 'lucide-react';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
@@ -9,6 +8,7 @@ import { DEPT_NAME } from '../config/dept';
 import { PPE_CATEGORIES, PPE_UNITS, PROJECT_PER, SIZE_TYPES, monthLabel, monthsBetween, projectDays, projectQtyOf, ruleText, everyText,
   GENERAL_ID, GENERAL_LINE, PPE_REASONS, REASON_NEEDS_DETAILS, type PpeItem, type PpeLine, type PpeProjLine, type PpeRequest, type PpeIndividual, type PpeStockTxn, stockKey } from '../config/ppe';
 import { buildPpePdf, ppeFileName } from '../utils/ppePDF';
+import PpeReport from '../components/ppe/PpeReport';
 import { PpeStoreTab, ReceiveModal, IssueModal, AdjustModal, RequestRecordModal, balancesOf, canReceive, receivedSummary, requestProgress } from '../components/ppe/PpeStore';
 
 // Safety → PPE Requests: PPE master list for E&I, monthly PPE per employee, project PPE (manpower × duration),
@@ -272,38 +272,6 @@ export default function PpeRequests() {
     w.document.close();
   };
 
-  // ── Report: PPE given per employee (monthly requests + handed-over individual requests) ──
-  const [rp, setRp] = useState<{ kind: 'month' | 'year'; month: string; year: string; drafts: boolean }>({ kind: 'month', month: thisMonth(), year: thisMonth().slice(0, 4), drafts: false });
-  const report = useMemo(() => {
-    const inP = (d: string) => rp.kind === 'month' ? d.slice(0, 7) === rp.month : d.slice(0, 4) === rp.year;
-    const cells = new Map<string, Map<string, number>>(); const colInfo = new Map<string, { name: string; unit: string }>(); const detail: any[] = [];
-    const add = (row: string, col: string, name: string, unit: string, q: number, d: any) => {
-      if (!q) return; if (!cells.has(row)) cells.set(row, new Map()); const m = cells.get(row)!; m.set(col, (m.get(col) || 0) + q);
-      if (!colInfo.has(col)) colInfo.set(col, { name, unit }); detail.push({ ...d, item: name, unit, qty: q });
-    };
-    reqs.filter(r => r.type === 'Monthly' && inP(r.month + '-01') && (rp.drafts || r.status !== 'Draft')).forEach(r => r.lines.forEach(l => Object.entries(l.qty || {}).forEach(([id, q]) => {
-      const it = r.items.find(i => i.itemId === id) || items.find(i => i.id === id);
-      add(l.empId, id, it?.name || '?', it?.unit || '', Number(q) || 0, { date: monthLabel(r.month), source: `Monthly ${r.requestNo}${r.status === 'Draft' ? ' (draft)' : ''}`, emp: l.empName, empId: l.empId === GENERAL_ID ? '' : l.empId, use: l.empId === GENERAL_ID ? 'General stock' : 'Monthly', reason: '' });
-    })));
-    indiv.filter(r => r.status === 'Handed over' && inP(r.handedOverAt || '')).forEach(r => r.items.forEach(i => {
-      const row = r.useType === 'General' ? GENERAL_ID : (r.empId || `name:${r.empName}`);
-      add(row, i.itemId || `special:${i.name.toLowerCase()}`, i.name, i.unit, Number(i.qty) || 0, { date: fmtD(r.handedOverAt), source: `Request ${r.reqNo}`, emp: r.empName, empId: r.empId, use: `${r.useType} — ${r.reason}`, reason: r.details });
-    }));
-    const order = [...items.map(i => i.id)];
-    const cols = [...colInfo.keys()].sort((a, b) => (order.indexOf(a) < 0 ? 999 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 999 : order.indexOf(b)));
-    const rows = [...people.map(p => ({ key: p.empId, name: p.empName, sub: p.empId === GENERAL_ID ? 'visitors / spare / general use' : `${p.designation} · ${p.empId}` })),
-      ...[...cells.keys()].filter(k => !people.some(p => p.empId === k)).map(k => ({ key: k, name: detail.find(d => (d.empId || `name:${d.emp}`) === k || d.empId === k)?.emp || k.replace(/^name:/, ''), sub: 'not in current employee list' }))];
-    return { cells, cols, colInfo, rows, detail };
-  }, [rp, reqs, indiv, items, people]);
-  const exportReport = () => {
-    const label = rp.kind === 'month' ? monthLabel(rp.month) : rp.year;
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(report.rows.filter(r => report.cells.has(r.key)).map(r => ({ Employee: r.name, 'ID / designation': r.sub,
-      ...Object.fromEntries(report.cols.map(c => [`${report.colInfo.get(c)!.name} (${report.colInfo.get(c)!.unit})`, report.cells.get(r.key)?.get(c) || ''])) }))), 'Summary');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(report.detail.map(d => ({ Date: d.date, Source: d.source, Employee: d.emp, 'Emp ID': d.empId, Use: d.use, Item: d.item, Qty: d.qty, Unit: d.unit, Details: d.reason }))), 'Details');
-    XLSX.writeFile(wb, `PPE_given_${label.replace(/\s+/g, '_')}.xlsx`);
-  };
-
   // ── styles ──
   const inp: React.CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '7px 9px', fontSize: 13, border: '1px solid #CBD5E1', borderRadius: 8, background: '#fff', color: '#1E293B' };
   const lbl: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: '#475569', marginBottom: 4, display: 'block' };
@@ -474,39 +442,7 @@ export default function PpeRequests() {
           onOpenRequest={r => { if (r.type === 'Monthly') { setMonth(r.month); setTab('monthly'); } else openProject(r); }}/>
       )
       : tab === 'report' ? (
-        <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid #E5E7EB', flexWrap: 'wrap' }}>
-            <div style={{ fontWeight: 800, color: '#1E293B' }}>PPE given</div>
-            <select style={{ ...inp, width: 110 }} value={rp.kind} onChange={e => setRp(x => ({ ...x, kind: e.target.value as any }))}><option value="month">Month</option><option value="year">Year</option></select>
-            {rp.kind === 'month' ? <input type="month" style={{ ...inp, width: 160 }} value={rp.month} onChange={e => e.target.value && setRp(x => ({ ...x, month: e.target.value }))}/>
-              : <input type="number" style={{ ...inp, width: 100 }} value={rp.year} onChange={e => setRp(x => ({ ...x, year: e.target.value }))}/>}
-            <label style={{ fontSize: 12, color: '#475569', display: 'flex', alignItems: 'center', gap: 5 }}><input type="checkbox" checked={rp.drafts} onChange={e => setRp(x => ({ ...x, drafts: e.target.checked }))}/> include monthly drafts (not yet sent)</label>
-            <button onClick={exportReport} style={{ ...btn('#fff', '#E2E8F0', '#334155'), marginLeft: 'auto' }}><Download size={13}/> Excel</button>
-          </div>
-          <div style={{ fontSize: 11, color: '#94A3B8', padding: '6px 16px' }}>Counts monthly requests (sent / received) and employee PPE requests that were handed over in the period. General-use requests count under General stock.</div>
-          {report.cols.length === 0 ? <div style={{ padding: 28, textAlign: 'center', color: '#94A3B8' }}>No PPE given in {rp.kind === 'month' ? monthLabel(rp.month) : rp.year}.</div> : (
-            <div style={{ overflow: 'auto', maxHeight: '64vh' }}>
-              <table style={{ borderCollapse: 'separate', borderSpacing: 0, fontSize: 12 }}>
-                <thead><tr>
-                  <th style={{ position: 'sticky', top: 0, left: 0, zIndex: 3, background: '#F1F5F9', padding: '8px 10px', textAlign: 'left', minWidth: 210 }}>Employee</th>
-                  {report.cols.map(c => <th key={c} style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F1F5F9', padding: '6px 4px', width: 74, minWidth: 74, fontSize: 10, fontWeight: 700, color: '#334155', lineHeight: 1.2, verticalAlign: 'bottom' }}>{report.colInfo.get(c)!.name.replace(/\s*\(.*\)$/, '')}<div style={{ color: '#94A3B8', fontWeight: 500 }}>{report.colInfo.get(c)!.unit}</div></th>)}
-                  <th style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F1F5F9', padding: '6px 8px' }}>Total pcs</th>
-                </tr></thead>
-                <tbody>{report.rows.map(r => { const m = report.cells.get(r.key); const tot = m ? [...m.values()].reduce((a, b) => a + b, 0) : 0; const gen = r.key === GENERAL_ID; return (
-                  <tr key={r.key} style={{ background: gen ? '#F0FDF4' : undefined, opacity: tot ? 1 : 0.55 }}>
-                    <td style={{ position: 'sticky', left: 0, background: gen ? '#F0FDF4' : '#fff', padding: '6px 10px', borderBottom: '1px solid #F1F5F9' }}><div style={{ fontWeight: 700, color: gen ? '#15803D' : '#1E293B' }}>{r.name}</div><div style={{ fontSize: 10, color: '#94A3B8' }}>{r.sub}</div></td>
-                    {report.cols.map(c => <td key={c} style={{ textAlign: 'center', borderBottom: '1px solid #F1F5F9', fontWeight: 700 }}>{m?.get(c) || ''}</td>)}
-                    <td style={{ textAlign: 'center', borderBottom: '1px solid #F1F5F9', fontWeight: 800, color: '#1E3A8A' }}>{tot || ''}</td>
-                  </tr>); })}</tbody>
-                <tfoot><tr>
-                  <td style={{ position: 'sticky', left: 0, background: '#E0E7FF', padding: '8px 10px', fontWeight: 800 }}>Total</td>
-                  {report.cols.map(c => <td key={c} style={{ background: '#E0E7FF', textAlign: 'center', fontWeight: 800 }}>{report.rows.reduce((s2, r) => s2 + (report.cells.get(r.key)?.get(c) || 0), 0)}</td>)}
-                  <td style={{ background: '#E0E7FF', textAlign: 'center', fontWeight: 800 }}>{report.detail.reduce((s2, d) => s2 + d.qty, 0)}</td>
-                </tr></tfoot>
-              </table>
-            </div>
-          )}
-        </div>
+        <PpeReport items={items} reqs={reqs} indiv={indiv} txns={txns} people={people}/>
       )
       : tab === 'project' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
