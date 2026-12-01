@@ -93,9 +93,9 @@ export default function AccessoriesEntry() {
   const [filterFrom, setFilterFrom] = useState('');
   const [filterTo,   setFilterTo]   = useState('');
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
-  const [collapsedMonths, setCollapsedMonths] = useState<Set<string>>(new Set());
+  const [expandedMonths, setExpandedMonths] = useState<Set<string>>(new Set());
   const toggleMonth = (key: string) =>
-    setCollapsedMonths(prev => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
+    setExpandedMonths(prev => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
 
   const inp: React.CSSProperties = { width: '100%', boxSizing: 'border-box', height: 34, padding: '0 8px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, color: '#1e293b', background: '#f8fafc', outline: 'none' };
   const lbl: React.CSSProperties = { fontSize: 11, color: '#64748b', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.6, display: 'block', marginBottom: 3 };
@@ -315,17 +315,17 @@ export default function AccessoriesEntry() {
                 </thead>
                 <tbody>
                   {grouped.map(group => {
-                    const monthExpanded = !collapsedMonths.has(group.key);
+                    const monthExpanded = expandedMonths.has(group.key);
                     return (
                       <>
                         <tr key={`hdr-${group.key}`} onClick={() => toggleMonth(group.key)}
-                          style={{ background: '#1e293b', cursor: 'pointer', userSelect: 'none' }}>
-                          <td colSpan={8} style={{ padding: '9px 14px' }}>
+                          style={{ background: 'linear-gradient(90deg,#78350f 0%,#92400e 50%,#b45309 100%)', cursor: 'pointer', userSelect: 'none' }}>
+                          <td colSpan={8} style={{ padding: '10px 16px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                              <span style={{ fontSize: 13, color: '#94a3b8', minWidth: 12 }}>{monthExpanded ? '▾' : '▸'}</span>
-                              <span style={{ fontSize: 13, fontWeight: 700, color: '#f1f5f9', minWidth: 130 }}>{group.label}</span>
-                              <span style={{ fontSize: 11, color: '#64748b', background: '#334155', padding: '2px 8px', borderRadius: 10 }}>{group.entries.length} entr{group.entries.length === 1 ? 'y' : 'ies'}</span>
-                              <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: '#fbbf24' }}>AED {group.totalCost.toLocaleString('en-AE')}</span>
+                              <span style={{ fontSize: 14, color: 'rgba(255,255,255,0.7)', minWidth: 14 }}>{monthExpanded ? '▾' : '▸'}</span>
+                              <span style={{ fontSize: 13, fontWeight: 700, color: '#fff', minWidth: 140, letterSpacing: 0.3 }}>{group.label}</span>
+                              <span style={{ fontSize: 11, color: '#fcd34d', background: 'rgba(255,255,255,0.15)', padding: '2px 9px', borderRadius: 10 }}>{group.entries.length} entr{group.entries.length === 1 ? 'y' : 'ies'}</span>
+                              <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: '#fff' }}>AED {group.totalCost.toLocaleString('en-AE')}</span>
                             </div>
                           </td>
                         </tr>
