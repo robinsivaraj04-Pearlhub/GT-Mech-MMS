@@ -30,6 +30,7 @@ import pendingJobRoutes from './routes/pendingJobs';
 import materialRequestRoutes from './routes/materialRequests';
 import { toolRouter, loanRouter, receiptRouter, damageRouter, clearanceRouter, selfAuditRouter } from './routes/tools';
 import ppeRoutes from './routes/ppe';
+import systemRoutes from './routes/system';
 import userRoutes from './routes/users';
 import taskRoutes from './routes/tasks';
 import hvRoutes from './routes/hv';
@@ -51,6 +52,7 @@ app.use('/api/auth',authRoutes);            // login is public; the rest of /api
 // ── Everything below requires a valid login; guests are read-only ──
 app.use('/api', authenticate, readOnlyForGuests, engineerWriteScope, recordActivity);   // every change is written to the activity log
 app.use('/api/activity-log', authorize('manager', 'deputy_manager'), activityLogRoutes);
+app.use('/api/system', authorize('manager', 'deputy_manager'), systemRoutes);   // database usage
 app.use('/api/breakdowns',breakdownRoutes);
 app.use('/api/employees',employeeRoutes);
 app.use('/api/org-positions',orgPositionRoutes);
