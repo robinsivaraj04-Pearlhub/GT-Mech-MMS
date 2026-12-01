@@ -1,7 +1,7 @@
 {
-  "name": "ei-mms",
+  "name": "mech-mms",
   "version": "2.0.0",
-  "description": "Electrical & Instrumentation Maintenance Management System",
+  "description": "Mechanical Maintenance Management System",
   "private": true,
   "scripts": {
     "frontend": "cd frontend && npm run dev",
