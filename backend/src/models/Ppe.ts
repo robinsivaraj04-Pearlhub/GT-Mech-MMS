@@ -33,7 +33,9 @@ const PpeRequestSchema = new Schema({
   project:     { name: String, location: String, manpowerType: String, contractor: String, manpower: Number, startDate: String, endDate: String, days: Number },
   projLines:   { type: [{ itemId: String, name: String, unit: String, spec: String, projectQty: Number, projectPer: String, qty: Number, include: Boolean, _id: false }], default: [] },
   notes:       { type: String, default: '' },
-  status:      { type: String, enum: ['Draft', 'Sent', 'Partly received', 'Received'], default: 'Draft' },
+  status:      { type: String, enum: ['Draft', 'Sent', 'Partly received', 'Received', 'Closed'], default: 'Draft' },
+  // balance quantities Safety will not supply (rejected) — closes those lines without stock
+  rejected:    { type: [{ rid: String, itemId: String, name: String, unit: String, size: String, qty: Number, reason: String, date: String, by: String, _id: false }], default: [] },
   sentTo:      { type: String, default: '' },
   sentCc:      { type: String, default: '' },
   sentAt:      { type: Date },

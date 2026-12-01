@@ -292,28 +292,41 @@ function requestedOf(r: any): Map<string, { itemId: string; name: string; unit: 
   else (r.projLines || []).filter((l: any) => l.include && Number(l.qty) > 0).forEach((l: any) => m.set(l.itemId, { itemId: l.itemId, name: l.name, unit: l.unit, qty: Number(l.qty) }));
   return m;
 }
-// request status from what has been received into stock against it
-async function syncRequestStatus(id: string, by: string, comment: string) {
+// request status from what has been received into stock (and what Safety will not supply) against it
+async function syncRequestStatus(id: string, by: string, comment: string, action?: string) {
   const r: any = await PpeRequest.findById(id).lean(); if (!r) return null;
-  const got = new Map<string, number>(); let last = '';
+  const got = new Map<string, number>(), rej = new Map<string, number>(); let last = '';
   (await PpeStockTxn.find({ refType: 'request', refId: id, kind: 'Receipt' }).lean() as any[]).forEach(t => { got.set(t.itemId, (got.get(t.itemId) || 0) + t.qty); if (t.date > last) last = t.date; });
-  const req = [...requestedOf(r).values()], any = [...got.values()].some(q => q > 0);
-  const full = req.length > 0 && req.every(x => (got.get(x.itemId) || 0) >= x.qty);
-  const status = full ? 'Received' : any ? 'Partly received' : r.sentAt ? 'Sent' : r.status === 'Received' ? 'Received' : 'Draft';
-  return PpeRequest.findByIdAndUpdate(id, { $set: { status, receivedAt: any ? last : (status === 'Received' ? r.receivedAt : '') }, $push: { history: { action: status === 'Received' ? 'Received into stock (complete)' : status === 'Partly received' ? 'Received into stock (partial)' : 'Stock receipt removed', by, at: new Date(), comment } } }, { new: true });
+  (r.rejected || []).forEach((x: any) => rej.set(x.itemId, (rej.get(x.itemId) || 0) + (Number(x.qty) || 0)));
+  const req = [...requestedOf(r).values()], anyGot = [...got.values()].some(q => q > 0), anyRej = [...rej.values()].some(q => q > 0);
+  const full = req.length > 0 && req.every(x => (got.get(x.itemId) || 0) + (rej.get(x.itemId) || 0) >= x.qty);
+  const status = full ? (anyRej ? 'Closed' : 'Received') : anyGot || anyRej ? 'Partly received' : r.sentAt ? 'Sent' : r.status === 'Received' ? 'Received' : 'Draft';
+  const act = action || (status === 'Received' ? 'Received into stock (complete)' : status === 'Closed' ? 'Closed — balance not supplied' : status === 'Partly received' ? 'Received into stock (partial)' : 'Stock receipt removed');
+  return PpeRequest.findByIdAndUpdate(id, { $set: { status, receivedAt: anyGot ? last : (status === 'Received' ? r.receivedAt : '') }, $push: { history: { action: act, by, at: new Date(), comment } } }, { new: true });
 }
 router.get('/stock', async (_req, res) => {
   res.json((await PpeStockTxn.find({}).sort({ createdAt: -1 }).lean()).map(out));
 });
 // Receive PPE into the store — against a monthly / project request (partial or full) or direct
 router.post('/stock/receive', managerOnly, async (req, res) => {
-  const b = req.body || {}, lines = cleanLines(b.lines);
-  if (!lines.length) return res.status(400).json({ message: 'Enter the received quantity for at least one item' });
+  const b = req.body || {}, lines = cleanLines(b.lines), rejects = cleanLines(b.rejects), reason = String(b.rejectReason || '').trim();
+  if (!lines.length && !rejects.length) return res.status(400).json({ message: 'Enter the received quantity for at least one item' });
+  if (rejects.length && !b.requestId) return res.status(400).json({ message: 'Items can be marked "not supplied" only against a PPE request' });
+  if (rejects.length && !reason) return res.status(400).json({ message: 'Give the reason why Safety will not supply the balance' });
   const by = await who(req), date = isoDate(b.date);
   let r: any = null;
   if (b.requestId) { r = await PpeRequest.findById(String(b.requestId)).lean(); if (!r) return res.status(404).json({ message: 'PPE request not found' }); }
+  if (rejects.length) {
+    const add = rejects.map((x: any) => ({ rid: String(new mongoose.Types.ObjectId()), itemId: x.itemId, name: x.name, unit: x.unit, size: x.size, qty: x.qty, reason, date, by: by.replace(/\s*\(.*\)$/, '') }));
+    await PpeRequest.findByIdAndUpdate(String(r._id), { $set: { rejected: [...(r.rejected || []), ...add] } });
+  }
+  const rejTxt = rejects.length ? `not supplied: ${rejects.map((l: any) => `${l.qty} ${l.name}${l.size ? ` (${l.size})` : ''}`).join(', ')} — ${reason}` : '';
+  if (!lines.length) {
+    const synced = await syncRequestStatus(String(r._id), by, rejTxt);
+    return res.status(201).json({ txnNo: '', groupId: '', request: synced ? out(synced) : null, txns: [] });
+  }
   const g = await addTxns(lines, { date, kind: 'Receipt', source: r ? `${r.type} request` : 'Direct receipt', refType: r ? 'request' : '', refId: r ? String(r._id) : '', refNo: r ? r.requestNo : String(b.refNo || '').trim(), party: String(b.party || '').trim() || 'Safety department', remarks: String(b.remarks || '').trim(), by });
-  const synced = r ? await syncRequestStatus(String(r._id), by, `${g.txnNo}: ${lines.map(l => `${l.qty} ${l.name}${l.size ? ` (${l.size})` : ''}`).join(', ')}`) : null;
+  const synced = r ? await syncRequestStatus(String(r._id), by, `${g.txnNo}: ${lines.map(l => `${l.qty} ${l.name}${l.size ? ` (${l.size})` : ''}`).join(', ')}${rejTxt ? ` · ${rejTxt}` : ''}`) : null;
   const request = synced ? out(synced) : null;
   res.status(201).json({ ...g, request, txns: (await PpeStockTxn.find({ groupId: g.groupId }).lean()).map(out) });
 });
@@ -339,6 +352,16 @@ router.post('/stock/adjust', managerOnly, async (req, res) => {
   if (!remarks) return res.status(400).json({ message: 'Give the reason for the correction (e.g. stock count, damaged, expired)' });
   const g = await addTxns(lines, { date: isoDate(b.date), kind: 'Adjustment', source: 'Stock count', party: '', remarks, by: await who(req) });
   res.status(201).json({ ...g, txns: (await PpeStockTxn.find({ groupId: g.groupId }).lean()).map(out) });
+});
+// Undo a "not supplied" entry — the balance is open again
+router.delete('/requests/:id/rejected/:rid', managerOnly, async (req, res) => {
+  const r: any = await PpeRequest.findById(req.params.id).lean();
+  if (!r) return res.status(404).json({ message: 'Request not found' });
+  const x = (r.rejected || []).find((y: any) => y.rid === req.params.rid);
+  if (!x) return res.status(404).json({ message: 'Entry not found' });
+  await PpeRequest.findByIdAndUpdate(req.params.id, { $set: { rejected: r.rejected.filter((y: any) => y.rid !== req.params.rid) } });
+  const synced = await syncRequestStatus(String(req.params.id), await who(req), `${x.qty} ${x.name}${x.size ? ` (${x.size})` : ''} open again`, '"Not supplied" removed');
+  res.json(synced ? out(synced) : null);
 });
 // Undo a stock entry (all lines saved together); a receipt against a request updates the request status again
 router.delete('/stock/:groupId', managerOnly, async (req, res) => {
