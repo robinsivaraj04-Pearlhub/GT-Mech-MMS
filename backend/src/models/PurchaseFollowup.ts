@@ -32,6 +32,11 @@ const PurchaseFollowupSchema = new Schema({
   // Where this cost is counted: '' = automatic (rental/hire in the description → Rental), 'Purchase', 'Rental', 'Outsource'.
   // Rental / Outsource items are already in those cost reports, so they are left out of the purchase cost.
   costHead: { type: String, default: '' },
+  // Completed: where the material is kept; it is then added to the spare parts inventory (linked spare)
+  storage: { type: String, default: '' },
+  storageQty: { type: Number, default: 0 },
+  storageUnit: { type: String, default: '' },
+  sparePartId: { type: String, default: '' },
   paymentHistory: { type: [PaymentTransactionSchema], default: [] },
   statusHistory: { type: [StatusChangeSchema], default: [] },
 }, { timestamps: true });

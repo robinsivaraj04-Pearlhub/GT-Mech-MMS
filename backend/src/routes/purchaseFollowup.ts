@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import PurchaseFollowup from '../models/PurchaseFollowup';
+import SparePart from '../models/SparePart';
 
 const router = Router();
 
@@ -117,6 +118,54 @@ router.patch('/:id/stage-date', async (req, res) => {
     if (!doc) return res.status(404).json({ message: 'Record not found' });
     const obj = doc.toObject() as any;
     res.json({ ...obj, id: obj._id.toString() });
+  } catch (err: any) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+// Completed → Storage: the store where the material is kept. Choosing one adds the item to the spare parts
+// inventory (one linked spare per purchase line); changing it moves the spare; clearing it removes the spare
+// again if nothing has been issued from it.
+export const STORAGE_TO_STORE: Record<string, string> = {
+  'Main Store': 'Main Store', 'Electrical Store': 'E&I Store', 'IT': 'IT Store', 'Consumable': 'Consumable Store',
+  'Main OEM Store': 'Main Store - OEM Spare', 'Ele OEM Store': 'Electrical Store - OEM Spare',
+};
+async function nextSpareCode() {
+  const year = new Date().getFullYear();
+  const rows: any[] = await SparePart.find({ spareCode: new RegExp(`^PUR-${year}-`) }).lean();
+  return `PUR-${year}-${String(Math.max(0, ...rows.map(r => parseInt(String(r.spareCode).split('-')[2]) || 0)) + 1).padStart(3, '0')}`;
+}
+router.post('/:id/storage', async (req, res) => {
+  try {
+    const rec: any = await PurchaseFollowup.findById(req.params.id).lean();
+    if (!rec) return res.status(404).json({ message: 'Record not found' });
+    const storage = String(req.body?.storage || '');
+    if (storage && !STORAGE_TO_STORE[storage]) return res.status(400).json({ message: 'Unknown storage' });
+    const qty = Math.max(0, Number(req.body?.qty) || 0), unit = String(req.body?.unit || 'Nos').trim() || 'Nos', category = String(req.body?.category || 'General').trim() || 'General';
+    let linked: any = rec.sparePartId ? await SparePart.findById(rec.sparePartId).lean() : null;
+    let set: any = {}, message = '';
+    if (!storage) {
+      if (linked && (Number(linked.issuedQty) || 0) > 0) message = `Kept in spare parts (${linked.spareCode}) — ${linked.issuedQty} already issued from it.`;
+      else if (linked) { await SparePart.findByIdAndDelete(String(linked._id)); message = `Removed from spare parts (${linked.spareCode}).`; }
+      set = { storage: '', sparePartId: linked && (Number(linked.issuedQty) || 0) > 0 ? rec.sparePartId : '' };
+    } else {
+      if (!(qty > 0)) return res.status(400).json({ message: 'Enter the quantity received' });
+      const storeName = STORAGE_TO_STORE[storage] as any, unitPrice = rec.budget && qty ? Math.round(rec.budget / qty * 100) / 100 : 0;
+      const fields = { itemName: rec.itemDescription || 'Purchased material', storeName, unit, receivedQty: qty, unitPrice, poNumber: rec.prNumber || '', category,
+        remarks: `From E&I purchase ${rec.prNumber || ''}${rec.receivedDate ? `, received ${rec.receivedDate}` : ''}`.trim() };
+      if (linked) {
+        const cur = (Number(linked.openingStock) || 0) + qty - (Number(linked.issuedQty) || 0);
+        await SparePart.findByIdAndUpdate(String(linked._id), { $set: { ...fields, currentStock: cur, totalValue: cur * unitPrice } });
+        message = `Spare ${linked.spareCode} updated — ${storeName}.`;
+      } else {
+        linked = await SparePart.create({ ...fields, spareCode: await nextSpareCode(), openingStock: 0, issuedQty: 0, currentStock: qty, totalValue: qty * unitPrice });
+        message = `Added to spare parts as ${linked.spareCode} — ${storeName}.`;
+      }
+      set = { storage, storageQty: qty, storageUnit: unit, sparePartId: String(linked._id) };
+    }
+    const doc = await PurchaseFollowup.findByIdAndUpdate(req.params.id, { $set: set }, { new: true });
+    const obj = (doc as any).toObject();
+    res.json({ record: withReceived({ ...obj, id: obj._id.toString() }), message });
   } catch (err: any) {
     res.status(400).json({ message: err.message });
   }
