@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://glass-technology-mms.onrender.com/api/:path*"
+      "destination": "https://gt-mech-mms.vercel.app/api/:path*"
     },
     {
       "source": "/((?!api/|_assets/).*)",
