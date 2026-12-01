@@ -2,7 +2,7 @@
 
 export interface PpeItem {
   id: string; name: string; category: string; spec: string; unit: string; sized: boolean; sizeType: '' | 'shoe' | 'coverall' | 'glove' | string;
-  qtyPerIssue: number; everyMonths: number; projectQty: number; projectPer: 'project' | 'month' | 'week' | 'day' | 'none'; active: boolean; sortOrder: number; remarks: string;
+  qtyPerIssue: number; everyMonths: number; projectQty: number; projectPer: 'project' | 'month' | 'week' | 'day' | 'none'; active: boolean; sortOrder: number; minStock?: number; remarks: string;
 }
 export interface PpeLine { empId: string; empName: string; designation: string; shoeSize: string; coverallSize: string; gloveSize: string; qty: Record<string, number>; remarks: string; }
 export interface PpeProjLine { itemId: string; name: string; unit: string; spec: string; projectQty: number; projectPer: string; qty: number; include: boolean; }
@@ -12,7 +12,7 @@ export interface PpeRequest {
   lines: PpeLine[];
   project?: { name: string; location: string; manpowerType: string; contractor: string; manpower: number; startDate: string; endDate: string; days: number };
   projLines: PpeProjLine[];
-  notes: string; status: 'Draft' | 'Sent' | 'Received'; sentTo: string; sentCc: string; sentAt?: string; receivedAt: string; createdBy: string;
+  notes: string; status: 'Draft' | 'Sent' | 'Partly received' | 'Received'; sentTo: string; sentCc: string; sentAt?: string; receivedAt: string; createdBy: string;
   history: { action: string; by: string; at: string; comment: string }[]; createdAt: string; updatedAt: string;
 }
 
@@ -40,3 +40,10 @@ export interface PpeIndividual {
   status: 'Pending' | 'Approved' | 'Rejected' | 'Handed over'; decidedBy: string; decidedAt?: string; decisionComment: string;
   handedOverAt: string; handedOverBy: string; receivedBy: string; raisedBy: string; raisedById: string; history: { action: string; by: string; at: string; comment: string }[]; createdAt: string;
 }
+
+// Department PPE store — one line per movement (+ receipt, − issue, ± stock-count correction)
+export interface PpeStockTxn {
+  id: string; txnNo: string; groupId: string; date: string; kind: 'Receipt' | 'Issue' | 'Adjustment'; itemId: string; name: string; unit: string; size: string; qty: number;
+  source: string; refType: string; refId: string; refNo: string; party: string; empId: string; remarks: string; by: string; createdAt: string;
+}
+export const stockKey = (l: { itemId?: string; name: string }) => l.itemId ? `id:${l.itemId}` : `name:${(l.name || '').trim().toLowerCase()}`;
