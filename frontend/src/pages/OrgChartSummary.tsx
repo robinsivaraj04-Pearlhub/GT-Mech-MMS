@@ -3,12 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, BarChart2, Edit2, ChevronDown, ChevronRight,
   Users, CheckCircle2, Clock, AlertCircle, RefreshCw, Download,
-  Plus, Trash2, Save, X, Settings,
+  Plus, Trash2, Save, X, Settings, UserCheck, RotateCcw,
 } from 'lucide-react';
 import { exportOrgChartPDF } from '../utils/exportOrgPDF';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { isViewOnly } from '../config/access';
+import { useEmployees } from '../context/EmployeeContext';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface OrgPos {
@@ -28,19 +29,13 @@ interface StatRow {
 // ── API ───────────────────────────────────────────────────────────────────────
 const API = '/api/org-positions';
 
-// ── Role order — covers both roleCategory and role fallback values ────────────
+// ── Role order — Mechanical dept hierarchy ────────────────────────────────────
 const ROLE_ORDER = [
-  'Manager',
-  'E & I Manager',
-  'Dy Manager',
-  'E & I Deputy Manager',
-  'General Shift Engineer',
-  'Automation Engineer',
-  'Shift Engineer',
-  'Reliving Shift Engineer',
-  'Junior Engineer',
-  'Technician',
-  'IT Engineer',
+  'Manager', 'Mechanical Manager',
+  'Dy Manager', 'Deputy Manager', 'Mechanical Deputy Manager',
+  'Shift Engineer', 'General Engineer',
+  'Junior Engineer', 'Supervisor',
+  'Technician', 'Apprentice',
 ];
 
 const RS_OPTIONS = [
@@ -98,6 +93,7 @@ export default function OrgChartSummary() {
   const { user } = useAuth();
   const readOnly = isViewOnly(user?.role, '/org-chart');
   const navigate = useNavigate();
+  const { employees } = useEmployees();
   const [positions,    setPositions]    = useState<OrgPos[]>([]);
   const [loading,      setLoading]      = useState(true);
   const [refreshing,   setRefreshing]   = useState(false);
@@ -108,6 +104,47 @@ export default function OrgChartSummary() {
   const [editRows,      setEditRows]      = useState<{ category: string; qty: number; orig: string }[]>([]);
   const [editSaving,    setEditSaving]    = useState(false);
   const [editError,     setEditError]     = useState('');
+  const [resetting,     setResetting]     = useState(false);
+
+  // Active employees for assignment dropdown
+  const activeEmployees = useMemo(
+    () => employees.filter(e => e.status === 'active' || e.status === 'on_leave')
+                   .sort((a, b) => a.name.localeCompare(b.name)),
+    [employees]
+  );
+
+  const handleAssignEmployee = async (posId: string, empId: string) => {
+    const emp = employees.find(e => e.id === empId);
+    if (!emp) return;
+    setSavingPosId(posId);
+    try {
+      const updated: OrgPos = await apiFetch(`${API}/${posId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ personName: emp.name, linkedEmpId: emp.empId, recruitmentStatus: 'joined' }),
+      });
+      setPositions(prev => prev.map(p => p.posId === posId ? { ...p, ...updated } : p));
+    } catch { /**/ } finally { setSavingPosId(null); }
+  };
+
+  const handleClearEmployee = async (posId: string) => {
+    setSavingPosId(posId);
+    try {
+      const updated: OrgPos = await apiFetch(`${API}/${posId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ personName: '', linkedEmpId: '', recruitmentStatus: 'pending' }),
+      });
+      setPositions(prev => prev.map(p => p.posId === posId ? { ...p, ...updated } : p));
+    } catch { /**/ } finally { setSavingPosId(null); }
+  };
+
+  const handleResetStructure = async () => {
+    if (!window.confirm('Reset to default Mechanical structure? This will clear all current positions and names.')) return;
+    setResetting(true);
+    try {
+      await apiFetch(`${API}/reset`, { method: 'POST' });
+      await fetchPositions(true);
+    } catch { /**/ } finally { setResetting(false); }
+  };
 
   const fetchPositions = useCallback(async (showRefresh = false) => {
     if (showRefresh) setRefreshing(true);
@@ -224,10 +261,16 @@ export default function OrgChartSummary() {
         </div>
         <div style={{ marginLeft:'auto', display:'flex', gap:8 }}>
           {!readOnly && (
-            <button onClick={openEditModal}
-              style={{ padding:'6px 12px', background:'#fefce8', border:'1px solid #fde68a', borderRadius:7, fontSize:10, fontWeight:600, color:'#92400e', cursor:'pointer', display:'flex', alignItems:'center', gap:5 }}>
-              <Settings size={12}/> Edit Structure
-            </button>
+            <>
+              <button onClick={openEditModal}
+                style={{ padding:'6px 12px', background:'#fefce8', border:'1px solid #fde68a', borderRadius:7, fontSize:10, fontWeight:600, color:'#92400e', cursor:'pointer', display:'flex', alignItems:'center', gap:5 }}>
+                <Settings size={12}/> Edit Structure
+              </button>
+              <button onClick={handleResetStructure} disabled={resetting}
+                style={{ padding:'6px 12px', background:'#fef2f2', border:'1px solid #fecaca', borderRadius:7, fontSize:10, fontWeight:600, color:'#dc2626', cursor: resetting ? 'default' : 'pointer', display:'flex', alignItems:'center', gap:5, opacity: resetting ? 0.7 : 1 }}>
+                <RotateCcw size={12}/> {resetting ? 'Resetting…' : 'Reset to Default'}
+              </button>
+            </>
           )}
           <button onClick={expandAll}
             style={{ padding:'6px 12px', background:'#f8fafc', border:'1px solid #e2e8f0', borderRadius:7, fontSize:10, fontWeight:600, color:'#374151', cursor:'pointer' }}>
@@ -319,12 +362,39 @@ export default function OrgChartSummary() {
                           <tr key={p.posId} style={{ background:'#f8fbff' }}>
                             <td style={{ padding:'10px 16px 10px 44px', borderBottom: isLast ? '2px solid #bfdbfe' : '1px solid #e0f2fe', borderLeft:'4px solid #bfdbfe' }}>
                               <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-                                <div style={{ width:7, height:7, borderRadius:'50%', background:opt.color, flexShrink:0 }}/>
-                                <div>
-                                  <div style={{ fontSize:12, fontWeight:600, color: p.personName.trim() ? '#1e293b' : '#94a3b8', fontStyle: p.personName.trim() ? 'normal' : 'italic' }}>
-                                    {p.personName.trim() || '— Position Vacant —'}
-                                  </div>
-                                  <div style={{ fontSize:10, color:'#94a3b8', marginTop:1 }}>
+                                <div style={{ width:7, height:7, borderRadius:'50%', background:opt.color, flexShrink:0, marginTop:1 }}/>
+                                <div style={{ flex:1, minWidth:0 }}>
+                                  {/* Person assignment row */}
+                                  {p.personName.trim() ? (
+                                    <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+                                      <UserCheck size={12} color="#16a34a"/>
+                                      <span style={{ fontSize:12, fontWeight:700, color:'#1e293b' }}>{p.personName}</span>
+                                      {!readOnly && savingPosId !== p.posId && (
+                                        <button onClick={() => handleClearEmployee(p.posId)}
+                                          title="Remove assignment"
+                                          style={{ marginLeft:4, background:'#fef2f2', border:'1px solid #fecaca', borderRadius:4, padding:'1px 5px', cursor:'pointer', display:'flex', alignItems:'center', color:'#dc2626', fontSize:10, fontWeight:600 }}>
+                                          <X size={9}/> Remove
+                                        </button>
+                                      )}
+                                      {savingPosId === p.posId && <span style={{ fontSize:10, color:'#64748b' }}>saving…</span>}
+                                    </div>
+                                  ) : !readOnly ? (
+                                    <select
+                                      value=""
+                                      disabled={savingPosId === p.posId}
+                                      onChange={e => handleAssignEmployee(p.posId, e.target.value)}
+                                      style={{ fontSize:11, padding:'4px 8px', border:'1.5px dashed #93c5fd', borderRadius:6, background:'#eff6ff', color:'#2563eb', cursor:'pointer', outline:'none', maxWidth:260 }}>
+                                      <option value="">— Assign Employee —</option>
+                                      {activeEmployees.map(emp => (
+                                        <option key={emp.id} value={emp.id}>
+                                          {emp.name} · {emp.designation}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  ) : (
+                                    <span style={{ fontStyle:'italic', color:'#94a3b8', fontSize:12 }}>— Position Vacant —</span>
+                                  )}
+                                  <div style={{ fontSize:10, color:'#94a3b8', marginTop:2 }}>
                                     {p.role}{p.team ? ` · ${p.team}` : ''}
                                   </div>
                                 </div>
