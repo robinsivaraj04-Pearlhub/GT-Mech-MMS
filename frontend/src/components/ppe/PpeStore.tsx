@@ -336,8 +336,42 @@ export function PpeStoreTab({ items, txns, reqs, isManager, onReceive, onIssue, 
     XLSX.writeFile(wb, `PPE_store_${todayIso()}.xlsx`);
   };
   const tile = (l: string, v: string, s: string, c: string) => <div key={l} className="glass-card" style={{ padding: '10px 14px', borderLeft: `4px solid ${c}` }}><div style={{ fontSize: 11, color: '#64748B', fontWeight: 600 }}>{l}</div><div style={{ fontSize: 20, fontWeight: 800, color: '#0F172A' }}>{v}</div><div style={{ fontSize: 11, color: c, fontWeight: 700 }}>{s}</div></div>;
+  // stock board: one column per PPE item in master-list order (zero shown as 0), then items not in the master list
+  const board = [...items.filter(i => i.active).map(i => stock.find(x => x.key === stockKey({ itemId: i.id, name: i.name }))!).filter(Boolean), ...stock.filter(x => !x.itemId)];
+  const cellOf = (x: typeof stock[number]) => x.bal < 0 ? ['#FEE2E2', '#FCA5A5', '#B91C1C'] : x.bal === 0 ? ['#FEF2F2', '#FECACA', '#DC2626'] : x.minStock && x.bal <= x.minStock ? ['#FFFBEB', '#FCD34D', '#B45309'] : ['#F0FDF4', '#86EFAC', '#15803D'];
+  const boardHead: React.CSSProperties = { padding: '8px 3px 6px', fontSize: 10.5, fontWeight: 700, color: '#1E293B', lineHeight: 1.2, verticalAlign: 'bottom', textAlign: 'center', minWidth: 60, maxWidth: 90, background: '#F1F5F9', borderBottom: '1px solid #E2E8F0' };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderBottom: '1px solid #E5E7EB', flexWrap: 'wrap' }}>
+          <div style={{ fontWeight: 800, color: '#1E293B' }}>PPE stock now</div>
+          <span style={{ fontSize: 11, color: '#64748B' }}>{board.filter(x => x.bal > 0).length} of {board.length} items in stock</span>
+          <div style={{ marginLeft: 'auto', display: 'flex', gap: 10, fontSize: 11, color: '#475569', flexWrap: 'wrap' }}>
+            {([['#F0FDF4', '#86EFAC', 'In stock'], ['#FFFBEB', '#FCD34D', 'Low (at / below re-order level)'], ['#FEF2F2', '#FECACA', 'Zero — no stock']] as const).map(([bg, bd, t]) =>
+              <span key={t} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><span style={{ width: 12, height: 12, borderRadius: 3, background: bg, border: `1.5px solid ${bd}` }}/>{t}</span>)}
+          </div>
+        </div>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%' }}>
+            <thead><tr>
+              <th style={{ ...boardHead, textAlign: 'left', minWidth: 84, paddingLeft: 14, position: 'sticky', left: 0, zIndex: 1 }}/>
+              {board.map(x => <th key={x.key} style={boardHead}>{x.name}<div style={{ fontWeight: 500, color: '#94A3B8', marginTop: 1 }}>{x.unit}</div></th>)}
+            </tr></thead>
+            <tbody>
+              <tr>
+                <td style={{ padding: '10px 6px 10px 14px', fontSize: 11, fontWeight: 800, color: '#334155', position: 'sticky', left: 0, background: '#fff', whiteSpace: 'nowrap' }}>In stock</td>
+                {board.map(x => { const [bg, bd, c] = cellOf(x); return <td key={x.key} style={{ padding: '10px 3px', textAlign: 'center' }}>
+                  <div title={`${x.name}: ${x.bal} ${x.unit.toLowerCase()}${x.minStock ? ` · re-order level ${x.minStock}` : ''}${[...x.sizes].some(([, v]) => v) ? ` · sizes ${[...x.sizes].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(', ')}` : ''}`}
+                    style={{ margin: '0 auto', width: 50, padding: '6px 0', borderRadius: 8, background: bg, border: `1.5px solid ${bd}`, color: c, fontSize: 16, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{x.bal}</div></td>; })}
+              </tr>
+              {board.some(x => x.minStock) && <tr>
+                <td style={{ padding: '2px 6px 10px 14px', fontSize: 10.5, fontWeight: 700, color: '#94A3B8', position: 'sticky', left: 0, background: '#fff', whiteSpace: 'nowrap' }}>Re-order level</td>
+                {board.map(x => <td key={x.key} style={{ padding: '2px 4px 10px', textAlign: 'center', fontSize: 11, color: '#94A3B8' }}>{x.minStock || '—'}</td>)}
+              </tr>}
+            </tbody>
+          </table>
+        </div>
+      </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
         {tile('In stock', `${n0(pcs)} pcs`, `${stock.filter(x => x.bal > 0).length} PPE items`, '#2563EB')}
         {tile('Low / out of stock', String(low), 're-order or check', low ? '#DC2626' : '#15803D')}
