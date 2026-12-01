@@ -35,22 +35,20 @@ const EI_POSITIONS: PosGroup[] = [
   { position:'General Shift Engineer',  slots:1 },
 ];
 
-const IT_POSITIONS: PosGroup[] = [
-  { position:'IT Engineer', slots:1 },
-];
+const IT_POSITIONS: PosGroup[] = [];
 
 const ALL_POSITIONS = [...EI_POSITIONS, ...IT_POSITIONS];
 
 const MSKILLS: { key: keyof MatrixEmployee; label: string }[] = [
-  { key:'electricalSafety',     label:'Electrical Safety' },
-  { key:'motorTroubleshooting', label:'Motor Troubleshooting' },
-  { key:'vfdProgramming',       label:'VFD Programming' },
-  { key:'plcAutomation',        label:'PLC / Automation' },
-  { key:'calibration',          label:'Calibration of Instrument' },
-  { key:'servoDrive',           label:'Servo drive systems' },
-  { key:'industrialNetworking', label:'Industrial networking' },
+  { key:'electricalSafety',     label:'Mechanical Safety' },
+  { key:'motorTroubleshooting', label:'Equipment Maintenance' },
+  { key:'vfdProgramming',       label:'Welding & Fabrication' },
+  { key:'plcAutomation',        label:'Hydraulics & Pneumatics' },
+  { key:'calibration',          label:'CNC / Machine Operation' },
+  { key:'servoDrive',           label:'Preventive Maintenance' },
+  { key:'industrialNetworking', label:'Breakdown Analysis' },
   { key:'maintenanceMgmt',      label:'Maintenance Management' },
-  { key:'panelTroubleshoot',    label:'Panel Troubleshoot' },
+  { key:'panelTroubleshoot',    label:'Quality & Inspection' },
 ];
 
 const IT_SKILLS: { key: keyof MatrixEmployee; label: string }[] = [
@@ -68,17 +66,7 @@ const IT_SKILLS: { key: keyof MatrixEmployee; label: string }[] = [
 const EI_ZERO = { electricalSafety:0, motorTroubleshooting:0, vfdProgramming:0, plcAutomation:0, calibration:0, servoDrive:0, industrialNetworking:0, maintenanceMgmt:0, panelTroubleshoot:0 };
 const IT_ZERO = { networkAdmin:0, serverMgmt:0, softwareSupport:0, cybersecurity:0, erpMms:0, dbMgmt:0, hwSupport:0, cloudBackup:0, itHelpdesk:0 };
 
-const initialMatrix: MatrixEmployee[] = [
-  { id:'m1', name:'Mr. Praveen Kumar',    empId:'GT026', position:'Shift Engineer',        experience:14, isNA:false, electricalSafety:5, motorTroubleshooting:5, vfdProgramming:5, plcAutomation:4, calibration:5, servoDrive:4, industrialNetworking:4, maintenanceMgmt:5, panelTroubleshoot:5, ...IT_ZERO },
-  { id:'m2', name:'Mr. HariKrishna',      empId:'GT051', position:'Shift Engineer',        experience:13, isNA:false, electricalSafety:5, motorTroubleshooting:4, vfdProgramming:4, plcAutomation:4, calibration:3, servoDrive:3, industrialNetworking:3, maintenanceMgmt:4, panelTroubleshoot:5, ...IT_ZERO },
-  { id:'m3', name:'Mr. Arun',             empId:'GT062', position:'Shift Engineer',        experience:10, isNA:false, electricalSafety:5, motorTroubleshooting:4, vfdProgramming:4, plcAutomation:4, calibration:3, servoDrive:3, industrialNetworking:3, maintenanceMgmt:4, panelTroubleshoot:5, ...IT_ZERO },
-  { id:'m4', name:'Mr. Mohit S Talaviya', empId:'GT035', position:'Junior Engineer',       experience:5,  isNA:false, electricalSafety:4, motorTroubleshooting:3, vfdProgramming:2, plcAutomation:2, calibration:3, servoDrive:2, industrialNetworking:2, maintenanceMgmt:3, panelTroubleshoot:3, ...IT_ZERO },
-  { id:'m5', name:'Mr. Vivek Singh',      empId:'GT033', position:'Junior Engineer',       experience:4,  isNA:false, electricalSafety:4, motorTroubleshooting:3, vfdProgramming:2, plcAutomation:2, calibration:3, servoDrive:2, industrialNetworking:2, maintenanceMgmt:3, panelTroubleshoot:3, ...IT_ZERO },
-  { id:'m6', name:'Mr. Ankat',            empId:'GT074', position:'Junior Engineer',       experience:3,  isNA:false, electricalSafety:4, motorTroubleshooting:3, vfdProgramming:2, plcAutomation:2, calibration:3, servoDrive:2, industrialNetworking:2, maintenanceMgmt:3, panelTroubleshoot:3, ...IT_ZERO },
-  { id:'m7', name:'Mr. Ravi Kannan',      empId:'GT046', position:'Technician',            experience:8,  isNA:false, electricalSafety:3, motorTroubleshooting:3, vfdProgramming:3, plcAutomation:2, calibration:2, servoDrive:2, industrialNetworking:2, maintenanceMgmt:3, panelTroubleshoot:3, ...IT_ZERO },
-  { id:'m8', name:'Mr. Krishna',          empId:'GT053', position:'Technician',            experience:4,  isNA:false, electricalSafety:3, motorTroubleshooting:3, vfdProgramming:3, plcAutomation:2, calibration:2, servoDrive:2, industrialNetworking:2, maintenanceMgmt:3, panelTroubleshoot:3, ...IT_ZERO },
-  { id:'m9', name:'Mr. Casetro',          empId:'GT069', position:'IT Engineer',           experience:20, isNA:false, ...EI_ZERO, networkAdmin:4, serverMgmt:4, softwareSupport:5, cybersecurity:3, erpMms:5, dbMgmt:4, hwSupport:4, cloudBackup:3, itHelpdesk:5 },
-];
+const initialMatrix: MatrixEmployee[] = [];
 
 function ratingBg(r: number): string {
   if (r >= 5) return '#16a34a';
@@ -725,7 +713,7 @@ export default function Manpower() {
           {/* M&U Matrix Table */}
           {renderSkillTable(
             EI_POSITIONS, MSKILLS, getAvg,
-            'E & I — Skill Matrix',
+            'M&U — Skill Matrix',
             'Technical Skills (Rating 1–5)',
             '#1e3a5f', '#86efac',
           )}
