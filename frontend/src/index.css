@@ -248,6 +248,17 @@ select option:checked {
   box-shadow: 0 20px 60px rgba(0,0,0,0.15);
 }
 
+/* ── iOS safe area — pushes header below the iPhone status bar (system clock) ── */
+/* env(safe-area-inset-top) = 0 on Android, ~44–59px on iPhone with notch/Dynamic Island */
+@supports (padding-top: env(safe-area-inset-top)) {
+  body {
+    padding-top: env(safe-area-inset-top);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
 /* ── Mobile responsive ────────────────────────────────────────────────────── */
 @media (max-width: 768px) {
   /* Tables: scroll horizontally instead of cutting off */
