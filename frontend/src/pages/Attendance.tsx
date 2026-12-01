@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import type { CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, Save, RefreshCw, X, Lock, CalendarDays, BarChart2, Pencil, CheckCircle2, UserPlus, Trash2, Calendar, CalendarRange, Clock, FileDown, MessageSquare } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useEmployees } from '../context/EmployeeContext';
 import OvertimeTab from './OvertimeTab';
 import { exportAttendancePDF } from '../utils/generatePDF';
 import { apiFetch } from '../utils/api';
@@ -21,6 +22,7 @@ const DOW_LETTER  = 'SMTWTFS';
 // ── Main component ────────────────────────────────────────────────────────────
 export default function Attendance() {
   const { user } = useAuth();
+  const { employees } = useEmployees();
   const canEdit = user?.role === 'deputy_manager' || user?.role === 'manager';
 
   const now = new Date();
@@ -359,35 +361,50 @@ export default function Attendance() {
       {/* ── Add Employee Modal ── */}
       {showAddModal && (
         <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.45)', zIndex:100, display:'flex', alignItems:'center', justifyContent:'center' }}>
-          <div style={{ background:'#fff', borderRadius:16, padding:'28px 32px', width:420, boxShadow:'0 20px 60px rgba(0,0,0,0.25)' }}>
+          <div style={{ background:'#fff', borderRadius:16, padding:'28px 32px', width:440, boxShadow:'0 20px 60px rgba(0,0,0,0.25)' }}>
             <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:20 }}>
               <div style={{ display:'flex', alignItems:'center', gap:8 }}>
                 <UserPlus size={18} color="#1d4ed8"/>
-                <span style={{ fontSize:16, fontWeight:700, color:'#1e293b' }}>Add New Employee</span>
+                <span style={{ fontSize:16, fontWeight:700, color:'#1e293b' }}>Add Employee to Attendance</span>
               </div>
               <button onClick={() => setShowAddModal(false)} style={{ background:'none', border:'none', cursor:'pointer', color:'#94a3b8' }}><X size={16}/></button>
             </div>
 
-            {(['empName','empId','role'] as const).map(field => (
-              <div key={field} style={{ marginBottom:14 }}>
-                <label style={{ fontSize:11, fontWeight:600, color:'#64748b', display:'block', marginBottom:4 }}>
-                  {field === 'empName' ? 'Full Name' : field === 'empId' ? 'Employee ID' : 'Designation / Role'}
-                </label>
-                <input
-                  value={newEmp[field]}
-                  onChange={e => setNewEmp(prev => ({ ...prev, [field]: e.target.value }))}
-                  placeholder={field === 'empName' ? 'Mr. John Doe' : field === 'empId' ? 'GT099' : 'Shift Engineer - A'}
-                  style={{ width:'100%', padding:'8px 12px', border:'1px solid #e2e8f0', borderRadius:8, fontSize:13, outline:'none', boxSizing:'border-box' }}
-                  onKeyDown={e => e.key === 'Enter' && addEmployee()}
-                />
+            {/* Pick from employee list */}
+            <div style={{ marginBottom:14 }}>
+              <label style={{ fontSize:11, fontWeight:600, color:'#64748b', display:'block', marginBottom:4 }}>Select Employee</label>
+              <select
+                value={newEmp.empId}
+                onChange={e => {
+                  const emp = employees.find(em => em.empId === e.target.value);
+                  if (emp) setNewEmp({ empId: emp.empId, empName: emp.name, role: emp.designation });
+                  else setNewEmp({ empId:'', empName:'', role:'' });
+                }}
+                style={{ width:'100%', padding:'8px 12px', border:'1px solid #e2e8f0', borderRadius:8, fontSize:13, outline:'none', boxSizing:'border-box', background:'#fff' }}
+              >
+                <option value="">— Choose from employee list —</option>
+                {employees
+                  .filter(em => em.status === 'active')
+                  .filter(em => !team.some(t => t.empId === em.empId))
+                  .map(em => (
+                    <option key={em.empId} value={em.empId}>{em.name} · {em.empId} · {em.designation}</option>
+                  ))}
+              </select>
+            </div>
+
+            {/* Preview of selected employee */}
+            {newEmp.empId && (
+              <div style={{ background:'#f0f9ff', border:'1px solid #bae6fd', borderRadius:8, padding:'10px 14px', marginBottom:14, fontSize:12 }}>
+                <div style={{ fontWeight:700, color:'#0369a1' }}>{newEmp.empName}</div>
+                <div style={{ color:'#64748b' }}>{newEmp.empId} · {newEmp.role}</div>
               </div>
-            ))}
+            )}
 
             {addError && <div style={{ color:'#dc2626', fontSize:12, marginBottom:12, background:'#fef2f2', padding:'6px 10px', borderRadius:6 }}>{addError}</div>}
 
             <div style={{ display:'flex', gap:10, marginTop:8 }}>
               <button onClick={() => setShowAddModal(false)} style={{ flex:1, padding:'9px', border:'1px solid #e2e8f0', borderRadius:8, cursor:'pointer', fontSize:13, color:'#64748b', background:'#f8fafc' }}>Cancel</button>
-              <button onClick={addEmployee} disabled={addSaving} style={{ flex:2, padding:'9px', border:'none', borderRadius:8, cursor:'pointer', fontSize:13, fontWeight:700, color:'#fff', background:'#1d4ed8' }}>
+              <button onClick={addEmployee} disabled={addSaving || !newEmp.empId} style={{ flex:2, padding:'9px', border:'none', borderRadius:8, cursor:(!newEmp.empId ? 'not-allowed' : 'pointer'), fontSize:13, fontWeight:700, color:'#fff', background: newEmp.empId ? '#1d4ed8' : '#93c5fd' }}>
                 {addSaving ? 'Adding…' : 'Add Employee'}
               </button>
             </div>
