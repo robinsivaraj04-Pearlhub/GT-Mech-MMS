@@ -15,7 +15,7 @@ export function printIssueSlip(s: any) {
     .sig{display:flex;gap:20px;margin-top:40px} .sig div{flex:1;border-top:1px solid #333;padding-top:4px;font-size:10pt;text-align:center}
   </style></head><body>
     <img src="${window.location.origin}/logo.svg" style="height:40px" onerror="this.style.display='none'"/>
-    <h2>Spare Issue Slip — ${esc(s.slipNo)}</h2><div class="sub">E&amp;I Department · ${fmtD(s.issueDate)}</div>
+    <h2>Spare Issue Slip — ${esc(s.slipNo)}</h2><div class="sub">M&amp;U Department · ${fmtD(s.issueDate)}</div>
     <table>${row('Spare code', s.spareCode)}${row('Description', s.itemName)}${row('Store', s.storeName)}${row('Quantity issued', `${s.quantity} ${s.unit || ''}`)}
       ${row('Unit price / value', s.unitPrice ? `AED ${Number(s.unitPrice).toLocaleString('en-US')} / AED ${(s.unitPrice * s.quantity).toLocaleString('en-US', { maximumFractionDigits: 2 })}` : '')}
       ${row('Stock before → after', `${s.stockBefore} → ${s.stockAfter}`)}</table>

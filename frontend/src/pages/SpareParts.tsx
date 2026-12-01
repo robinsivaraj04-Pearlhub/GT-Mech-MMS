@@ -18,30 +18,29 @@ import * as XLSX from 'xlsx';
 const API = (import.meta as any).env?.VITE_API_URL || 'http://localhost:5000';
 const STORES = [
   'All Stores',
-  'Main Store', 'M&U Store', 'IT Store', 'Consumable Store', 'Other Stores',
-  'Main Store - OEM Spare', 'Electrical Store - OEM Spare',
+  'Main Store', 'M&U Store', 'Consumable History', 'Other Stores',
+  'Main Store - OEM Spare', 'Mechanical Store - OEM Spare',
 ];
 const STORE_COLORS: Record<string, string> = {
-  'Main Store':                  '#3B82F6',
-  'M&U Store':                   '#8B5CF6',
-  'IT Store':                    '#22C55E',
-  'Consumable Store':            '#0EA5E9',
-  'Other Stores':                '#F59E0B',
-  'Main Store - OEM Spare':      '#14B8A6',
-  'Electrical Store - OEM Spare':'#EC4899',
+  'Main Store':                    '#3B82F6',
+  'M&U Store':                     '#8B5CF6',
+  'Consumable History':            '#0EA5E9',
+  'Other Stores':                  '#F59E0B',
+  'Main Store - OEM Spare':        '#14B8A6',
+  'Mechanical Store - OEM Spare':  '#EC4899',
 };
 /* OEM stores — cost included in project, shown separately as free-of-cost */
-const OEM_STORES = ['Main Store - OEM Spare', 'Electrical Store - OEM Spare'];
+const OEM_STORES = ['Main Store - OEM Spare', 'Mechanical Store - OEM Spare'];
 
 /* Classify a spare into its effective display store:
    Main Store  + PO contains "OEM" → Main Store - OEM Spare
-   M&U Store   + PO contains "OEM" → Electrical Store - OEM Spare
+   M&U Store   + PO contains "OEM" → Mechanical Store - OEM Spare
    Otherwise   → storeName as-is                                      */
 function effectiveStore(s: any): string {
   const po = (s.poNumber || '').toLowerCase();
   if (po.includes('oem')) {
     if (s.storeName === 'Main Store') return 'Main Store - OEM Spare';
-    if (s.storeName === 'M&U Store')  return 'Electrical Store - OEM Spare';
+    if (s.storeName === 'M&U Store')  return 'Mechanical Store - OEM Spare';
   }
   return s.storeName;
 }
@@ -109,7 +108,7 @@ export default function SpareParts() {
   /* effectiveStore-based tab filtering:
      "Main Store" tab → Main Store items that are NOT OEM
      "Main Store - OEM Spare" tab → Main Store items whose PO contains "OEM"
-     "Electrical Store - OEM Spare" tab → M&U Store items whose PO contains "OEM" */
+     "Mechanical Store - OEM Spare" tab → M&U Store items whose PO contains "OEM" */
   const storeItems = activeStore === 'All Stores'
     ? inStockSpares
     : inStockSpares.filter((s:any) => effectiveStore(s) === activeStore);
@@ -148,7 +147,7 @@ export default function SpareParts() {
   const overallKpi = kpi(regularSpares);
   const storeKpi   = kpi(storeItems);
 
-  const ALL_STORE_NAMES = ['Main Store','M&U Store','IT Store','Consumable Store','Other Stores','Main Store - OEM Spare','Electrical Store - OEM Spare'];
+  const ALL_STORE_NAMES = ['Main Store','M&U Store','Consumable History','Other Stores','Main Store - OEM Spare','Mechanical Store - OEM Spare'];
   const storeSummary = ALL_STORE_NAMES.map(store => {
     const items = inStockSpares.filter((s:any) => effectiveStore(s) === store);
     const isOEM = OEM_STORES.includes(store);
@@ -876,7 +875,7 @@ function AddEditModal({ item, onSave, onClose }: any) {
             <div>
               <label style={labelStyle}>Store Name</label>
               <select value={form.storeName||'Main Store'} onChange={e=>set('storeName',e.target.value)} style={fieldStyle}>
-                {['Main Store','M&U Store','IT Store','Other Stores'].map(s=><option key={s} value={s}>{s}</option>)}
+                {['Main Store','M&U Store','Consumable History','Other Stores'].map(s=><option key={s} value={s}>{s}</option>)}
               </select>
               <div style={{ fontSize:10, color:'#6366F1', marginTop:4 }}>
                 To mark as OEM Spare, select the store and enter "OEM Spare" in the PO Number field.
