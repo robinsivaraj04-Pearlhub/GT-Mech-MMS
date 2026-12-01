@@ -39,9 +39,25 @@ router.get('/db-usage', async (_req, res) => {
     const model = modelOf.get(name) || '';
     collections.push({ name, model, module: MODULE[model] || model || name, count, dataBytes, storageBytes, indexBytes });
   }
-  collections.sort((a, b) => (b.storageBytes + b.indexBytes) - (a.storageBytes + a.indexBytes) || b.dataBytes - a.dataBytes);
+  collections.sort((a, b) => (b.dataBytes + b.indexBytes) - (a.dataBytes + a.indexBytes) || b.storageBytes - a.storageBytes);
+  // whole cluster: Atlas counts every database on it towards the free-tier limit (e.g. "test", sample data, old copies)
+  let cluster: any = null;
+  try {
+    const client = mongoose.connection.getClient();
+    const { databases } = await client.db('admin').admin().listDatabases();
+    const dbs: any[] = [];
+    for (const d of databases as any[]) {
+      if (['admin', 'local', 'config'].includes(d.name)) continue;
+      let st: any = {};
+      try { st = await client.db(d.name).stats(); } catch { /* no access */ }
+      dbs.push({ name: d.name, current: d.name === db.databaseName, dataBytes: Number(st.dataSize) || 0, indexBytes: Number(st.indexSize) || 0,
+        storageBytes: Number(st.storageSize) || Number(d.sizeOnDisk) || 0, collections: Number(st.collections) || 0, objects: Number(st.objects) || 0 });
+    }
+    dbs.sort((a, b) => Number(b.current) - Number(a.current) || b.dataBytes - a.dataBytes);
+    cluster = { dbs, dataBytes: dbs.reduce((t, x) => t + x.dataBytes, 0), indexBytes: dbs.reduce((t, x) => t + x.indexBytes, 0) };
+  } catch { /* listDatabases not allowed for this login — only this database is shown */ }
   res.json({ dbName: db.databaseName, limitMb, objects: Number(s.objects) || 0, dataBytes: Number(s.dataSize) || 0, storageBytes: Number(s.storageSize) || 0,
-    indexBytes: Number(s.indexSize) || 0, collections, at: new Date() });
+    indexBytes: Number(s.indexSize) || 0, collections, cluster, at: new Date() });
 });
 
 export default router;

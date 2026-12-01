@@ -1,4 +1,5 @@
-﻿import { useState, useRef } from 'react';
+﻿import { shrinkImageDataUrl } from '../utils/image';
+import { useState, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -192,7 +193,7 @@ export default function EmployeeProfile() {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => saveEmp({ photo: reader.result as string });
+    reader.onload = async () => saveEmp({ photo: await shrinkImageDataUrl(reader.result as string) });   // stored in the record — keep it small
     reader.readAsDataURL(file);
     e.target.value = '';
   };
