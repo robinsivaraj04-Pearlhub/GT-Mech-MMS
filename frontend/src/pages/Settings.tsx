@@ -3,6 +3,7 @@ import { User, Bell, Shield, Database, Globe, Save, Check } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLocation } from 'react-router-dom';
 import { useEmployees } from '../context/EmployeeContext';
+import DbUsage from '../components/system/DbUsage';
 
 const LANGUAGES = ['English', 'Tamil (தமிழ்)', 'Hindi'];
 const THEMES = ['Dark (Default)', 'Light', 'System'];
@@ -11,7 +12,7 @@ export default function Settings() {
   const { user, updateUser } = useAuth();
   const { employees } = useEmployees();
   const location = useLocation();
-  const [tab, setTab] = useState<'profile' | 'notifications' | 'security' | 'system'>((location.state as any)?.tab ?? 'profile');
+  const [tab, setTab] = useState<'profile' | 'notifications' | 'security' | 'system' | 'database'>((location.state as any)?.tab ?? 'profile');
   const [saved, setSaved] = useState(false);
 
   // Linked employee state (by empId)
@@ -99,6 +100,7 @@ export default function Settings() {
           { key: 'notifications', label: 'Notifications', icon: <Bell size={13} /> },
           { key: 'security', label: 'Security', icon: <Shield size={13} /> },
           { key: 'system', label: 'System', icon: <Database size={13} /> },
+          ...(['manager', 'deputy_manager'].includes(user?.role || '') ? [{ key: 'database', label: 'Database usage', icon: <Database size={13} /> }] : []),
         ].map(t => (
           <button key={t.key} onClick={() => setTab(t.key as any)} style={{
             padding: '7px 16px', borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 500,
@@ -295,6 +297,8 @@ export default function Settings() {
           </div>
         </div>
       )}
+
+      {tab === 'database' && ['manager', 'deputy_manager'].includes(user?.role || '') && <DbUsage/>}
 
       {tab === 'system' && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
