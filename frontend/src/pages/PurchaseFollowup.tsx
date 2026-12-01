@@ -32,6 +32,7 @@ interface FollowupRecord {
   source: 'manual' | 'rfq' | 'po';
   remarks: string;
   receivedDate: string;
+  storage?: string; storageQty?: number; storageUnit?: string; sparePartId?: string;
   paymentHistory: PaymentTransaction[];
   statusHistory?: StatusChange[];   // written by the server on every status change
   createdAt?: string;
@@ -52,6 +53,9 @@ const TL_COLOR: Record<string, string> = {
 const STATUSES: string[]  = ['', ...STATUS_FLOW, REJECTED];
 const TIMELINES = ['', 'Need', 'Needed', 'Second Priority', 'Primary Priority'];
 
+// Completed → Storage options (mapped to the spare parts stores on the server)
+const STORAGES = ['Main Store', 'Electrical Store', 'IT', 'Consumable', 'Main OEM Store', 'Ele OEM Store'];
+const STORE_NAME: Record<string, string> = { 'Main Store': 'Main Store', 'Electrical Store': 'E&I Store', 'IT': 'IT Store', 'Consumable': 'Consumable Store', 'Main OEM Store': 'Main Store - OEM Spare', 'Ele OEM Store': 'Electrical Store - OEM Spare' };
 const PAYMENT_STATUSES = ['', 'Payment Under-Progress', 'Payment Initiated', 'Partial Payment Done', 'Payment Done'];
 const PAYMENT_CFG: Record<string, { bg: string; tc: string }> = {
   'Payment Under-Progress': { bg: 'rgba(245,158,11,0.85)',  tc: '#fff' },
@@ -246,6 +250,12 @@ export default function PurchaseFollowup() {
 
   const updatePaymentDirect = async (id, ps) => {
     if (readOnly) return;
+    // one entry: "Payment Done" / "Partial Payment Done" open the payment form (amount + date) instead of a second, separate entry later
+    const rec = records.find(r => r.id === id);
+    if (rec && (ps === 'Payment Done' || ps === 'Partial Payment Done') && (rec.budget || 0) > 0) {
+      const rem = Math.max(0, (rec.budget || 0) - (rec.paymentHistory || []).reduce((t, p) => t + p.amount, 0));
+      if (rem > 0) { setPayModal({ record: rec, amount: ps === 'Payment Done' ? String(rem) : '', date: new Date().toLocaleDateString('en-CA'), remarks: ps === 'Payment Done' ? 'Full payment' : '' }); return; }
+    }
     try {
       const updated = await apiFetch(`/api/purchase-followup/${id}`, { method: 'PUT', body: JSON.stringify({ paymentStatus: ps }) });
       setRecords(rs => rs.map(r => r.id === id ? updated : r));
@@ -331,6 +341,24 @@ export default function PurchaseFollowup() {
 
   // ── Add-payment modal ──────────────────────────────────────────────────────
   const [payModal, setPayModal] = useState<{ record: FollowupRecord; amount: string; date: string; remarks: string } | null>(null);
+
+  // ── Completed → Storage: store where the material is kept; adds it to the spare parts inventory ──
+  const [storeDlg, setStoreDlg] = useState<{ rec: FollowupRecord; storage: string; qty: string; unit: string; category: string } | null>(null);
+  const [storeBusy, setStoreBusy] = useState(false);
+  const postStorage = async (rec: FollowupRecord, body: any) => {
+    setStoreBusy(true);
+    try {
+      const r = await apiFetch(`/api/purchase-followup/${rec.id}/storage`, { method: 'POST', body: JSON.stringify(body) });
+      setRecords(rs => rs.map(x => x.id === rec.id ? { ...r.record, currentStatus: normaliseStatus(r.record.currentStatus || '') } : x));
+      setStoreDlg(null); if (r.message) alert(r.message);
+    } catch (e: any) { alert(e.message || 'Could not save the storage'); }
+    setStoreBusy(false);
+  };
+  const pickStorage = (rec: FollowupRecord, v: string) => {
+    if (readOnly) return;
+    if (!v) { if (window.confirm(`Remove "${rec.itemDescription}" from the spare parts inventory?`)) postStorage(rec, { storage: '' }); return; }
+    setStoreDlg({ rec, storage: v, qty: String(rec.storageQty || 1), unit: rec.storageUnit || 'Nos', category: 'General' });
+  };
 
   const openPayModal = (r: FollowupRecord) => {
     if (readOnly) return;
@@ -564,9 +592,9 @@ export default function PurchaseFollowup() {
       <div style={{ display:'flex', gap:0, borderBottom:'2px solid #E2E8F0', alignItems:'center', background:'#FFFFFF', borderRadius:'14px 14px 0 0', padding:'0 16px', boxShadow:'0 1px 3px rgba(15,23,42,0.05)', border:'1px solid rgba(0,0,0,0.05)', borderBottomLeftRadius:0, borderBottomRightRadius:0 }}>
         {([
           { key: 'pending',   label: 'Pending Purchase',   count: records.filter(inPending).length,   color: '#f59e0b' },
+          { key: 'history',   label: 'Purchase History',   count: records.length,                     color: '#6366f1' },
           { key: 'payment',   label: 'Payment History',    count: records.filter(inPayment).length,   color: '#60a5fa' },
           { key: 'completed', label: 'Completed',          count: records.filter(inCompleted).length, color: '#22c55e' },
-          { key: 'history',   label: 'Purchase History',   count: records.length,                     color: '#6366f1' },
         ] as const).map(t => (
           <button key={t.key} onClick={() => { setListTab(t.key); setStatus('all'); }} style={{
             padding: '10px 22px', background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 700,
@@ -693,7 +721,7 @@ export default function PurchaseFollowup() {
         const iSel: React.CSSProperties = { fontSize:11, padding:'3px 5px', width:'100%' };
         return (
           <div style={{ background:'#FFFFFF', borderRadius:'0 0 18px 18px', border:'1px solid rgba(0,0,0,0.05)', borderTop:'none', boxShadow:'0 20px 60px rgba(15,23,42,0.08)', overflow:'auto' }}>
-            <table className="data-table" style={{ minWidth:1100, tableLayout:'fixed', width:'100%' }}>
+            <table className="data-table" style={{ minWidth:1250, tableLayout:'fixed', width:'100%' }}>
               <colgroup>
                 <col style={{ width:38 }}/><col style={{ width:210 }}/><col style={{ width:110 }}/>
                 <col style={{ width:95 }}/><col style={{ width:82 }}/><col style={{ width:58 }}/>
@@ -758,7 +786,7 @@ export default function PurchaseFollowup() {
                         <td style={{ padding:'4px 6px' }}>
                           <input type="date" disabled={readOnly} className="input-dark"
                             style={{ fontSize:11, padding:'3px 5px', width:'100%', background:'transparent', border:'1px solid #E5E7EB', borderRadius:5, color:'#374151' }}
-                            value={r.receivedDate||''} onChange={e=>updateFieldDirect(r.id,{receivedDate:e.target.value})}
+                            value={r.receivedDate||''} onChange={e=>updateFieldDirect(r.id,{receivedDate:e.target.value})} title="Same date as “Material Received” in Pending Purchase — change it here or there, both stay the same"
                           />
                         </td>
                         <td style={{ textAlign:'right', fontSize:12, color:'#22c55e', fontWeight:700 }}>{r.budget ? `AED ${r.budget.toLocaleString()}` : '—'}</td>
@@ -847,7 +875,7 @@ export default function PurchaseFollowup() {
               <colgroup>
                 <col style={{ width:42 }}/><col style={{ width:215 }}/><col style={{ width:110 }}/>
                 <col style={{ width:92 }}/><col style={{ width:88 }}/><col style={{ width:88 }}/>
-                <col style={{ width:88 }}/><col style={{ width:145 }}/><col style={{ width:46 }}/>
+                <col style={{ width:88 }}/><col style={{ width:145 }}/><col style={{ width:150 }}/><col style={{ width:46 }}/>
               </colgroup>
               <thead><tr>
                 <th style={{ textAlign:'center' }}>#</th>
@@ -858,10 +886,11 @@ export default function PurchaseFollowup() {
                 <th style={{ textAlign:'right', whiteSpace:'nowrap' }}>Paid (This)</th>
                 <th style={{ textAlign:'right', whiteSpace:'nowrap' }}>Remaining</th>
                 <th>Status / Remarks</th>
+                <th title="Store where the material is kept — added to the spare parts inventory">Storage</th>
                 <th style={{ position:'sticky', right:0, zIndex:3, background:'#FFFFFF', boxShadow:'-1px 0 0 #E5E7EB' }}>Act.</th>
               </tr></thead>
               <tbody>
-                {rows.length === 0 && <tr><td colSpan={9} style={{ textAlign:'center', padding:32, color:'#475569' }}>No completed payments yet — add payments via Payment History tab.</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={10} style={{ textAlign:'center', padding:32, color:'#475569' }}>No completed payments yet — add payments via Payment History tab.</td></tr>}
                 {rows.map((row, ri) => {
                   if (row.kind === 'rejected') return (
                     <tr key={`rej-${row.rec.id}`} style={{ background:'rgba(71,85,105,0.12)', opacity:0.75 }}>
@@ -873,13 +902,14 @@ export default function PurchaseFollowup() {
                       <td style={{ textAlign:'right', fontSize:12, color:'#64748b' }}>—</td>
                       <td>—</td>
                       <td><span style={{ padding:'2px 10px', borderRadius:20, fontSize:11, fontWeight:700, background:'rgba(71,85,105,0.3)', color:'#94a3b8', border:'1px solid rgba(71,85,105,0.5)' }}>Rejected</span></td>
+                      <td style={{ fontSize:11, color:'#64748b' }}>—</td>
                       <td style={{ position:'sticky', right:0, background:'#FFFFFF', zIndex:2, boxShadow:'-1px 0 0 #E5E7EB', padding:'4px', textAlign:'center' }}>
                         {!readOnly && <button onClick={e=>openMenu(e,row.rec)} style={{ width:30, height:28, borderRadius:6, background:'#F8FAFC', border:'1px solid #E5E7EB', color:'#94a3b8', cursor:'pointer', fontSize:16, display:'flex', alignItems:'center', justifyContent:'center' }}>⋮</button>}
                       </td>
                     </tr>
                   );
                   if (row.kind === 'po') {
-                    const tp = getTotalPaid(row.rec); const rm = getRemaining(row.rec); const full = rm <= 0;
+                    const tp = getTotalPaid(row.rec); const full = getRemaining(row.rec) <= 0 || row.rec.paymentStatus === 'Payment Done'; const rm = full ? 0 : getRemaining(row.rec);
                     const nPay = (row.rec.paymentHistory || []).length;
                     const editing = payInline?.id === row.rec.id;
                     const todayIso = new Date().toISOString().slice(0, 10);
@@ -905,7 +935,7 @@ export default function PurchaseFollowup() {
                         <td style={{ padding:'4px 6px' }}>
                           <input type="date" disabled={readOnly} className="input-dark"
                             style={{ fontSize:11, padding:'3px 5px', width:'100%', background:'transparent', border:'1px solid #E5E7EB', borderRadius:5, color:'#374151' }}
-                            value={row.rec.receivedDate||''} onChange={e=>updateFieldDirect(row.rec.id,{receivedDate:e.target.value})}
+                            value={row.rec.receivedDate||''} onChange={e=>updateFieldDirect(row.rec.id,{receivedDate:e.target.value})} title="Same date as “Material Received” in Pending Purchase — change it here or there, both stay the same"
                           />
                         </td>
                         <td style={{ textAlign:'right', fontSize:12, color:'#374151', fontWeight:700 }}>{row.rec.budget ? `AED ${row.rec.budget.toLocaleString()}` : '—'}</td>
@@ -928,6 +958,15 @@ export default function PurchaseFollowup() {
                             {full ? '✓ Payment Done' : tp > 0 ? `◑ Partially paid · ${nPay} payment${nPay!==1?'s':''}` : '○ Not paid yet'}
                           </span>
                         </td>
+                        <td style={{ padding:'4px 6px' }}>
+                          <select disabled={readOnly || storeBusy} value={row.rec.storage||''} onChange={e=>pickStorage(row.rec, e.target.value)}
+                            title="Store where the material is kept — it is added to the spare parts inventory"
+                            style={{ width:'100%', padding:'4px 6px', borderRadius:6, fontSize:11, fontWeight:600, border:`1px solid ${row.rec.storage ? '#5eead4' : '#E5E7EB'}`, background: row.rec.storage ? '#f0fdfa' : '#fff', color: row.rec.storage ? '#0f766e' : '#64748b' }}>
+                            <option value="">— Select store —</option>
+                            {STORAGES.map(x => <option key={x} value={x}>{x}</option>)}
+                          </select>
+                          {row.rec.storage && row.rec.sparePartId ? <div style={{ fontSize:10, color:'#0f766e', marginTop:2, fontWeight:600 }}>✓ {row.rec.storageQty} {(row.rec.storageUnit||'').toLowerCase()} in spare parts</div> : null}
+                        </td>
                         <td style={{ position:'sticky', right:0, background:'#FFFFFF', zIndex:2, boxShadow:'-1px 0 0 #E5E7EB', padding:'4px', textAlign:'center' }}>
                           {!readOnly && <button onClick={e=>openMenu(e,row.rec)} style={{ width:30, height:28, borderRadius:6, background:'#F8FAFC', border:'1px solid #E5E7EB', color:'#94a3b8', cursor:'pointer', fontSize:16, display:'flex', alignItems:'center', justifyContent:'center' }}>⋮</button>}
                         </td>
@@ -935,7 +974,7 @@ export default function PurchaseFollowup() {
                       {editing && payInline && (
                         <tr style={{ background:'#faf5ff' }}>
                           <td></td>
-                          <td colSpan={7} style={{ padding:'8px 10px' }}>
+                          <td colSpan={8} style={{ padding:'8px 10px' }}>
                             <div style={{ display:'flex', alignItems:'flex-end', gap:10, flexWrap:'wrap' }}>
                               <label style={{ fontSize:11, color:'#6b21a8', fontWeight:700 }}>Paid amount (AED)
                                 <input type="number" min={0} autoFocus value={payInline.amount} onChange={e=>setPayInline(v=>v?{...v,amount:e.target.value}:v)}
@@ -984,6 +1023,7 @@ export default function PurchaseFollowup() {
                       <td style={{ textAlign:'right', fontSize:13, fontWeight:800, color:isLast?'#22c55e':'#a855f7' }}>AED {tx.amount.toLocaleString()}</td>
                       <td style={{ textAlign:'right', fontSize:12, fontWeight:700, color:remaining>0?'#f59e0b':'#22c55e' }}>{remaining>0 ? `AED ${remaining.toLocaleString()}` : '✓ Cleared'}</td>
                       <td style={{ fontSize:11, color:'#64748b' }}>{tx.remarks||'—'}</td>
+                      <td></td>
                       <td style={{ position:'sticky', right:0, background:'#FFFFFF', zIndex:2, boxShadow:'-1px 0 0 #E5E7EB', padding:'4px', textAlign:'center' }}></td>
                     </tr>
                   );
@@ -1001,6 +1041,36 @@ export default function PurchaseFollowup() {
       )}
 
       {/* ── Add Payment Modal ─────────────────────────────────────────────── */}
+      {storeDlg && (
+        <div className="modal-overlay" onClick={()=>!storeBusy && setStoreDlg(null)}>
+          <div className="modal-content" style={{ maxWidth:440 }} onClick={e=>e.stopPropagation()}>
+            <div style={{ padding:'16px 20px', borderBottom:'1px solid #E5E7EB', display:'flex', justifyContent:'space-between', alignItems:'center' }}>
+              <div>
+                <div style={{ fontSize:14, fontWeight:700, color:'#1e293b' }}>Add to spare parts — {storeDlg.storage}</div>
+                <div style={{ fontSize:11, color:'#60a5fa', marginTop:2, maxWidth:360, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{storeDlg.rec.itemDescription} · {storeDlg.rec.prNumber || 'no PO no.'}</div>
+              </div>
+              <button onClick={()=>setStoreDlg(null)} style={{ background:'none', border:'none', color:'#64748b', cursor:'pointer' }}><X size={16}/></button>
+            </div>
+            <div style={{ padding:20, display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
+              <label style={{ fontSize:11, fontWeight:700, color:'#475569' }}>Quantity received *
+                <input type="number" min={0} autoFocus className="input-dark" style={{ display:'block', width:'100%', marginTop:4 }} value={storeDlg.qty} onChange={e=>setStoreDlg(d=>d&&{...d,qty:e.target.value})}/></label>
+              <label style={{ fontSize:11, fontWeight:700, color:'#475569' }}>Unit
+                <select className="input-dark" style={{ display:'block', width:'100%', marginTop:4 }} value={storeDlg.unit} onChange={e=>setStoreDlg(d=>d&&{...d,unit:e.target.value})}>
+                  {['Nos','Set','Pair','Mtr','Roll','Box','Pack','Kg','Ltr','Lot'].map(u=><option key={u}>{u}</option>)}</select></label>
+              <label style={{ fontSize:11, fontWeight:700, color:'#475569', gridColumn:'1 / -1' }}>Category
+                <input className="input-dark" style={{ display:'block', width:'100%', marginTop:4 }} value={storeDlg.category} onChange={e=>setStoreDlg(d=>d&&{...d,category:e.target.value})} placeholder="e.g. Cables, Electrical spares, Consumables"/></label>
+              <div style={{ gridColumn:'1 / -1', fontSize:11.5, color:'#475569', background:'#f0fdfa', border:'1px solid #99f6e4', borderRadius:8, padding:'8px 10px' }}>
+                Goes into <b>Spare Parts → {STORE_NAME[storeDlg.storage]}</b> with the PO number{storeDlg.rec.budget && Number(storeDlg.qty) > 0 ? <> and unit price AED {(storeDlg.rec.budget / Number(storeDlg.qty)).toLocaleString(undefined, { maximumFractionDigits: 2 })}</> : null}. Change the store later here and the spare moves with it.
+              </div>
+            </div>
+            <div style={{ padding:'12px 20px', borderTop:'1px solid #E5E7EB', display:'flex', justifyContent:'flex-end', gap:8 }}>
+              <button className="btn-secondary" onClick={()=>setStoreDlg(null)} style={{ fontSize:12 }}>Cancel</button>
+              <button className="btn-primary" disabled={storeBusy} onClick={()=>{ const q = Number(storeDlg.qty); if (!(q > 0)) { alert('Enter the quantity received.'); return; } postStorage(storeDlg.rec, { storage: storeDlg.storage, qty: q, unit: storeDlg.unit, category: storeDlg.category }); }} style={{ fontSize:12 }}>{storeBusy ? 'Saving…' : 'Add to spare parts'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {payModal && (
         <div className="modal-overlay" onClick={()=>setPayModal(null)}>
           <div className="modal-content" style={{ maxWidth:420 }} onClick={e=>e.stopPropagation()}>

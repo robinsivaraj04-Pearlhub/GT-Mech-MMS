@@ -14,6 +14,7 @@ const PpeItemSchema = new Schema({
   projectPer:  { type: String, enum: ['project', 'month', 'week', 'day', 'none'], default: 'none' },
   active:      { type: Boolean, default: true },
   sortOrder:   { type: Number, default: 0 },
+  minStock:    { type: Number, default: 0 },           // department store: re-order level (0 = not set)
   remarks:     { type: String, default: '' },
 }, { timestamps: true });
 
@@ -32,7 +33,9 @@ const PpeRequestSchema = new Schema({
   project:     { name: String, location: String, manpowerType: String, contractor: String, manpower: Number, startDate: String, endDate: String, days: Number },
   projLines:   { type: [{ itemId: String, name: String, unit: String, spec: String, projectQty: Number, projectPer: String, qty: Number, include: Boolean, _id: false }], default: [] },
   notes:       { type: String, default: '' },
-  status:      { type: String, enum: ['Draft', 'Sent', 'Received'], default: 'Draft' },
+  status:      { type: String, enum: ['Draft', 'Sent', 'Partly received', 'Received', 'Closed'], default: 'Draft' },
+  // balance quantities Safety will not supply (rejected) — closes those lines without stock
+  rejected:    { type: [{ rid: String, itemId: String, name: String, unit: String, size: String, qty: Number, reason: String, date: String, by: String, _id: false }], default: [] },
   sentTo:      { type: String, default: '' },
   sentCc:      { type: String, default: '' },
   sentAt:      { type: Date },
@@ -74,3 +77,26 @@ const PpeIndividualSchema = new Schema({
   history:     { type: [HistorySchema], default: [] },
 }, { timestamps: true });
 export const PpeIndividual = mongoose.model('PpeIndividual', PpeIndividualSchema);
+
+// Department PPE store — every movement is one line: receipt (+), issue (−), stock-count adjustment (±).
+// Balance per item = sum of qty. Lines saved together (one receipt / one issue) share `groupId`.
+const PpeStockTxnSchema = new Schema({
+  txnNo:    { type: String, default: '' },               // ST-2026-001 (shared by the lines of one action)
+  groupId:  { type: String, default: '' },
+  date:     { type: String, required: true },            // YYYY-MM-DD
+  kind:     { type: String, enum: ['Receipt', 'Issue', 'Adjustment'], required: true },
+  itemId:   { type: String, default: '' },               // PPE master item ('' = special item, matched by name)
+  name:     { type: String, required: true },
+  unit:     { type: String, default: 'Nos' },
+  size:     { type: String, default: '' },
+  qty:      { type: Number, required: true },            // + into the store, − out of the store
+  source:   { type: String, default: '' },               // Monthly request / Project request / Direct receipt / Employee request / Monthly issue / Issue / Stock count
+  refType:  { type: String, default: '' },               // request / individual
+  refId:    { type: String, default: '' },
+  refNo:    { type: String, default: '' },
+  party:    { type: String, default: '' },               // received from (Safety, supplier) / issued to (employee)
+  empId:    { type: String, default: '' },
+  remarks:  { type: String, default: '' },
+  by:       { type: String, default: '' },
+}, { timestamps: true });
+export const PpeStockTxn = mongoose.model('PpeStockTxn', PpeStockTxnSchema);

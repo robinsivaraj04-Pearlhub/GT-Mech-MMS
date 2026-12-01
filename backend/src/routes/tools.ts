@@ -2,7 +2,7 @@ import { Router, Request } from 'express';
 import Tool from '../models/Tool';
 import ToolLoan from '../models/ToolLoan';
 import ToolAudit, { ToolAuditSession } from '../models/ToolAudit';
-import { ToolDamage, ToolClearance, ToolSelfAudit } from '../models/ToolCustody';
+import { ToolDamage, ToolClearance, ToolSelfAudit, ToolReceipt } from '../models/ToolCustody';
 import User from '../models/User';
 
 // ── /api/tools — tool register, /api/tool-loans — issue / return log ──
@@ -11,6 +11,7 @@ export const loanRouter = Router();
 export const damageRouter = Router();      // /api/tool-damage — damage / replacement slips
 export const clearanceRouter = Router();   // /api/tool-clearance — resignation / transfer handover
 export const selfAuditRouter = Router();   // /api/tool-self-audits — employee self-audit of tools held
+export const receiptRouter = Router();     // /api/tool-loans/received — tools received / borrowed from others
 
 const out = (d: any) => { const o = d?.toObject ? d.toObject() : d; return { ...o, id: String(o._id) }; };
 const isManager = (req: Request) => ['manager', 'deputy_manager'].includes((req as any).user?.role);
@@ -749,5 +750,51 @@ selfAuditRouter.delete('/:id', async (req, res) => {
   const own = a.status === 'Pending' && a.submittedById && a.submittedById === (req as any).user?.id;
   if (!own && !isManager(req)) return res.status(403).json({ message: 'Only the Manager / Deputy, or the person who submitted a pending audit, can delete it' });
   await ToolSelfAudit.findByIdAndDelete(req.params.id);
+  res.json({ message: 'Deleted' });
+});
+
+// ─── Tools received / borrowed from others ───
+const canWrite = (req: Request) => isManager(req) || (req as any).user?.role === 'shift_engineer';
+const RCV_FIELDS = ['receivedDate', 'fromType', 'fromName', 'fromContact', 'toolName', 'makeModel', 'serialNo', 'quantity', 'unit', 'conditionIn', 'accessories', 'purpose', 'expectedReturn', 'receivedBy', 'keptAt', 'remarks'];
+const pickRcv = (b: any) => Object.fromEntries(RCV_FIELDS.filter(k => b[k] !== undefined).map(k => [k, k === 'quantity' ? Math.max(1, Number(b[k]) || 1) : String(b[k]).trim()]));
+receiptRouter.get('/', async (_req, res) => {
+  res.json((await ToolReceipt.find().sort({ createdAt: -1 }).lean()).map(out));
+});
+receiptRouter.post('/', async (req, res) => {
+  if (!canWrite(req)) return res.status(403).json({ message: 'Only the Manager, Deputy or Engineers can record a received tool' });
+  const b: any = pickRcv(req.body || {});
+  if (!b.toolName) return res.status(400).json({ message: 'Enter the tool received' });
+  if (!b.fromName) return res.status(400).json({ message: 'Enter who the tool was received from' });
+  b.receivedDate = b.receivedDate || today();
+  if (b.expectedReturn && b.expectedReturn < b.receivedDate) return res.status(400).json({ message: 'Return date is before the received date' });
+  const by = await who(req);
+  const doc = await ToolReceipt.create({ ...b, receiptNo: await nextNo(ToolReceipt, 'receiptNo', 'TR'), status: 'Held', receivedBy: b.receivedBy || by.replace(/\s*\(.*\)$/, ''),
+    recordedBy: by, recordedById: (req as any).user?.id || '', history: [{ action: 'Received', by, at: new Date(), comment: `${b.quantity || 1} × ${b.toolName} from ${b.fromName}` }] });
+  res.status(201).json(out(doc));
+});
+receiptRouter.put('/:id', async (req, res) => {
+  if (!canWrite(req)) return res.status(403).json({ message: 'Only the Manager, Deputy or Engineers can edit a received tool' });
+  const r: any = await ToolReceipt.findById(req.params.id).lean();
+  if (!r) return res.status(404).json({ message: 'Record not found' });
+  if (r.status === 'Returned' && !isManager(req)) return res.status(400).json({ message: 'Already returned — only the Manager / Deputy can change it' });
+  const b: any = pickRcv(req.body || {}), by = await who(req);
+  const doc = await ToolReceipt.findByIdAndUpdate(req.params.id, { $set: b, $push: { history: { action: 'Edited', by, at: new Date(), comment: '' } } }, { new: true });
+  res.json(out(doc));
+});
+receiptRouter.post('/:id/return', async (req, res) => {
+  if (!canWrite(req)) return res.status(403).json({ message: 'Only the Manager, Deputy or Engineers can return a received tool' });
+  const r: any = await ToolReceipt.findById(req.params.id).lean();
+  if (!r) return res.status(404).json({ message: 'Record not found' });
+  if (r.status === 'Returned') return res.status(400).json({ message: 'Already returned' });
+  const b = req.body || {}, by = await who(req), date = String(b.returnDate || today());
+  if (date < r.receivedDate) return res.status(400).json({ message: 'Return date is before the received date' });
+  const doc = await ToolReceipt.findByIdAndUpdate(req.params.id, { $set: { status: 'Returned', returnDate: date, returnedBy: String(b.returnedBy || by.replace(/\s*\(.*\)$/, '')),
+    returnedTo: String(b.returnedTo || r.fromName), conditionOut: String(b.conditionOut || 'Good'), returnRemarks: String(b.returnRemarks || '') },
+    $push: { history: { action: 'Returned', by, at: new Date(), comment: `to ${b.returnedTo || r.fromName}${b.conditionOut && b.conditionOut !== 'Good' ? ` (${b.conditionOut})` : ''}` } } }, { new: true });
+  res.json(out(doc));
+});
+receiptRouter.delete('/:id', async (req, res) => {
+  if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can delete a record' });
+  await ToolReceipt.findByIdAndDelete(req.params.id);
   res.json({ message: 'Deleted' });
 });

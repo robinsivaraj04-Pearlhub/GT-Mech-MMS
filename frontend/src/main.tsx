@@ -2,13 +2,19 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import ErrorBoundary from './components/ErrorBoundary'
 import { installAuthFetch } from './utils/authFetch'
+
+// The app script has loaded and runs — tell the boot guard in index.html
+;(window as any).__mmsBooted?.()
 
 // Attach the login token to every /api request (must run before the app renders)
 installAuthFetch()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 )

@@ -17,7 +17,10 @@ import SpareParts from './pages/SpareParts';
 import SpareConsumption from './pages/SpareConsumption';
 import WorkOrders from './pages/WorkOrders';
 import Projects from './pages/Projects';
-import EnergyManagement from './pages/EnergyManagement';
+import AreaLoadCard from './pages/AreaLoadCard';
+import HvLoadCard from './pages/HvLoadCard';
+import LvLoadCard from './pages/LvLoadCard';
+import ElectricalBom from './pages/ElectricalBom';
 import Calibration from './pages/Calibration';
 import Safety from './pages/Safety';
 import PpeRequests from './pages/PpeRequests';
@@ -106,7 +109,11 @@ export default function App() {
             <Route path="/spare-parts" element={<SpareParts />} />
             <Route path="/spare-consumption" element={<SpareConsumption />} />
             {/* Energy */}
-            <Route path="/energy" element={<EnergyManagement />} />
+            <Route path="/energy" element={<AreaLoadCard key="load" mode="load" />} />
+            <Route path="/energy/consumption" element={<AreaLoadCard key="cost" mode="cost" />} />
+            <Route path="/energy/hv-load" element={<HvLoadCard />} />
+            <Route path="/energy/lv-load" element={<LvLoadCard />} />
+            <Route path="/energy/bom" element={<ElectricalBom />} />
             <Route path="/utility" element={<Placeholder title="Utility Monitoring" description="Real-time monitoring of electricity, diesel, water, compressed air, cooling water, chilled water, boiler, and steam consumption." />} />
             {/* Projects */}
             <Route path="/projects" element={<Projects />} />

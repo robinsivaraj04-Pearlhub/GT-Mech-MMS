@@ -28,10 +28,13 @@ import amcRoutes from './routes/amc';
 import projectRoutes from './routes/projects';
 import pendingJobRoutes from './routes/pendingJobs';
 import materialRequestRoutes from './routes/materialRequests';
-import { toolRouter, loanRouter, damageRouter, clearanceRouter, selfAuditRouter } from './routes/tools';
+import { toolRouter, loanRouter, receiptRouter, damageRouter, clearanceRouter, selfAuditRouter } from './routes/tools';
 import ppeRoutes from './routes/ppe';
+import systemRoutes from './routes/system';
 import userRoutes from './routes/users';
 import taskRoutes from './routes/tasks';
+import hvRoutes from './routes/hv';
+import lvRoutes from './routes/lv';
 import isoRoutes from './routes/iso';
 import followupJobRoutes from './routes/followupJobs';
 import reminderRoutes from './routes/reminders';
@@ -59,6 +62,7 @@ app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 // ── Everything below requires a valid login; guests are read-only ──
 app.use('/api', authenticate, readOnlyForGuests, engineerWriteScope, recordActivity);   // every change is written to the activity log
 app.use('/api/activity-log', authorize('manager', 'deputy_manager'), activityLogRoutes);
+app.use('/api/system', authorize('manager', 'deputy_manager'), systemRoutes);   // database usage
 app.use('/api/breakdowns',breakdownRoutes);
 app.use('/api/employees',employeeRoutes);
 app.use('/api/org-positions',orgPositionRoutes);
@@ -82,10 +86,13 @@ app.use('/api/pending-jobs',pendingJobRoutes);
 app.use('/api/material-requests',materialRequestRoutes);
 app.use('/api/iso',isoRoutes);              // ISO 9001 / 14001 / 45001 management system
 app.use('/api/tools',toolRouter);            // Tools digital log: register
+app.use('/api/tool-loans/received',receiptRouter); // Tools log: tools received / borrowed from others
 app.use('/api/tool-loans',loanRouter);       // Tools digital log: issue / return
 app.use('/api/tool-damage',damageRouter);    // Tool custody: damage / replacement slips
 app.use('/api/tool-clearance',clearanceRouter); // Tool custody: resignation / transfer handover
 app.use('/api/tool-self-audits',selfAuditRouter); // Tool custody: employee self-audit
+app.use('/api/hv',hvRoutes);                  // Energy: 11 kV HV load card
+app.use('/api/lv',lvRoutes);                  // Energy: 415 V LV panel load cards
 app.use('/api/tasks',taskRoutes);              // Task list: routine + manual tasks (Manager / Engineer)
 app.use('/api/users',userRoutes);              // Login management (Manager / Deputy)
 app.use('/api/ppe',ppeRoutes);                // Safety: PPE master list, monthly / project PPE requests

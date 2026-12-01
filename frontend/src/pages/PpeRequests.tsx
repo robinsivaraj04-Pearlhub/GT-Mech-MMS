@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
-import { HardHat, CalendarDays, Briefcase, ListChecks, History, FileDown, Send, Save, Wand2, Copy, Plus, Trash2, X, CheckCircle2, Mail, BarChart3, UserPlus, BookmarkCheck, Download } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { HardHat, Briefcase, ListChecks, History, FileDown, Send, Save, Wand2, Copy, Plus, Trash2, X, Mail, BarChart3, UserPlus, BookmarkCheck, Package, PackagePlus, PackageMinus } from 'lucide-react';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
 import { byHierarchy } from '../utils/designationRank';
 import { DEPT_NAME } from '../config/dept';
 import { PPE_CATEGORIES, PPE_UNITS, PROJECT_PER, SIZE_TYPES, monthLabel, monthsBetween, projectDays, projectQtyOf, ruleText, everyText,
-  GENERAL_ID, GENERAL_LINE, PPE_REASONS, REASON_NEEDS_DETAILS, type PpeItem, type PpeLine, type PpeProjLine, type PpeRequest, type PpeIndividual } from '../config/ppe';
+  GENERAL_ID, GENERAL_LINE, PPE_REASONS, REASON_NEEDS_DETAILS, type PpeItem, type PpeLine, type PpeProjLine, type PpeRequest, type PpeIndividual, type PpeStockTxn, stockKey } from '../config/ppe';
 import { buildPpePdf, ppeFileName } from '../utils/ppePDF';
+import PpeReport from '../components/ppe/PpeReport';
+import { PpeStoreTab, ReceiveModal, IssueModal, AdjustModal, RequestRecordModal, balancesOf, canReceive, receivedSummary, requestProgress } from '../components/ppe/PpeStore';
 
 // Safety → PPE Requests: PPE master list for E&I, monthly PPE per employee, project PPE (manpower × duration),
 // PDF + e-mail to the Safety team.
 
-type Tab = 'monthly' | 'individual' | 'project' | 'report' | 'master' | 'history';
+type Tab = 'monthly' | 'individual' | 'store' | 'project' | 'report' | 'master' | 'history';
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const todayIso = () => iso(new Date());
 const thisMonth = () => todayIso().slice(0, 7);
@@ -21,11 +22,11 @@ const addMonth = (m: string, n: number) => { const [y, mo] = m.split('-').map(Nu
 const fmtD = (s?: string) => { if (!s) return '—'; const d = new Date(s.length === 10 ? s + 'T00:00:00' : s); return isNaN(d.getTime()) ? s : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }); };
 const fmtDT = (s?: string) => s ? new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 const nameOnly = (s: string) => (s || '').replace(/\s*\(.*\)$/, '');
-const STAT: Record<string, [string, string]> = { Draft: ['#F1F5F9', '#475569'], Sent: ['#DBEAFE', '#1D4ED8'], Received: ['#DCFCE7', '#15803D'] };
+const STAT: Record<string, [string, string]> = { Draft: ['#F1F5F9', '#475569'], Sent: ['#DBEAFE', '#1D4ED8'], 'Partly received': ['#FEF3C7', '#B45309'], Received: ['#DCFCE7', '#15803D'], Closed: ['#E0E7FF', '#4338CA'] };
 const LS_TO = 'ppe.safetyTo', LS_CC = 'ppe.safetyCc';
 const ls = (k: string) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
-const BLANK_ITEM: Omit<PpeItem, 'id'> = { name: '', category: 'Other', spec: '', unit: 'Nos', sized: false, sizeType: '', qtyPerIssue: 1, everyMonths: 0, projectQty: 0, projectPer: 'none', active: true, sortOrder: 0, remarks: '' };
+const BLANK_ITEM: Omit<PpeItem, 'id'> = { name: '', category: 'Other', spec: '', unit: 'Nos', sized: false, sizeType: '', qtyPerIssue: 1, everyMonths: 0, projectQty: 0, projectPer: 'none', active: true, sortOrder: 0, minStock: 0, remarks: '' };
 const BLANK_PROJ = { name: '', location: '', manpowerType: 'Own team', contractor: '', manpower: 1, startDate: '', endDate: '' };
 
 export default function PpeRequests() {
@@ -34,13 +35,14 @@ export default function PpeRequests() {
   const { employees } = useEmployees();
   const staff = useMemo(() => employees.filter(e => e.status !== 'resigned' && e.status !== 'not_joined').sort(byHierarchy), [employees]);
 
-  const [tab, setTab] = useState<Tab>(isManager ? 'monthly' : 'individual');
+  const [tab, setTab] = useState<Tab>('store');
   const nk = (s: string) => (s || '').toLowerCase().replace(/^\s*(mr|mrs|ms|miss|dr)\b\.?/, '').replace(/[^a-z]/g, '');
   const meEmp = staff.find(e => !!user?.employeeId && e.empId === user.employeeId) || staff.find(e => nk(e.name) === nk(user?.name || ''));
   const [items, setItems] = useState<PpeItem[]>([]);
   const [reqs, setReqs] = useState<PpeRequest[]>([]);
   const [indiv, setIndiv] = useState<PpeIndividual[]>([]);
   const [standard, setStandard] = useState<{ lines: { empId: string; shoeSize: string; coverallSize: string; gloveSize: string; qty: Record<string, number> }[]; updatedBy?: string; updatedAt?: string }>({ lines: [] });
+  const [txns, setTxns] = useState<PpeStockTxn[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -48,8 +50,12 @@ export default function PpeRequests() {
   const load = async () => {
     setLoading(true); setError('');
     try {
-      const [i, r, n, st] = await Promise.all([apiFetch('/api/ppe/items'), apiFetch('/api/ppe/requests'), apiFetch('/api/ppe/individual').catch(() => []), apiFetch('/api/ppe/standard').catch(() => ({ lines: [] }))]);
-      setItems(i); setReqs(r); setIndiv(n); setStandard(st);
+      const [i, r, n, st, tx] = await Promise.all([apiFetch('/api/ppe/items'), apiFetch('/api/ppe/requests'), apiFetch('/api/ppe/individual').catch(() => []), apiFetch('/api/ppe/standard').catch(() => ({ lines: [] })), apiFetch('/api/ppe/stock').catch(() => [])]);
+      // guard against unexpected server replies (e.g. backend not yet redeployed): lists must be arrays
+      const arr = (x: any) => (Array.isArray(x) ? x : []);
+      setItems(arr(i)); setReqs(arr(r).map((q: any) => ({ ...q, items: arr(q.items), lines: arr(q.lines), projLines: arr(q.projLines), rejected: arr(q.rejected) })));
+      setIndiv(arr(n).map((q: any) => ({ ...q, items: arr(q.items) }))); setStandard(st && Array.isArray(st.lines) ? st : { lines: [] });
+      setTxns(arr(tx).filter((t: any) => t && t.name && typeof t.qty === 'number').map((t: any) => ({ ...t, date: String(t.date || ''), size: t.size || '', createdAt: String(t.createdAt || '') })));
     }
     catch (e: any) { setError(e?.message || 'Could not load PPE data'); }
     finally { setLoading(false); }
@@ -58,6 +64,27 @@ export default function PpeRequests() {
   const active = useMemo(() => items.filter(i => i.active), [items]);
   const call = async (fn: () => Promise<void>) => { setSaving(true); try { await fn(); } catch (e: any) { alert(e?.message || 'Could not save'); } finally { setSaving(false); } };
   const upsertReq = (r: PpeRequest) => setReqs(x => x.some(y => y.id === r.id) ? x.map(y => y.id === r.id ? r : y) : [r, ...x]);
+
+  // ── PPE store (department stock) ──
+  const [rcv, setRcv] = useState<{ r?: PpeRequest; mode?: 'full' | 'part' } | null>(null);
+  const [recId, setRecId] = useState<string | null>(null);   // delivery record of a request
+  const [iss, setIss] = useState<{ r?: PpeRequest } | null>(null);
+  const [adj, setAdj] = useState(false);
+  const reloadStock = async () => setTxns(await apiFetch('/api/ppe/stock'));
+  const saveRcv = (body: any) => call(async () => {
+    const res = await apiFetch('/api/ppe/stock/receive', { method: 'POST', body: JSON.stringify(body) });
+    if (res.request) upsertReq(res.request);
+    await reloadStock(); setRcv(null);
+    const added = res.txns.reduce((s2: number, t: PpeStockTxn) => s2 + t.qty, 0);
+    alert(`${added ? `${res.txnNo}: ${added} pcs added to the PPE store` : 'Saved'}${res.request ? ` — ${res.request.requestNo} is now “${res.request.status}”` : ''}.`);
+  });
+  const undoReject = (r: PpeRequest, rid: string) => window.confirm('Remove this “not supplied” entry? The balance is open again.') && call(async () => { upsertReq(await apiFetch(`/api/ppe/requests/${r.id}/rejected/${rid}`, { method: 'DELETE' })); });
+  const openBal = (r: PpeRequest) => requestProgress(r, items, txns).reduce((s2, x) => s2 + x.bal, 0);
+  const saveIss = (body: any) => call(async () => { const res = await apiFetch('/api/ppe/stock/issue', { method: 'POST', body: JSON.stringify(body) }); setTxns(res.txns); setIss(null); });
+  const saveAdj = (body: any) => call(async () => { await apiFetch('/api/ppe/stock/adjust', { method: 'POST', body: JSON.stringify(body) }); await reloadStock(); setAdj(false); });
+  const undoStock = (t: PpeStockTxn) => window.confirm(`Undo ${t.txnNo} (${t.kind === 'Receipt' ? 'receipt' : t.kind === 'Issue' ? 'issue' : 'correction'} of ${t.date})? All its lines are removed from the stock.${t.refType === 'individual' ? ' The employee request stays “Handed over”.' : ''}`) && call(async () => {
+    const res = await apiFetch(`/api/ppe/stock/${t.groupId}`, { method: 'DELETE' }); if (res.request) upsertReq(res.request); await reloadStock(); });
+  const stockBal = useMemo(() => balancesOf(txns), [txns]);
 
   // ── Monthly ──
   const [month, setMonth] = useState(thisMonth());
@@ -108,6 +135,25 @@ export default function PpeRequests() {
     } else setDraft(null);
     setDirty(false);
   }, [loading, month, saved?.id, saved?.updatedAt, saved?.status, saved?.sentAt]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // ── Copy a monthly request to another month (then edit and save) ──
+  const [copyDlg, setCopyDlg] = useState<{ src: PpeRequest; month: string } | null>(null);
+  const [pendingCopy, setPendingCopy] = useState<{ src: PpeRequest; month: string } | null>(null);
+  const freeMonth = (m: string) => { let x = m; for (let i = 0; i < 24 && reqs.some(r => r.type === 'Monthly' && r.month === x); i++) x = addMonth(x, 1); return x; };
+  const lastMonthly = () => reqs.filter(r => r.type === 'Monthly' && r.month).sort((a, b) => String(b.month).localeCompare(String(a.month)))[0];
+  const openCopy = (src: PpeRequest) => setCopyDlg({ src, month: freeMonth(addMonth(src.month, 1)) });
+  const doCopy = () => { if (!copyDlg) return;
+    const ex = reqs.find(r => r.type === 'Monthly' && r.month === copyDlg.month);
+    if (ex) return alert(`${monthLabel(copyDlg.month)} already has a request (${ex.requestNo}). Open it, or choose another month.`);
+    setPendingCopy(copyDlg); setMonth(copyDlg.month); setTab('monthly'); setCopyDlg(null); };
+  useEffect(() => {
+    if (loading || !pendingCopy || pendingCopy.month !== month || saved) return;
+    const src = pendingCopy.src;
+    const lines: PpeLine[] = people.map(e => { const l = src.lines.find(x => x.empId === e.empId);
+      return { ...e, shoeSize: l?.shoeSize || '', coverallSize: l?.coverallSize || '', gloveSize: l?.gloveSize || '', remarks: '',
+        qty: Object.fromEntries(Object.entries(l?.qty || {}).filter(([id, q]) => Number(q) > 0 && active.some(a => a.id === id))) as Record<string, number> }; });
+    setDraft({ id: '', requestNo: '(new)', type: 'Monthly', month, items: snapItems(), lines, projLines: [], notes: src.notes || '', status: 'Draft', sentTo: '', sentCc: '', receivedAt: '', createdBy: '', history: [], createdAt: '', updatedAt: '' });
+    setDirty(true); setPendingCopy(null);
+  }, [loading, month, pendingCopy, saved?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const startMonth = (mode: 'standard' | 'suggest' | 'copy' | 'blank') => {
     setDraft({ id: '', requestNo: '(new)', type: 'Monthly', month, items: snapItems(), lines: buildLines(mode), projLines: [], notes: '', status: 'Draft', sentTo: '', sentCc: '', receivedAt: '', createdBy: '', history: [], createdAt: '', updatedAt: '' });
     setDirty(true);
@@ -187,7 +233,6 @@ export default function PpeRequests() {
   });
   const mailto = (s: NonNullable<typeof send>) => `mailto:${encodeURIComponent(s.to)}?${new URLSearchParams({ ...(s.cc ? { cc: s.cc } : {}), subject: s.subject, body: `${s.message}\n\n(PDF attached: ${ppeFileName(s.r)})` }).toString().replace(/\+/g, '%20')}`;
   const markSent = (r: PpeRequest, to: string) => call(async () => { upsertReq(await apiFetch(`/api/ppe/requests/${r.id}/mark-sent`, { method: 'POST', body: JSON.stringify({ to }) })); setSend(null); });
-  const markReceived = (r: PpeRequest) => window.confirm(`Mark ${r.requestNo} as received from Safety (today)?`) && call(async () => { upsertReq(await apiFetch(`/api/ppe/requests/${r.id}/received`, { method: 'POST', body: JSON.stringify({ date: todayIso() }) })); });
   const delReq = (r: PpeRequest) => window.confirm(`Delete ${r.requestNo}?`) && call(async () => { await apiFetch(`/api/ppe/requests/${r.id}`, { method: 'DELETE' }); setReqs(x => x.filter(y => y.id !== r.id)); if (proj?.id === r.id) setProj(null); });
   const saveThen = async (fn: (r: PpeRequest) => void, kind: 'monthly' | 'project') => {
     const cur = kind === 'monthly' ? (dirty || !draft?.id ? await saveMonthly() : draft) : await saveProject();
@@ -235,7 +280,7 @@ export default function PpeRequests() {
   });
   const saveHand = () => hand && call(async () => {
     const r = await apiFetch(`/api/ppe/individual/${hand.r.id}/handover`, { method: 'POST', body: JSON.stringify({ date: hand.date, receivedBy: hand.receivedBy }) });
-    setIndiv(x => x.map(y => y.id === r.id ? r : y)); setHand(null); printIssue(r);
+    setIndiv(x => x.map(y => y.id === r.id ? r : y)); setHand(null); reloadStock().catch(() => {}); printIssue(r);
   });
   const delIndiv = (r: PpeIndividual) => window.confirm(`Delete ${r.reqNo}?`) && call(async () => { await apiFetch(`/api/ppe/individual/${r.id}`, { method: 'DELETE' }); setIndiv(x => x.filter(y => y.id !== r.id)); });
   const esc = (v: any) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]);
@@ -248,38 +293,6 @@ export default function PpeRequests() {
       <table><tr><th>#</th><th>PPE item</th><th>Size</th><th>Qty</th></tr>${r.items.filter(i => i.qty > 0).map((i, n) => `<tr><td>${n + 1}</td><td>${esc(i.name)}${i.special ? ' (special)' : ''}</td><td>${esc(i.size)}</td><td>${i.qty} ${esc(i.unit)}</td></tr>`).join('')}</table>
       <div class="sig"><div>Received by</div><div>Handed over by</div><div>Manager</div></div><script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`);
     w.document.close();
-  };
-
-  // ── Report: PPE given per employee (monthly requests + handed-over individual requests) ──
-  const [rp, setRp] = useState<{ kind: 'month' | 'year'; month: string; year: string; drafts: boolean }>({ kind: 'month', month: thisMonth(), year: thisMonth().slice(0, 4), drafts: false });
-  const report = useMemo(() => {
-    const inP = (d: string) => rp.kind === 'month' ? d.slice(0, 7) === rp.month : d.slice(0, 4) === rp.year;
-    const cells = new Map<string, Map<string, number>>(); const colInfo = new Map<string, { name: string; unit: string }>(); const detail: any[] = [];
-    const add = (row: string, col: string, name: string, unit: string, q: number, d: any) => {
-      if (!q) return; if (!cells.has(row)) cells.set(row, new Map()); const m = cells.get(row)!; m.set(col, (m.get(col) || 0) + q);
-      if (!colInfo.has(col)) colInfo.set(col, { name, unit }); detail.push({ ...d, item: name, unit, qty: q });
-    };
-    reqs.filter(r => r.type === 'Monthly' && inP(r.month + '-01') && (rp.drafts || r.status !== 'Draft')).forEach(r => r.lines.forEach(l => Object.entries(l.qty || {}).forEach(([id, q]) => {
-      const it = r.items.find(i => i.itemId === id) || items.find(i => i.id === id);
-      add(l.empId, id, it?.name || '?', it?.unit || '', Number(q) || 0, { date: monthLabel(r.month), source: `Monthly ${r.requestNo}${r.status === 'Draft' ? ' (draft)' : ''}`, emp: l.empName, empId: l.empId === GENERAL_ID ? '' : l.empId, use: l.empId === GENERAL_ID ? 'General stock' : 'Monthly', reason: '' });
-    })));
-    indiv.filter(r => r.status === 'Handed over' && inP(r.handedOverAt || '')).forEach(r => r.items.forEach(i => {
-      const row = r.useType === 'General' ? GENERAL_ID : (r.empId || `name:${r.empName}`);
-      add(row, i.itemId || `special:${i.name.toLowerCase()}`, i.name, i.unit, Number(i.qty) || 0, { date: fmtD(r.handedOverAt), source: `Request ${r.reqNo}`, emp: r.empName, empId: r.empId, use: `${r.useType} — ${r.reason}`, reason: r.details });
-    }));
-    const order = [...items.map(i => i.id)];
-    const cols = [...colInfo.keys()].sort((a, b) => (order.indexOf(a) < 0 ? 999 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 999 : order.indexOf(b)));
-    const rows = [...people.map(p => ({ key: p.empId, name: p.empName, sub: p.empId === GENERAL_ID ? 'visitors / spare / general use' : `${p.designation} · ${p.empId}` })),
-      ...[...cells.keys()].filter(k => !people.some(p => p.empId === k)).map(k => ({ key: k, name: detail.find(d => (d.empId || `name:${d.emp}`) === k || d.empId === k)?.emp || k.replace(/^name:/, ''), sub: 'not in current employee list' }))];
-    return { cells, cols, colInfo, rows, detail };
-  }, [rp, reqs, indiv, items, people]);
-  const exportReport = () => {
-    const label = rp.kind === 'month' ? monthLabel(rp.month) : rp.year;
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(report.rows.filter(r => report.cells.has(r.key)).map(r => ({ Employee: r.name, 'ID / designation': r.sub,
-      ...Object.fromEntries(report.cols.map(c => [`${report.colInfo.get(c)!.name} (${report.colInfo.get(c)!.unit})`, report.cells.get(r.key)?.get(c) || ''])) }))), 'Summary');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(report.detail.map(d => ({ Date: d.date, Source: d.source, Employee: d.emp, 'Emp ID': d.empId, Use: d.use, Item: d.item, Qty: d.qty, Unit: d.unit, Details: d.reason }))), 'Details');
-    XLSX.writeFile(wb, `PPE_given_${label.replace(/\s+/g, '_')}.xlsx`);
   };
 
   // ── styles ──
@@ -304,13 +317,18 @@ export default function PpeRequests() {
       {isManager && <button disabled={saving} onClick={() => kind === 'monthly' ? saveMonthly() : saveProject()} className="btn-secondary" style={{ ...btn('#fff', '#E2E8F0', '#334155') }}><Save size={13}/> {saving ? 'Saving…' : 'Save'}</button>}
       <button disabled={saving} onClick={() => isManager ? saveThen(downloadPdf, kind) : r?.id && downloadPdf(r)} style={btn('#fff', '#E2E8F0', '#334155')}><FileDown size={13}/> PDF</button>
       {isManager && <button disabled={saving} onClick={() => saveThen(openSend, kind)} style={btn('#2563EB', '#2563EB', '#fff')}><Send size={13}/> Send to Safety</button>}
-      {isManager && r?.id && r.status === 'Sent' && <button onClick={() => markReceived(r)} style={btn('#F0FDF4', '#86EFAC', '#15803D')}><CheckCircle2 size={13}/> Mark received</button>}
+      {r?.id && <button onClick={() => setRecId(r.id)} style={btn('#fff', '#E2E8F0', '#334155')}><History size={13}/> Delivery record</button>}
+      {isManager && r?.id && canReceive(r, txns) && openBal(r) > 0 && <><button onClick={() => setRcv({ r, mode: 'full' })} style={btn('#15803D', '#15803D', '#fff')}><PackagePlus size={13}/> Fully received</button>
+        <button onClick={() => setRcv({ r, mode: 'part' })} style={btn('#FFFBEB', '#FCD34D', '#B45309')}><PackagePlus size={13}/> Partly received</button></>}
+      {isManager && r?.id && r.type === 'Monthly' && (r.status === 'Partly received' || r.status === 'Received') && <button onClick={() => setIss({ r })} style={btn('#EFF6FF', '#93C5FD', '#1D4ED8')}><PackageMinus size={13}/> Issue to employees</button>}
+      {r?.id && (r.status === 'Partly received' || r.status === 'Received') && (() => { const x = receivedSummary(r, items, txns); return x.received ? <span style={{ fontSize: 11, color: x.received >= x.requested ? '#15803D' : '#B45309', fontWeight: 700 }}>{x.received} of {x.requested} received</span> : null; })()}
     </div>
   );
 
   const pendingN = indiv.filter(r => r.status === 'Pending').length;
-  const tabs: [Tab, string, React.ReactNode][] = [['monthly', 'Monthly PPE (employees)', <CalendarDays size={14}/>], ['individual', `Employee PPE requests${isManager && pendingN ? ` (${pendingN})` : ''}`, <UserPlus size={14}/>], ['project', 'Project PPE', <Briefcase size={14}/>],
-    ['report', 'Report', <BarChart3 size={14}/>], ['master', 'PPE master list', <ListChecks size={14}/>], ['history', 'Requests sent', <History size={14}/>]];
+  const tabs: [Tab, string, React.ReactNode][] = [['store', 'PPE stock', <Package size={14}/>], ['individual', `Employee PPE requests${isManager && pendingN ? ` (${pendingN})` : ''}`, <UserPlus size={14}/>], ['project', 'Project PPE requests', <Briefcase size={14}/>],
+    ['master', 'PPE master list', <ListChecks size={14}/>], ['report', 'Report', <BarChart3 size={14}/>],
+    ['history', 'Monthly / project requests', <History size={14}/>]];
   const projects = reqs.filter(r => r.type === 'Project');
 
   return (
@@ -343,6 +361,7 @@ export default function PpeRequests() {
       : tab === 'monthly' ? (
         <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid #E5E7EB', flexWrap: 'wrap' }}>
+            <button onClick={() => setTab('history')} style={btn('#fff', '#E2E8F0', '#475569')}>‹ Monthly / project requests</button>
             <button onClick={() => setMonth(addMonth(month, -1))} style={btn('#fff', '#E2E8F0', '#475569')}>‹</button>
             <input type="month" value={month} onChange={e => e.target.value && setMonth(e.target.value)} style={{ ...inp, width: 160 }}/>
             <button onClick={() => setMonth(addMonth(month, 1))} style={btn('#fff', '#E2E8F0', '#475569')}>›</button>
@@ -442,40 +461,12 @@ export default function PpeRequests() {
           </table>
         </div>
       )
+      : tab === 'store' ? (
+        <PpeStoreTab items={items} txns={txns} reqs={reqs} isManager={isManager} onReceive={r => setRcv({ r })} onIssue={r => setIss({ r })} onAdjust={() => setAdj(true)} onUndo={undoStock}
+          onOpenRequest={r => { if (r.type === 'Monthly') { setMonth(r.month); setTab('monthly'); } else openProject(r); }}/>
+      )
       : tab === 'report' ? (
-        <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid #E5E7EB', flexWrap: 'wrap' }}>
-            <div style={{ fontWeight: 800, color: '#1E293B' }}>PPE given</div>
-            <select style={{ ...inp, width: 110 }} value={rp.kind} onChange={e => setRp(x => ({ ...x, kind: e.target.value as any }))}><option value="month">Month</option><option value="year">Year</option></select>
-            {rp.kind === 'month' ? <input type="month" style={{ ...inp, width: 160 }} value={rp.month} onChange={e => e.target.value && setRp(x => ({ ...x, month: e.target.value }))}/>
-              : <input type="number" style={{ ...inp, width: 100 }} value={rp.year} onChange={e => setRp(x => ({ ...x, year: e.target.value }))}/>}
-            <label style={{ fontSize: 12, color: '#475569', display: 'flex', alignItems: 'center', gap: 5 }}><input type="checkbox" checked={rp.drafts} onChange={e => setRp(x => ({ ...x, drafts: e.target.checked }))}/> include monthly drafts (not yet sent)</label>
-            <button onClick={exportReport} style={{ ...btn('#fff', '#E2E8F0', '#334155'), marginLeft: 'auto' }}><Download size={13}/> Excel</button>
-          </div>
-          <div style={{ fontSize: 11, color: '#94A3B8', padding: '6px 16px' }}>Counts monthly requests (sent / received) and employee PPE requests that were handed over in the period. General-use requests count under General stock.</div>
-          {report.cols.length === 0 ? <div style={{ padding: 28, textAlign: 'center', color: '#94A3B8' }}>No PPE given in {rp.kind === 'month' ? monthLabel(rp.month) : rp.year}.</div> : (
-            <div style={{ overflow: 'auto', maxHeight: '64vh' }}>
-              <table style={{ borderCollapse: 'separate', borderSpacing: 0, fontSize: 12 }}>
-                <thead><tr>
-                  <th style={{ position: 'sticky', top: 0, left: 0, zIndex: 3, background: '#F1F5F9', padding: '8px 10px', textAlign: 'left', minWidth: 210 }}>Employee</th>
-                  {report.cols.map(c => <th key={c} style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F1F5F9', padding: '6px 4px', width: 74, minWidth: 74, fontSize: 10, fontWeight: 700, color: '#334155', lineHeight: 1.2, verticalAlign: 'bottom' }}>{report.colInfo.get(c)!.name.replace(/\s*\(.*\)$/, '')}<div style={{ color: '#94A3B8', fontWeight: 500 }}>{report.colInfo.get(c)!.unit}</div></th>)}
-                  <th style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F1F5F9', padding: '6px 8px' }}>Total pcs</th>
-                </tr></thead>
-                <tbody>{report.rows.map(r => { const m = report.cells.get(r.key); const tot = m ? [...m.values()].reduce((a, b) => a + b, 0) : 0; const gen = r.key === GENERAL_ID; return (
-                  <tr key={r.key} style={{ background: gen ? '#F0FDF4' : undefined, opacity: tot ? 1 : 0.55 }}>
-                    <td style={{ position: 'sticky', left: 0, background: gen ? '#F0FDF4' : '#fff', padding: '6px 10px', borderBottom: '1px solid #F1F5F9' }}><div style={{ fontWeight: 700, color: gen ? '#15803D' : '#1E293B' }}>{r.name}</div><div style={{ fontSize: 10, color: '#94A3B8' }}>{r.sub}</div></td>
-                    {report.cols.map(c => <td key={c} style={{ textAlign: 'center', borderBottom: '1px solid #F1F5F9', fontWeight: 700 }}>{m?.get(c) || ''}</td>)}
-                    <td style={{ textAlign: 'center', borderBottom: '1px solid #F1F5F9', fontWeight: 800, color: '#1E3A8A' }}>{tot || ''}</td>
-                  </tr>); })}</tbody>
-                <tfoot><tr>
-                  <td style={{ position: 'sticky', left: 0, background: '#E0E7FF', padding: '8px 10px', fontWeight: 800 }}>Total</td>
-                  {report.cols.map(c => <td key={c} style={{ background: '#E0E7FF', textAlign: 'center', fontWeight: 800 }}>{report.rows.reduce((s2, r) => s2 + (report.cells.get(r.key)?.get(c) || 0), 0)}</td>)}
-                  <td style={{ background: '#E0E7FF', textAlign: 'center', fontWeight: 800 }}>{report.detail.reduce((s2, d) => s2 + d.qty, 0)}</td>
-                </tr></tfoot>
-              </table>
-            </div>
-          )}
-        </div>
+        <PpeReport items={items} reqs={reqs} indiv={indiv} txns={txns} people={people}/>
       )
       : tab === 'project' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -563,6 +554,15 @@ export default function PpeRequests() {
         </div>
       ) : (
         <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', borderBottom: '1px solid #E5E7EB', flexWrap: 'wrap' }}>
+            <div style={{ fontWeight: 800, color: '#1E293B' }}>Monthly / project requests to Safety</div>
+            <span style={{ fontSize: 12, color: '#94A3B8' }}>{reqs.filter(r => r.type === 'Monthly').length} monthly · {reqs.filter(r => r.type === 'Project').length} project</span>
+            {isManager && <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+              {lastMonthly() && <button onClick={() => openCopy(lastMonthly()!)} style={btn('#fff', '#C7D2FE', '#4338CA')}><Copy size={13}/> Copy last month ({monthLabel(lastMonthly()!.month)})</button>}
+              <button onClick={() => { setMonth(freeMonth(lastMonthly() ? addMonth(lastMonthly()!.month, 1) : thisMonth())); setTab('monthly'); }} style={btn('#2563EB', '#2563EB', '#fff')}><Plus size={13}/> New monthly request</button>
+              <button onClick={() => { setTab('project'); newProject(); }} style={btn('#fff', '#E2E8F0', '#334155')}><Plus size={13}/> New project request</button>
+            </div>}
+          </div>
           <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 900 }}>
             <thead><tr><th>Ref</th><th>Type</th><th>For</th><th>Quantity</th><th>Status</th><th>Sent</th><th>Actions</th></tr></thead>
             <tbody>
@@ -573,11 +573,14 @@ export default function PpeRequests() {
                   <td style={{ fontWeight: 700 }}>{r.type === 'Monthly' ? monthLabel(r.month) : r.project?.name}<div style={{ fontSize: 11, color: '#94A3B8', fontWeight: 400 }}>{r.type === 'Monthly' ? `${r.lines.filter(l => Object.values(l.qty || {}).some(q => Number(q) > 0)).length} employees` : `${r.project?.manpower} persons · ${r.project?.days} days`}</div></td>
                   <td>{qty} pcs</td>
                   <td>{chip(r.status)}</td>
-                  <td style={{ fontSize: 11, color: '#64748B' }}>{r.sentAt ? <>{fmtDT(r.sentAt)}<div>{r.sentTo}</div></> : '—'}{r.receivedAt && <div style={{ color: '#15803D' }}>received {fmtD(r.receivedAt)}</div>}</td>
+                  <td style={{ fontSize: 11, color: '#64748B' }}>{r.sentAt ? <>{fmtDT(r.sentAt)}<div>{r.sentTo}</div></> : '—'}{r.receivedAt && <div style={{ color: '#15803D' }}>received {fmtD(r.receivedAt)}{(() => { const x = receivedSummary(r, items, txns); return x.received ? ` · ${x.received} of ${x.requested} pcs` : ''; })()}</div>}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <button onClick={() => { if (r.type === 'Monthly') { setMonth(r.month); setTab('monthly'); } else openProject(r); }} style={btn('#fff', '#E2E8F0', '#334155')}>Open</button>{' '}
+                    {isManager && r.type === 'Monthly' && <><button onClick={() => openCopy(r)} title="Copy to another month, then change and save" style={btn('#fff', '#C7D2FE', '#4338CA')}><Copy size={12}/> Copy</button>{' '}</>}
                     <button onClick={() => downloadPdf(r)} style={btn('#fff', '#E2E8F0', '#334155')}><FileDown size={12}/></button>{' '}
-                    {isManager && r.status === 'Sent' && <><button onClick={() => markReceived(r)} style={btn('#F0FDF4', '#86EFAC', '#15803D')}>Received</button>{' '}</>}
+                    <button onClick={() => setRecId(r.id)} style={btn('#fff', '#E2E8F0', '#334155')} title="Requested / received / not supplied / balance, deliveries"><History size={12}/> Record</button>{' '}
+                    {isManager && canReceive(r, txns) && openBal(r) > 0 && <><button onClick={() => setRcv({ r, mode: 'full' })} style={btn('#15803D', '#15803D', '#fff')} title="Everything arrived — add all balance to stock">Fully received</button>{' '}
+                      <button onClick={() => setRcv({ r, mode: 'part' })} style={btn('#FFFBEB', '#FCD34D', '#B45309')} title="Only part arrived — enter the quantities; mark the rest not supplied if Safety will not give it">Partly received</button>{' '}</>}
                     {isManager && <button onClick={() => delReq(r)} style={{ ...btn('#fff', '#FECACA', '#DC2626'), padding: '6px 8px' }}><Trash2 size={12}/></button>}
                   </td>
                 </tr>); })}
@@ -630,10 +633,11 @@ export default function PpeRequests() {
 
       {hand && modal(() => setHand(null), 460, `Hand over ${hand.r.reqNo}`, (
         <div style={{ display: 'grid', gap: 10 }}>
-          <div style={{ fontSize: 12, color: '#475569' }}>{hand.r.items.filter(i => i.qty > 0).map(i => `${i.qty} ${i.unit.toLowerCase()} ${i.name}`).join(', ')}</div>
+          <div style={{ fontSize: 12, color: '#475569' }}>{hand.r.items.filter(i => i.qty > 0).map((i, k) => { const st = stockBal.get(stockKey(i)) || 0; return <div key={k}>{i.qty} {i.unit.toLowerCase()} <b>{i.name}</b>{i.size ? ` (${i.size})` : ''} — <span style={{ color: st >= i.qty ? '#15803D' : '#DC2626', fontWeight: 700 }}>{st} in store</span></div>; })}</div>
+          {hand.r.items.some(i => i.qty > 0 && (stockBal.get(stockKey(i)) || 0) < i.qty) && <div style={{ fontSize: 11, padding: '6px 9px', borderRadius: 8, background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E' }}>Not enough in the PPE store for some items — you can still hand over (the store goes negative); receive the PPE into stock first if it came from Safety.</div>}
           <label><span style={lbl}>Handed over on</span><input type="date" style={inp} max={todayIso()} value={hand.date} onChange={e => setHand(h => h && { ...h, date: e.target.value })}/></label>
           <label><span style={lbl}>Received by</span><input style={inp} value={hand.receivedBy} onChange={e => setHand(h => h && { ...h, receivedBy: e.target.value })} placeholder="name of the person who received it"/></label>
-          <div style={{ fontSize: 11, color: '#94A3B8' }}>A PPE issue slip opens for signature. It counts in the Report from this date.</div>
+          <div style={{ fontSize: 11, color: '#94A3B8' }}>The items are issued from the PPE store, and a PPE issue slip opens for signature. It counts in the Report from this date.</div>
         </div>
       ), <><button className="btn-secondary" onClick={() => setHand(null)} style={{ fontSize: 13 }}>Cancel</button><button className="btn-primary" disabled={saving} onClick={saveHand} style={{ fontSize: 13 }}>Hand over &amp; print slip</button></>)}
 
@@ -645,6 +649,7 @@ export default function PpeRequests() {
           <label><span style={lbl}>Unit</span><select style={inp} value={edit.unit} onChange={e => setEdit(x => x && { ...x, unit: e.target.value })}>{PPE_UNITS.map(c => <option key={c}>{c}</option>)}</select></label>
           <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Specification / standard</span><input style={inp} value={edit.spec} onChange={e => setEdit(x => x && { ...x, spec: e.target.value })} placeholder="e.g. 1000 V AC, IEC 60903"/></label>
           <label><span style={lbl}>Size needed</span><select style={inp} value={edit.sizeType} onChange={e => setEdit(x => x && { ...x, sizeType: e.target.value })}>{SIZE_TYPES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
+          <label><span style={lbl}>Re-order level (PPE store)</span><input style={inp} type="number" min={0} value={edit.minStock ?? 0} onChange={e => setEdit(x => x && { ...x, minStock: Math.max(0, Number(e.target.value) || 0) })}/><div style={{ fontSize: 10, color: '#94A3B8', marginTop: 2 }}>stock at or below this shows “Low — re-order” (0 = off)</div></label>
           <label><span style={lbl}>Active</span><select style={inp} value={edit.active ? '1' : '0'} onChange={e => setEdit(x => x && { ...x, active: e.target.value === '1' })}><option value="1">Active</option><option value="0">Inactive</option></select></label>
           <div style={{ gridColumn: '1 / -1', fontSize: 11, fontWeight: 800, color: '#2563EB', borderBottom: '1px solid #DBEAFE', paddingBottom: 3 }}>Monthly — per employee</div>
           <label><span style={lbl}>Quantity each time</span><input style={inp} type="number" min={0} value={edit.qtyPerIssue} onChange={e => setEdit(x => x && { ...x, qtyPerIssue: Number(e.target.value) })}/></label>
@@ -654,6 +659,19 @@ export default function PpeRequests() {
           <label><span style={lbl}>Per</span><select style={inp} value={edit.projectPer} onChange={e => setEdit(x => x && { ...x, projectPer: e.target.value as any })}>{PROJECT_PER.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
         </div>
       ), <><button className="btn-secondary" onClick={() => setEdit(null)} style={{ fontSize: 13 }}>Cancel</button><button className="btn-primary" disabled={saving} onClick={saveItem} style={{ fontSize: 13 }}>{saving ? 'Saving…' : 'Save'}</button></>)}
+
+      {copyDlg && modal(() => setCopyDlg(null), 460, `Copy ${copyDlg.src.requestNo} (${monthLabel(copyDlg.src.month)})`, (
+        <div style={{ display: 'grid', gap: 10 }}>
+          <label><span style={lbl}>Copy to month *</span><input type="month" style={inp} value={copyDlg.month} onChange={e => e.target.value && setCopyDlg(c => c && { ...c, month: e.target.value })}/></label>
+          {reqs.some(r => r.type === 'Monthly' && r.month === copyDlg.month) && <div style={{ fontSize: 12, color: '#B91C1C' }}>{monthLabel(copyDlg.month)} already has a request — choose another month.</div>}
+          <div style={{ fontSize: 12, color: '#475569' }}>All quantities and sizes per employee are copied. New employees get an empty row; inactive items are left out. The copy opens for editing. Change what you need, then click <b>Save</b>.</div>
+        </div>
+      ), <><button className="btn-secondary" onClick={() => setCopyDlg(null)} style={{ fontSize: 13 }}>Cancel</button><button className="btn-primary" onClick={doCopy} style={{ fontSize: 13 }}><Copy size={13} style={{ verticalAlign: -2 }}/> Copy &amp; edit</button></>)}
+      {rcv && <ReceiveModal key={`${rcv.r?.id || 'direct'}-${rcv.mode || 'full'}`} request={rcv.r} mode={rcv.mode} reqs={reqs} items={items} txns={txns} saving={saving} onClose={() => setRcv(null)} onSave={saveRcv}/>}
+      {recId && (() => { const r = reqs.find(x => x.id === recId); return r ? <RequestRecordModal request={r} items={items} txns={txns} isManager={isManager} saving={saving} onClose={() => setRecId(null)}
+        onReceive={mode => { setRecId(null); setRcv({ r, mode }); }} onUndoReject={rid => undoReject(r, rid)}/> : null; })()}
+      {iss && <IssueModal request={iss.r} items={items} txns={txns} people={people} saving={saving} onClose={() => setIss(null)} onSave={saveIss}/>}
+      {adj && <AdjustModal items={items} txns={txns} saving={saving} onClose={() => setAdj(false)} onSave={saveAdj}/>}
 
       {/* Send */}
       {send && modal(() => setSend(null), 620, `Send ${send.r.requestNo} to Safety`, (

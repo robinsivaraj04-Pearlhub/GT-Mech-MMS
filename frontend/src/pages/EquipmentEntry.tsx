@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useCallback, useRef } from 'react';
+﻿import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Plus, Edit2, Trash2, X, Save, Search, ClipboardList, Copy, FileDown, Upload } from 'lucide-react';
 import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
@@ -109,6 +109,9 @@ export default function EquipmentEntry() {
   const [search,    setSearch]    = useState('');
   const [filterFrom, setFilterFrom] = useState('');
   const [filterTo,   setFilterTo]   = useState('');
+  const [collapsedMonths, setCollapsedMonths] = useState<Set<string>>(new Set());
+  const toggleMonth = (key: string) =>
+    setCollapsedMonths(prev => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
 
   const inp: React.CSSProperties = { width: '100%', boxSizing: 'border-box', height: 34, padding: '0 8px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, color: '#1e293b', background: '#f8fafc', outline: 'none' };
   const lbl: React.CSSProperties = { fontSize: 11, color: '#64748b', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.6, display: 'block', marginBottom: 3 };
@@ -330,6 +333,25 @@ export default function EquipmentEntry() {
     return e.equipmentName.toLowerCase().includes(q) || e.vendorCompany.toLowerCase().includes(q) || (e.operatorName || '').toLowerCase().includes(q);
   });
 
+  const grouped = useMemo(() => {
+    const map = new Map<string, Entry[]>();
+    for (const e of displayed) {
+      const d = new Date(e.workDate);
+      const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(e);
+    }
+    return [...map.entries()]
+      .sort(([a],[b]) => b.localeCompare(a))
+      .map(([key, grpEntries]) => {
+        const [y, m] = key.split('-');
+        const label = new Date(Number(y), Number(m)-1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+        const totalCost = grpEntries.reduce((s, e) => s + (e.totalCost || 0), 0);
+        const totalHours = grpEntries.reduce((s, e) => s + (e.workingHours || 0), 0);
+        return { key, label, entries: grpEntries, totalCost, totalHours };
+      });
+  }, [displayed]);
+
   const pages = Math.ceil(total / 25);
   const thStyle: React.CSSProperties = { padding: '9px 12px', textAlign: 'left', fontSize: 10, fontWeight: 700, color: '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5, background: '#1e293b', whiteSpace: 'nowrap' };
   const tdStyle: React.CSSProperties = { padding: '8px 12px', fontSize: 12, color: '#334155', verticalAlign: 'middle' };
@@ -397,37 +419,52 @@ export default function EquipmentEntry() {
                   </tr>
                 </thead>
                 <tbody>
-                  {displayed.map((e, idx) => (
-                    <tr key={e._id} style={{ borderBottom: '1px solid #f1f5f9', background: idx % 2 === 0 ? '#fff' : '#f8fafc' }}>
-                      <td style={tdStyle}>{new Date(e.workDate).toLocaleDateString('en-AE', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
-                      <td style={{ ...tdStyle, fontWeight: 600, color: '#0f172a' }}>{e.equipmentName}</td>
-                      <td style={tdStyle}>{e.equipmentType}</td>
-                      <td style={tdStyle}>{e.vendorCompany}</td>
-                      <td style={tdStyle}>{e.operatorName || '—'}</td>
-                      <td style={tdStyle}>{e.workingHours}h</td>
-                      <td style={tdStyle}>{e.overtimeHours > 0 ? <span style={{ color: '#b45309', fontWeight: 600 }}>{e.overtimeHours}h OT</span> : '—'}</td>
-                      <td style={tdStyle}>
-                        <span style={{ fontSize: 10, color: '#7c3aed', fontWeight: 600, background: '#ede9fe', padding: '1px 6px', borderRadius: 8 }}>{e.rateType}</span>
-                        {' '}AED {(e.rate || 0).toLocaleString('en-AE')}
-                      </td>
-                      <td style={{ ...tdStyle, textAlign: 'right' }}>
-                        <div style={{ fontWeight: 800, color: '#7c3aed', fontSize: 13 }}>AED {(e.totalCost || 0).toLocaleString('en-AE')}</div>
-                        {e.vatPercent ? (
-                          <div style={{ fontSize: 10, color: '#7c3aed', background: '#ede9fe', borderRadius: 6, padding: '1px 5px', display: 'inline-block', marginTop: 2 }}>
-                            VAT {e.vatPercent}% incl.
-                          </div>
-                        ) : null}
-                      </td>
-                      <td style={tdStyle}>
-                        <span style={{ padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 600, ...statusStyle[e.completionStatus] }}>{e.completionStatus}</span>
-                      </td>
-                      <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
-                        <button onClick={() => openRepeat(e)} title="Repeat" style={{ background: 'none', border: 'none', color: '#0f766e', cursor: 'pointer', padding: 3 }}><Copy size={13}/></button>
-                        <button onClick={() => openEdit(e)} title="Edit" style={{ background: 'none', border: 'none', color: '#3b82f6', cursor: 'pointer', padding: 3 }}><Edit2 size={13}/></button>
-                        <button onClick={() => handleDelete(e._id)} title="Delete" style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: 3 }}><Trash2 size={13}/></button>
-                      </td>
-                    </tr>
-                  ))}
+                  {grouped.map(group => {
+                    const expanded = !collapsedMonths.has(group.key);
+                    return (
+                      <>
+                        <tr key={`hdr-${group.key}`} onClick={() => toggleMonth(group.key)}
+                          style={{ background: '#1e293b', cursor: 'pointer', userSelect: 'none' }}>
+                          <td colSpan={11} style={{ padding: '9px 14px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                              <span style={{ fontSize: 13, color: '#94a3b8', minWidth: 12 }}>{expanded ? '▾' : '▸'}</span>
+                              <span style={{ fontSize: 13, fontWeight: 700, color: '#f1f5f9', minWidth: 130 }}>{group.label}</span>
+                              <span style={{ fontSize: 11, color: '#64748b', background: '#334155', padding: '2px 8px', borderRadius: 10 }}>{group.entries.length} entr{group.entries.length === 1 ? 'y' : 'ies'}</span>
+                              <span style={{ fontSize: 11, color: '#64748b' }}>{group.totalHours}h total</span>
+                              <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: '#a78bfa' }}>AED {group.totalCost.toLocaleString('en-AE')}</span>
+                            </div>
+                          </td>
+                        </tr>
+                        {expanded && group.entries.map((e, idx) => (
+                          <tr key={e._id} style={{ borderBottom: '1px solid #f1f5f9', background: idx % 2 === 0 ? '#fff' : '#f8fafc' }}>
+                            <td style={tdStyle}>{new Date(e.workDate).toLocaleDateString('en-AE', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
+                            <td style={{ ...tdStyle, fontWeight: 600, color: '#0f172a' }}>{e.equipmentName}</td>
+                            <td style={tdStyle}>{e.equipmentType}</td>
+                            <td style={tdStyle}>{e.vendorCompany}</td>
+                            <td style={tdStyle}>{e.operatorName || '—'}</td>
+                            <td style={tdStyle}>{e.workingHours}h</td>
+                            <td style={tdStyle}>{e.overtimeHours > 0 ? <span style={{ color: '#b45309', fontWeight: 600 }}>{e.overtimeHours}h OT</span> : '—'}</td>
+                            <td style={tdStyle}>
+                              <span style={{ fontSize: 10, color: '#7c3aed', fontWeight: 600, background: '#ede9fe', padding: '1px 6px', borderRadius: 8 }}>{e.rateType}</span>
+                              {' '}AED {(e.rate || 0).toLocaleString('en-AE')}
+                            </td>
+                            <td style={{ ...tdStyle, textAlign: 'right' }}>
+                              <div style={{ fontWeight: 800, color: '#7c3aed', fontSize: 13 }}>AED {(e.totalCost || 0).toLocaleString('en-AE')}</div>
+                              {e.vatPercent ? <div style={{ fontSize: 10, color: '#7c3aed', background: '#ede9fe', borderRadius: 6, padding: '1px 5px', display: 'inline-block', marginTop: 2 }}>VAT {e.vatPercent}% incl.</div> : null}
+                            </td>
+                            <td style={tdStyle}>
+                              <span style={{ padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 600, ...statusStyle[e.completionStatus] }}>{e.completionStatus}</span>
+                            </td>
+                            <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
+                              <button onClick={() => openRepeat(e)} title="Repeat" style={{ background: 'none', border: 'none', color: '#0f766e', cursor: 'pointer', padding: 3 }}><Copy size={13}/></button>
+                              <button onClick={() => openEdit(e)} title="Edit" style={{ background: 'none', border: 'none', color: '#3b82f6', cursor: 'pointer', padding: 3 }}><Edit2 size={13}/></button>
+                              <button onClick={() => handleDelete(e._id)} title="Delete" style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: 3 }}><Trash2 size={13}/></button>
+                            </td>
+                          </tr>
+                        ))}
+                      </>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

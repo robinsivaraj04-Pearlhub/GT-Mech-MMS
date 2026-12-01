@@ -45,6 +45,11 @@ export default defineConfig(({ mode }) => {
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5 MB — large bundle due to jsPDF
           globPatterns: ['**/*.{js,css,html,svg,ico}'],
+          // a new version replaces the old offline copy right away (no mix of old page + new files)
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
+          navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
               urlPattern: /\/api\//,

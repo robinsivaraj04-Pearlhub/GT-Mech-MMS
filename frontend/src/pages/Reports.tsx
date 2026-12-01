@@ -34,6 +34,7 @@ const STORE_COLORS: Record<string, any> = {
   'Main Store':                   [59, 130, 246],
   'E&I Store':                    [139, 92, 246],
   'IT Store':                     [34, 197, 94],
+  'Consumable Store':             [14, 165, 233],
   'Other Stores':                 [245, 158, 11],
   'Main Store - OEM Spare':       [20, 184, 166],
   'Electrical Store - OEM Spare': [236, 72, 153],
@@ -118,7 +119,7 @@ async function generateManagementReport(dateFrom: string, dateTo: string, sectio
   const accEntries     = (accessoriesRes?.entries || []) as any[];
 
   // Spare parts  -  store-wise
-  const ALL_REGULAR_STORES = ['Main Store', 'E&I Store', 'IT Store', 'Other Stores'];
+  const ALL_REGULAR_STORES = ['Main Store', 'E&I Store', 'IT Store', 'Consumable Store', 'Other Stores'];
   const ALL_OEM_STORES     = ['Main Store - OEM Spare', 'Electrical Store - OEM Spare'];
   const storeMap: Record<string, { count: number; value: number }> = {};
   inStockSpares.forEach(s => {

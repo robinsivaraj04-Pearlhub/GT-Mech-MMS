@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useCallback, useRef } from 'react';
+﻿import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Plus, Edit2, Trash2, X, Save, Search, ClipboardList, Filter, UserPlus, Copy, FileDown, Upload } from 'lucide-react';
 import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
@@ -159,6 +159,9 @@ export default function OutsourceEntry() {
   const [search,         setSearch]         = useState('');
 
   const [otExpanded, setOtExpanded] = useState(false);
+  const [collapsedMonths, setCollapsedMonths] = useState<Set<string>>(new Set());
+  const toggleMonth = (key: string) =>
+    setCollapsedMonths(prev => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
   const hasOT     = workers.some(w => w.overtimeHours > 0);
   const isPackage = formBase.costType === 'package';
   const totalCost  = calcTotal(workers, formBase.costType, formBase.packageCost, formBase.otRatePercent);
@@ -486,6 +489,25 @@ export default function OutsourceEntry() {
     return workerMatch || e.contractorCompany.toLowerCase().includes(q) || (e.poNumber || '').toLowerCase().includes(q) || (e.workerName || '').toLowerCase().includes(q);
   });
 
+  const grouped = useMemo(() => {
+    const map = new Map<string, Entry[]>();
+    for (const e of displayed) {
+      const d = new Date(e.workDate);
+      const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(e);
+    }
+    return [...map.entries()]
+      .sort(([a],[b]) => b.localeCompare(a))
+      .map(([key, grpEntries]) => {
+        const [y, m] = key.split('-');
+        const label = new Date(Number(y), Number(m)-1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+        const totalCost = grpEntries.reduce((s, e) => s + e.totalCost, 0);
+        const totalWorkers = grpEntries.reduce((s, e) => s + (e.workers?.length || e.numberOfPersons || 0), 0);
+        return { key, label, entries: grpEntries, totalCost, totalWorkers };
+      });
+  }, [displayed]);
+
   // ── Styles ───────────────────────────────────────────────────────────────────
   const inp: React.CSSProperties = { width: '100%', boxSizing: 'border-box', height: 34, padding: '0 8px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, color: '#1e293b', background: '#f8fafc', outline: 'none' };
   const lbl: React.CSSProperties = { fontSize: 11, color: '#64748b', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.6, display: 'block', marginBottom: 3 };
@@ -594,55 +616,74 @@ export default function OutsourceEntry() {
                 </tr>
               </thead>
               <tbody>
-                {displayed.map((e, i) => {
-                  const st = statusStyle[e.completionStatus] || statusStyle.Pending;
+                {grouped.map(group => {
+                  const expanded = !collapsedMonths.has(group.key);
                   return (
-                    <tr key={e._id} style={{ background: i % 2 === 0 ? '#ffffff' : '#f1f5f9', borderBottom: '1px solid #e2e8f0' }}>
-                      <td style={{ padding: '10px 12px', fontSize: 12, fontWeight: 600, color: '#334155', whiteSpace: 'nowrap' }}>
-                        {new Date(e.workDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' })}
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>{e.contractName}</div>
-                        <div style={{ fontSize: 11, color: '#64748b' }}>{e.contractorCompany}</div>
-                      </td>
-                      <td style={{ padding: '10px 12px', fontSize: 12, fontWeight: 600, color: '#374151', fontFamily: 'monospace' }}>{e.poNumber || '—'}</td>
-                      <td style={{ padding: '10px 12px', fontSize: 13, fontWeight: 600, color: '#1e293b' }}>{entryWorkerLabel(e)}</td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <span style={{ fontSize: 12, fontWeight: 700, color: '#1e40af', background: '#dbeafe', padding: '3px 10px', borderRadius: 12 }}>{entryDesigLabel(e)}</span>
-                        {(e.workers?.some((w: any) => w.overtimeHours > 0) || (e as any).overtimeHours > 0) && (
-                          <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: '#92400e', background: '#fef3c7', padding: '2px 7px', borderRadius: 10, border: '1px solid #fde68a' }}>OT</span>
-                        )}
-                      </td>
-                      <td style={{ padding: '10px 12px', fontSize: 12, fontWeight: 600, color: '#374151' }}>{e.maintenanceType}</td>
-                      <td style={{ padding: '10px 12px', fontSize: 15, fontWeight: 800, color: '#0f172a', textAlign: 'center' }}>{e.workers?.length || e.numberOfPersons}</td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <span style={{ fontSize: 11, fontWeight: 700, color: e.costType === 'package' ? '#6d28d9' : '#065f46', background: e.costType === 'package' ? '#ddd6fe' : '#d1fae5', padding: '3px 10px', borderRadius: 10 }}>
-                          {e.costType === 'package' ? 'Package' : 'Per Day'}
-                        </span>
-                      </td>
-                      <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
-                        <div style={{ fontSize: 13, fontWeight: 800, color: '#0f766e' }}>AED {e.totalCost.toLocaleString('en-AE')}</div>
-                        {(e as any).vatPercent ? (
-                          <div style={{ fontSize: 10, color: '#0f766e', background: '#d1fae5', borderRadius: 6, padding: '1px 5px', display: 'inline-block', marginTop: 2 }}>
-                            VAT {(e as any).vatPercent}% incl.
+                    <>
+                      {/* Month header row */}
+                      <tr key={`hdr-${group.key}`} onClick={() => toggleMonth(group.key)}
+                        style={{ background: '#1e293b', cursor: 'pointer', userSelect: 'none' }}>
+                        <td colSpan={11} style={{ padding: '9px 14px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                            <span style={{ fontSize: 13, color: '#94a3b8', minWidth: 12 }}>{expanded ? '▾' : '▸'}</span>
+                            <span style={{ fontSize: 13, fontWeight: 700, color: '#f1f5f9', minWidth: 130 }}>{group.label}</span>
+                            <span style={{ fontSize: 11, color: '#64748b', background: '#334155', padding: '2px 8px', borderRadius: 10 }}>{group.entries.length} entr{group.entries.length === 1 ? 'y' : 'ies'}</span>
+                            <span style={{ fontSize: 11, color: '#64748b' }}>{group.totalWorkers} workers</span>
+                            <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: '#34d399' }}>AED {group.totalCost.toLocaleString('en-AE')}</span>
                           </div>
-                        ) : null}
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <span style={{ padding: '3px 9px', borderRadius: 12, fontSize: 11, fontWeight: 700, background: st.bg, color: st.color }}>{e.completionStatus}</span>
-                      </td>
-                      <td style={{ padding: '9px 11px' }}>
-                        <div style={{ display: 'flex', gap: 5 }}>
-                          <button onClick={() => openRepeat(e)} title="Repeat — copy to today" style={{ padding: '4px 7px', background: '#fefce8', border: '1px solid #fde68a', borderRadius: 6, color: '#b45309', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 600 }}>
-                            <Copy size={11}/> Repeat
-                          </button>
-                          <button onClick={() => openEdit(e)} title="Edit" style={{ padding: '4px 7px', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 6, color: '#2563eb', cursor: 'pointer', display: 'flex', alignItems: 'center' }}><Edit2 size={11}/></button>
-                          <button onClick={() => handleDelete(e._id)} disabled={deleting === e._id} title="Delete" style={{ padding: '4px 7px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 6, color: '#dc2626', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
-                            {deleting === e._id ? '…' : <Trash2 size={11}/>}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
+                        </td>
+                      </tr>
+                      {/* Entry rows */}
+                      {expanded && group.entries.map((e, i) => {
+                        const st = statusStyle[e.completionStatus] || statusStyle.Pending;
+                        return (
+                          <tr key={e._id} style={{ background: i % 2 === 0 ? '#ffffff' : '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                            <td style={{ padding: '10px 12px', fontSize: 12, fontWeight: 600, color: '#334155', whiteSpace: 'nowrap' }}>
+                              {new Date(e.workDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' })}
+                            </td>
+                            <td style={{ padding: '10px 12px' }}>
+                              <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>{e.contractName}</div>
+                              <div style={{ fontSize: 11, color: '#64748b' }}>{e.contractorCompany}</div>
+                            </td>
+                            <td style={{ padding: '10px 12px', fontSize: 12, fontWeight: 600, color: '#374151', fontFamily: 'monospace' }}>{e.poNumber || '—'}</td>
+                            <td style={{ padding: '10px 12px', fontSize: 13, fontWeight: 600, color: '#1e293b' }}>{entryWorkerLabel(e)}</td>
+                            <td style={{ padding: '10px 12px' }}>
+                              <span style={{ fontSize: 12, fontWeight: 700, color: '#1e40af', background: '#dbeafe', padding: '3px 10px', borderRadius: 12 }}>{entryDesigLabel(e)}</span>
+                              {(e.workers?.some((w: any) => w.overtimeHours > 0) || (e as any).overtimeHours > 0) && (
+                                <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: '#92400e', background: '#fef3c7', padding: '2px 7px', borderRadius: 10, border: '1px solid #fde68a' }}>OT</span>
+                              )}
+                            </td>
+                            <td style={{ padding: '10px 12px', fontSize: 12, fontWeight: 600, color: '#374151' }}>{e.maintenanceType}</td>
+                            <td style={{ padding: '10px 12px', fontSize: 15, fontWeight: 800, color: '#0f172a', textAlign: 'center' }}>{e.workers?.length || e.numberOfPersons}</td>
+                            <td style={{ padding: '10px 12px' }}>
+                              <span style={{ fontSize: 11, fontWeight: 700, color: e.costType === 'package' ? '#6d28d9' : '#065f46', background: e.costType === 'package' ? '#ddd6fe' : '#d1fae5', padding: '3px 10px', borderRadius: 10 }}>
+                                {e.costType === 'package' ? 'Package' : 'Per Day'}
+                              </span>
+                            </td>
+                            <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
+                              <div style={{ fontSize: 13, fontWeight: 800, color: '#0f766e' }}>AED {e.totalCost.toLocaleString('en-AE')}</div>
+                              {(e as any).vatPercent ? (
+                                <div style={{ fontSize: 10, color: '#0f766e', background: '#d1fae5', borderRadius: 6, padding: '1px 5px', display: 'inline-block', marginTop: 2 }}>VAT {(e as any).vatPercent}% incl.</div>
+                              ) : null}
+                            </td>
+                            <td style={{ padding: '10px 12px' }}>
+                              <span style={{ padding: '3px 9px', borderRadius: 12, fontSize: 11, fontWeight: 700, background: st.bg, color: st.color }}>{e.completionStatus}</span>
+                            </td>
+                            <td style={{ padding: '9px 11px' }}>
+                              <div style={{ display: 'flex', gap: 5 }}>
+                                <button onClick={() => openRepeat(e)} title="Repeat" style={{ padding: '4px 7px', background: '#fefce8', border: '1px solid #fde68a', borderRadius: 6, color: '#b45309', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 600 }}>
+                                  <Copy size={11}/> Repeat
+                                </button>
+                                <button onClick={() => openEdit(e)} title="Edit" style={{ padding: '4px 7px', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 6, color: '#2563eb', cursor: 'pointer', display: 'flex', alignItems: 'center' }}><Edit2 size={11}/></button>
+                                <button onClick={() => handleDelete(e._id)} disabled={deleting === e._id} title="Delete" style={{ padding: '4px 7px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 6, color: '#dc2626', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
+                                  {deleting === e._id ? '…' : <Trash2 size={11}/>}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </>
                   );
                 })}
               </tbody>

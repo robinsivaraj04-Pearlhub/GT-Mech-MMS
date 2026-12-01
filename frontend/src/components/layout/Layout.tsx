@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Outlet, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { canSeePage } from '../../config/access';
 import Sidebar from './Sidebar';
+import ErrorBoundary from '../ErrorBoundary';
 import Header from './Header';
 import { useAuth } from '../../context/AuthContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -75,7 +76,7 @@ export default function Layout() {
           padding: isMobile ? '12px' : '20px 24px',
           background: '#F0F4F8',
         }}>
-          {canSeePage(user?.role, location.pathname) ? <Outlet /> : (
+          {canSeePage(user?.role, location.pathname) ? <ErrorBoundary key={location.pathname} where={location.pathname}><Outlet /></ErrorBoundary> : (
             <div className="glass-card" style={{ maxWidth: 520, margin: '40px auto', padding: isMobile ? 20 : 32, textAlign: 'center' }}>
               <div style={{ fontSize: 34, marginBottom: 8 }}>🔒</div>
               <div style={{ fontSize: 15, fontWeight: 700, color: '#1e293b', marginBottom: 6 }}>Not available for your role</div>

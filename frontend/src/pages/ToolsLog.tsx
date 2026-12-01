@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, Fragment } from 'react';
-import { Hammer, Boxes, Search, ChevronDown, ChevronRight, Edit2, Trash2, X, Undo2, CalendarPlus, MessageCircle, Printer, Download, AlertTriangle, PackageCheck, Copy, CheckCheck, UserCheck, ShieldAlert } from 'lucide-react';
+import { Hammer, PackagePlus, Boxes, Search, ChevronDown, ChevronRight, Edit2, Trash2, X, Undo2, CalendarPlus, MessageCircle, Printer, Download, AlertTriangle, PackageCheck, Copy, CheckCheck, UserCheck, ShieldAlert } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
@@ -42,7 +42,7 @@ const BLANK_ISSUE = { toolId: '', toolName: '', quantity: '1', accessories: '', 
   issuedToName: '', issuedToEmpId: '', issuedToCompany: '', issuedToPhone: '', purpose: '', workLocation: '', issueDate: '', expectedReturn: '', handover: 'Temporary', shift: '' };
 const BLANK_RETURN = { returnDate: '', returnedByName: '', receivedByName: '', inspectedByName: '', quantityReturned: '1', conditionIn: 'Good', inspectionRemarks: '', storageLocation: '' };
 
-type Tab = 'pending' | 'out' | 'permanent' | 'overdue' | 'returned' | 'consumed' | 'all';
+type Tab = 'pending' | 'out' | 'permanent' | 'overdue' | 'returned' | 'consumed' | 'all' | 'rcv' | 'rcvDone';
 
 export default function ToolsLog() {
   const { user } = useAuth();
@@ -56,6 +56,9 @@ export default function ToolsLog() {
 
   const [tools, setTools] = useState<Tool[]>([]);
   const [loans, setLoans] = useState<Loan[]>([]);
+  const [rcv, setRcv] = useState<Receipt[]>([]);
+  const [rcvForm, setRcvForm] = useState<{ id: string; f: typeof BLANK_RCV } | null>(null);
+  const [rcvRet, setRcvRet] = useState<{ r: Receipt; f: typeof BLANK_RCV_RET } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<Tab>('out');
@@ -72,9 +75,10 @@ export default function ToolsLog() {
 
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
+  const rcvCall = async (fn: () => Promise<void>) => { setSaving(true); try { await fn(); } catch (e: any) { alert(e?.message || 'Could not save'); } finally { setSaving(false); } };
   const load = async () => {
     setLoading(true); setError('');
-    try { const [t, l] = await Promise.all([apiFetch('/api/tools'), apiFetch('/api/tool-loans')]); setTools(t); setLoans(l); }
+    try { const [t, l, r] = await Promise.all([apiFetch('/api/tools'), apiFetch('/api/tool-loans'), apiFetch('/api/tool-loans/received').catch(() => [])]); setTools(t); setLoans(l); setRcv(r || []); }
     catch (e: any) { setError(e?.message || 'Could not load the tools log'); }
     finally { setLoading(false); }
   };
@@ -233,6 +237,9 @@ export default function ToolsLog() {
       'Code': t.toolCode, 'Tool': t.name, 'Category': t.category, 'Make': t.make, 'Serial no.': t.serialNo, 'Qty': t.quantity, 'Unit': t.unit, 'Out now': t.issuedQty,
       'Available': t.available, 'With': (t.holders || []).join(', '), 'Kept at': t.homeLocation, 'Condition': t.condition, 'Calibration due': t.calibrationDue, 'Remarks': t.remarks,
     }))), 'Tool register');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rcv.map(r => ({ 'Ref': r.receiptNo, 'Received': r.receivedDate, 'From (type)': r.fromType, 'From': r.fromName, 'Contact': r.fromContact, 'Tool': r.toolName, 'Make / model': r.makeModel, 'Serial no.': r.serialNo,
+      'Qty': r.quantity, 'Unit': r.unit, 'Condition in': r.conditionIn, 'Accessories': r.accessories, 'Purpose': r.purpose, 'Return by': r.expectedReturn, 'Received by': r.receivedBy, 'Kept at': r.keptAt, 'Status': r.status === 'Returned' ? 'Returned to owner' : 'Held',
+      'Returned on': r.returnDate, 'Returned by': r.returnedBy, 'Handed to': r.returnedTo, 'Condition out': r.conditionOut, 'Remarks': [r.remarks, r.returnRemarks].filter(Boolean).join(' / ') }))), 'Received from others');
     XLSX.writeFile(wb, `Tools_Log_${todayIso()}.xlsx`);
   };
 
@@ -296,7 +303,7 @@ export default function ToolsLog() {
     return <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 12, fontSize: 11, fontWeight: 700, background: s.bg, color: s.c, whiteSpace: l.status === 'Pending' ? 'normal' : 'nowrap', lineHeight: 1.3 }}>{s.t}</span>;
   };
 
-  const tabs: [Tab, string, number][] = [['pending', 'Waiting approval', stats.pending], ['out', 'Out now (returnable)', stats.out], ['permanent', 'Permanent custody', stats.perm], ['overdue', 'Overdue', stats.overdue], ['returned', 'Returned', loans.filter(l => l.status === 'Returned' || l.status === 'Lost').length], ['consumed', 'Consumed', loans.filter(l => l.status === 'Consumed').length], ['all', 'All records', loans.length]];
+  const tabs: [Tab, string, number][] = [['pending', 'Waiting approval', stats.pending], ['out', 'Out now (returnable)', stats.out], ['permanent', 'Permanent custody', stats.perm], ['overdue', 'Overdue', stats.overdue], ['returned', 'Returned', loans.filter(l => l.status === 'Returned' || l.status === 'Lost').length], ['consumed', 'Consumed', loans.filter(l => l.status === 'Consumed').length], ['all', 'All records', loans.length], ['rcv', 'Received from others', rcv.filter(r => r.status !== 'Returned').length], ['rcvDone', 'Returned to owner', rcv.filter(r => r.status === 'Returned').length]];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -311,6 +318,7 @@ export default function ToolsLog() {
           <button className="btn-secondary" onClick={exportXlsx} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Download size={14}/> Excel</button>
           <button className="btn-secondary" onClick={() => navigate('/tools-master')} title="All department tools: add, edit, audit" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Boxes size={14}/> Tools Master</button>
           <button className="btn-secondary" onClick={() => navigate('/tool-custody')} title="Tools each employee holds, damage slips, resignation clearance" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><UserCheck size={14}/> Tool Custody</button>
+          {canWrite && <button className="btn-secondary" onClick={() => { setTab('rcv'); setRcvForm({ id: '', f: { ...BLANK_RCV, receivedDate: todayIso(), receivedBy: me()?.name || user?.name || '' } }); }} title="Record a tool received / borrowed from another department, contractor, vendor or person" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><PackagePlus size={14}/> Receive tool</button>}
           {canWrite && <button className="btn-primary" onClick={() => openIssue()} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Hammer size={14}/> {isManager ? 'Issue tool' : 'Request tool issue'}</button>}
         </div>
       </div>
@@ -324,6 +332,7 @@ export default function ToolsLog() {
           ['overdue', stats.overdue, 'Overdue', 'not returned on time', '#DC2626'],
           ['returned', stats.returnedMonth, 'Returned this month', 'inspected & stored', '#16A34A'],
           ['master', stats.problem, 'Lost / under repair', 'needs attention', '#B45309'],
+          ['rcv', rcv.filter(r => r.status !== 'Returned').length, 'Received from others', 'borrowed in · to give back', '#0F766E'],
         ] as [Tab | 'master', number, string, string, string][]).map(([k, n, t, sub, c], i) => (
           <div key={i} className="glass-card" onClick={() => k === 'master' ? navigate('/tools-master') : setTab(k)} style={{ padding: '12px 16px', borderTop: `3px solid ${c}`, cursor: 'pointer' }}>
             <div style={{ fontSize: 26, fontWeight: 900, color: c, lineHeight: 1.1 }}>{n}</div>
@@ -367,6 +376,11 @@ export default function ToolsLog() {
         </div>
       )}
       {/* Tables */}
+      {tab === 'rcv' || tab === 'rcvDone' ? <ReceivedTable list={rcv.filter(r => (tab === 'rcvDone') === (r.status === 'Returned')).filter(r => !q.trim() || `${r.receiptNo} ${r.toolName} ${r.makeModel} ${r.serialNo} ${r.fromName} ${r.fromType} ${r.receivedBy} ${r.keptAt} ${r.purpose} ${r.returnedTo}`.toLowerCase().includes(q.trim().toLowerCase()))}
+        done={tab === 'rcvDone'} canWrite={canWrite} isManager={isManager} loading={loading}
+        onEdit={r => setRcvForm({ id: r.id, f: Object.fromEntries(Object.keys(BLANK_RCV).map(k => [k, String((r as any)[k] ?? '')])) as typeof BLANK_RCV })}
+        onReturn={r => setRcvRet({ r, f: { ...BLANK_RCV_RET, returnDate: todayIso(), returnedBy: me()?.name || user?.name || '', returnedTo: r.fromName } })}
+        onDelete={r => { if (!confirm(`Delete record ${r.receiptNo}?`)) return; rcvCall(async () => { await apiFetch(`/api/tool-loans/received/${r.id}`, { method: 'DELETE' }); setRcv(x => x.filter(y => y.id !== r.id)); }); }}/> :
       <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
         {loading ? <div style={{ padding: 32, textAlign: 'center', color: '#64748B' }}>Loading…</div>
         : error ? <div style={{ padding: 32, textAlign: 'center', color: '#B91C1C' }}>{error}</div>
@@ -452,7 +466,25 @@ export default function ToolsLog() {
             </tbody>
           </table>
         )}
-      </div>
+      </div>}
+
+      {/* Received from others: new / edit */}
+      {rcvForm && <RcvModal title={rcvForm.id ? 'Edit received tool' : 'Receive tool from others'} onClose={() => setRcvForm(null)} saving={saving}
+        onSave={() => rcvCall(async () => { const f = rcvForm.f; const r = await apiFetch(rcvForm.id ? `/api/tool-loans/received/${rcvForm.id}` : '/api/tool-loans/received', { method: rcvForm.id ? 'PUT' : 'POST', body: JSON.stringify(f) }); setRcv(x => rcvForm.id ? x.map(y => y.id === r.id ? r : y) : [r, ...x]); setRcvForm(null); })}>
+        <RcvFields f={rcvForm.f} set={(k, v) => setRcvForm({ ...rcvForm, f: { ...rcvForm.f, [k]: v } })} people={activeEmps.map(e => e.name)}/>
+      </RcvModal>}
+      {rcvRet && <RcvModal title={`Return to owner — ${rcvRet.r.receiptNo}`} onClose={() => setRcvRet(null)} saving={saving} saveLabel="Return to owner"
+        onSave={() => rcvCall(async () => { const r = await apiFetch(`/api/tool-loans/received/${rcvRet.r.id}/return`, { method: 'POST', body: JSON.stringify(rcvRet.f) }); setRcv(x => x.map(y => y.id === r.id ? r : y)); setRcvRet(null); setTab('rcvDone'); })}>
+        <div style={{ fontSize: 12, color: '#334155', marginBottom: 8 }}><b>{rcvRet.r.quantity} × {rcvRet.r.toolName}</b> received {fmtD(rcvRet.r.receivedDate)} from <b>{rcvRet.r.fromName}</b> ({rcvRet.r.fromType})</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 12 }}>
+          <label>Return date *<input type="date" value={rcvRet.f.returnDate} onChange={e => setRcvRet({ ...rcvRet, f: { ...rcvRet.f, returnDate: e.target.value } })} style={inp}/></label>
+          <label>Condition when returned<select value={rcvRet.f.conditionOut} onChange={e => setRcvRet({ ...rcvRet, f: { ...rcvRet.f, conditionOut: e.target.value } })} style={inp}>{['Good', 'Fair', 'Damaged', 'Missing parts'].map(c => <option key={c}>{c}</option>)}</select></label>
+          <label>Returned by (E&amp;I)<input value={rcvRet.f.returnedBy} list="rcv-people" onChange={e => setRcvRet({ ...rcvRet, f: { ...rcvRet.f, returnedBy: e.target.value } })} style={inp}/></label>
+          <label>Handed to (owner side)<input value={rcvRet.f.returnedTo} onChange={e => setRcvRet({ ...rcvRet, f: { ...rcvRet.f, returnedTo: e.target.value } })} style={inp}/></label>
+          <label style={{ gridColumn: '1 / -1' }}>Remarks<input value={rcvRet.f.returnRemarks} onChange={e => setRcvRet({ ...rcvRet, f: { ...rcvRet.f, returnRemarks: e.target.value } })} style={inp}/></label>
+        </div>
+        <datalist id="rcv-people">{activeEmps.map(e => <option key={e.empId} value={e.name}/>)}</datalist>
+      </RcvModal>}
 
       {/* Issue tool */}
       {issue && modal(() => setIssue(null), 680, <>
@@ -586,4 +618,73 @@ export default function ToolsLog() {
       </>)}
     </div>
   );
+}
+
+// ── Tools received / borrowed from others (another department, contractor, vendor, employee) ──
+interface Receipt { id: string; receiptNo: string; receivedDate: string; fromType: string; fromName: string; fromContact: string; toolName: string; makeModel: string; serialNo: string; quantity: number; unit: string;
+  conditionIn: string; accessories: string; purpose: string; expectedReturn: string; receivedBy: string; keptAt: string; remarks: string; status: string; returnDate: string; returnedBy: string; returnedTo: string; conditionOut: string; returnRemarks: string; recordedBy: string }
+const BLANK_RCV = { receivedDate: '', fromType: 'Department', fromName: '', fromContact: '', toolName: '', makeModel: '', serialNo: '', quantity: '1', unit: 'Nos', conditionIn: 'Good', accessories: '', purpose: '', expectedReturn: '', receivedBy: '', keptAt: '', remarks: '' };
+const BLANK_RCV_RET = { returnDate: '', returnedBy: '', returnedTo: '', conditionOut: 'Good', returnRemarks: '' };
+const rInp: React.CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '7px 9px', border: '1px solid #CBD5E1', borderRadius: 7, fontSize: 13, background: '#fff' };
+
+function RcvModal({ title, onClose, onSave, saving, saveLabel = 'Save', children }: { title: string; onClose: () => void; onSave: () => void; saving: boolean; saveLabel?: string; children: React.ReactNode }) {
+  return <div className="modal-overlay" onClick={() => !saving && onClose()} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
+    <div onClick={e => e.stopPropagation()} style={{ background: '#fff', borderRadius: 12, padding: 18, width: 'min(680px, 100%)', maxHeight: '90vh', overflow: 'auto', boxShadow: '0 20px 50px rgba(0,0,0,.25)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', marginBottom: 10 }}><b style={{ fontSize: 15 }}>{title}</b><button onClick={onClose} style={{ marginLeft: 'auto', border: 'none', background: 'none', cursor: 'pointer' }}><X size={16}/></button></div>
+      {children}
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}><button className="btn-secondary" onClick={onClose} disabled={saving}>Cancel</button><button className="btn-primary" onClick={onSave} disabled={saving}>{saving ? 'Saving…' : saveLabel}</button></div>
+    </div>
+  </div>;
+}
+function RcvFields({ f, set, people }: { f: typeof BLANK_RCV; set: (k: keyof typeof BLANK_RCV, v: string) => void; people: string[] }) {
+  const L = (label: string, k: keyof typeof BLANK_RCV, extra: any = {}, span = 1) => <label style={{ fontSize: 12, gridColumn: span > 1 ? '1 / -1' : undefined }}>{label}<input value={f[k]} onChange={e => set(k, e.target.value)} style={rInp} {...extra}/></label>;
+  return <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+    <div style={{ gridColumn: '1 / -1', fontSize: 11, fontWeight: 800, color: '#0F766E', borderBottom: '1px solid #CCFBF1', paddingBottom: 2 }}>RECEIVED FROM</div>
+    <label style={{ fontSize: 12 }}>From (type)<select value={f.fromType} onChange={e => set('fromType', e.target.value)} style={rInp}>{['Department', 'Contractor', 'Vendor / supplier', 'Employee', 'Other'].map(x => <option key={x}>{x}</option>)}</select></label>
+    {L('Name — person / company / department *', 'fromName', { placeholder: 'e.g. Mechanical dept – Mr. X' })}
+    {L('Contact (phone / e-mail)', 'fromContact')}
+    {L('Received date *', 'receivedDate', { type: 'date' })}
+    <div style={{ gridColumn: '1 / -1', fontSize: 11, fontWeight: 800, color: '#0F766E', borderBottom: '1px solid #CCFBF1', paddingBottom: 2, marginTop: 4 }}>TOOL</div>
+    {L('Tool / description *', 'toolName', { placeholder: 'e.g. Insulation tester 5 kV' }, 2)}
+    {L('Make / model', 'makeModel')}{L('Serial no.', 'serialNo')}
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>{L('Qty', 'quantity', { type: 'number', min: 1 })}{L('Unit', 'unit')}</div>
+    <label style={{ fontSize: 12 }}>Condition when received<select value={f.conditionIn} onChange={e => set('conditionIn', e.target.value)} style={rInp}>{['Good', 'Fair', 'Damaged', 'Missing parts'].map(x => <option key={x}>{x}</option>)}</select></label>
+    {L('Accessories (case, leads, charger…)', 'accessories', {}, 2)}
+    <div style={{ gridColumn: '1 / -1', fontSize: 11, fontWeight: 800, color: '#0F766E', borderBottom: '1px solid #CCFBF1', paddingBottom: 2, marginTop: 4 }}>USE &amp; RETURN</div>
+    {L('Purpose / where used', 'purpose', {}, 2)}
+    {L('Return to owner by', 'expectedReturn', { type: 'date' })}
+    {L('Received by (E&I)', 'receivedBy', { list: 'rcv-people-f' })}
+    <label style={{ fontSize: 12 }}>Kept at<input value={f.keptAt} list="rcv-places" onChange={e => set('keptAt', e.target.value)} style={rInp}/></label>
+    {L('Remarks', 'remarks')}
+    <datalist id="rcv-people-f">{people.map(n => <option key={n} value={n}/>)}</datalist>
+    <datalist id="rcv-places">{STORE_PLACES.map(n => <option key={n} value={n}/>)}</datalist>
+  </div>;
+}
+function ReceivedTable({ list, done, canWrite, isManager, loading, onEdit, onReturn, onDelete }: { list: Receipt[]; done: boolean; canWrite: boolean; isManager: boolean; loading: boolean; onEdit: (r: Receipt) => void; onReturn: (r: Receipt) => void; onDelete: (r: Receipt) => void }) {
+  const today = todayIso();
+  const b = (c: string, bd: string, col: string): React.CSSProperties => ({ padding: '4px 9px', borderRadius: 7, border: `1px solid ${bd}`, background: c, color: col, cursor: 'pointer', fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 });
+  return <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
+    <div style={{ padding: '9px 14px', fontSize: 12, color: '#0F766E', background: '#F0FDFA', borderBottom: '1px solid #CCFBF1' }}>{done
+      ? 'Tools received from others and already given back — kept as a record.'
+      : 'Tools received / borrowed from another department, contractor, vendor or person. Press “Return to owner” when it goes back — it then moves to “Returned to owner”.'}</div>
+    {loading ? <div style={{ padding: 32, textAlign: 'center', color: '#64748B' }}>Loading…</div> :
+    <table className="data-table" style={{ fontSize: 12, minWidth: 1150, width: '100%' }}>
+      <thead><tr><th>Ref / received</th><th>Tool</th><th>Received from</th><th>Received by · purpose</th>{done ? <th>Returned</th> : <><th>Kept at</th><th>Return by</th></>}<th>Remarks</th><th/></tr></thead>
+      <tbody>{list.length ? list.map(r => { const late = !done && r.expectedReturn && r.expectedReturn < today; return <tr key={r.id}>
+        <td style={{ whiteSpace: 'nowrap' }}><b style={{ fontFamily: 'monospace', color: '#0F766E' }}>{r.receiptNo}</b><div style={{ color: '#64748B' }}>{fmtD(r.receivedDate)}</div></td>
+        <td><b>{r.quantity} × {r.toolName}</b>{(r.makeModel || r.serialNo) && <div style={{ fontSize: 11, color: '#64748B' }}>{[r.makeModel, r.serialNo && `S/N ${r.serialNo}`].filter(Boolean).join(' · ')}</div>}
+          <div style={{ fontSize: 11, color: r.conditionIn === 'Good' ? '#15803D' : '#B45309' }}>in: {r.conditionIn}{r.accessories ? ` · ${r.accessories}` : ''}</div></td>
+        <td><b>{r.fromName}</b><div style={{ fontSize: 11, color: '#64748B' }}>{r.fromType}{r.fromContact ? ` · ${r.fromContact}` : ''}</div></td>
+        <td>{r.receivedBy || '—'}{r.purpose && <div style={{ fontSize: 11, color: '#64748B' }}>{r.purpose}</div>}</td>
+        {done ? <td style={{ whiteSpace: 'nowrap' }}><b style={{ color: '#15803D' }}>{fmtD(r.returnDate)}</b><div style={{ fontSize: 11, color: '#64748B' }}>by {r.returnedBy} → {r.returnedTo}</div><div style={{ fontSize: 11, color: r.conditionOut === 'Good' ? '#15803D' : '#B45309' }}>out: {r.conditionOut}</div></td>
+          : <><td>{r.keptAt || '—'}</td><td style={{ whiteSpace: 'nowrap', color: late ? '#DC2626' : '#334155', fontWeight: late ? 800 : 400 }}>{r.expectedReturn ? fmtD(r.expectedReturn) : '—'}{late && <div style={{ fontSize: 10 }}>overdue — give back</div>}</td></>}
+        <td style={{ fontSize: 11, color: '#475569', maxWidth: 220 }}>{[r.remarks, r.returnRemarks].filter(Boolean).join(' / ') || '—'}</td>
+        <td style={{ whiteSpace: 'nowrap' }}>
+          {!done && canWrite && <button style={b('#F0FDFA', '#5EEAD4', '#0F766E')} onClick={() => onReturn(r)}><Undo2 size={12}/> Return to owner</button>}{' '}
+          {canWrite && (!done || isManager) && <button title="Edit" style={b('#fff', '#E2E8F0', '#334155')} onClick={() => onEdit(r)}><Edit2 size={12}/></button>}{' '}
+          {isManager && <button title="Delete" style={b('#fff', '#FECACA', '#DC2626')} onClick={() => onDelete(r)}><Trash2 size={12}/></button>}
+        </td></tr>; })
+        : <tr><td colSpan={8} style={{ padding: 32, textAlign: 'center', color: '#94A3B8' }}>{done ? 'Nothing returned to an owner yet.' : 'No tools received from others right now.'}</td></tr>}</tbody>
+    </table>}
+  </div>;
 }
