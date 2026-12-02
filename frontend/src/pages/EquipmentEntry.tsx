@@ -353,7 +353,7 @@ export default function EquipmentEntry() {
   }, [displayed]);
 
   const pages = Math.ceil(total / 25);
-  const thStyle: React.CSSProperties = { padding: '9px 12px', textAlign: 'left', fontSize: 10, fontWeight: 700, color: '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5, background: '#1e293b', whiteSpace: 'nowrap' };
+  const thStyle: React.CSSProperties = { padding: '9px 12px', textAlign: 'left', fontSize: 10, fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5, background: '#f8fafc', borderBottom: '1px solid #e2e8f0', whiteSpace: 'nowrap' };
   const tdStyle: React.CSSProperties = { padding: '8px 12px', fontSize: 12, color: '#334155', verticalAlign: 'middle' };
 
   return (
@@ -424,14 +424,14 @@ export default function EquipmentEntry() {
                     return (
                       <>
                         <tr key={`hdr-${group.key}`} onClick={() => toggleMonth(group.key)}
-                          style={{ background: 'linear-gradient(90deg,#4c1d95 0%,#6d28d9 60%,#7c3aed 100%)', cursor: 'pointer', userSelect: 'none' }}>
-                          <td colSpan={11} style={{ padding: '10px 16px' }}>
+                          style={{ background: '#f5f3ff', borderTop: '1px solid #e2e8f0', borderBottom: '1px solid #e2e8f0', cursor: 'pointer', userSelect: 'none' }}>
+                          <td colSpan={11} style={{ padding: '10px 16px', borderLeft: '4px solid #7c3aed' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                              <span style={{ fontSize: 14, color: 'rgba(255,255,255,0.7)', minWidth: 14 }}>{expanded ? '▾' : '▸'}</span>
-                              <span style={{ fontSize: 13, fontWeight: 700, color: '#fff', minWidth: 140, letterSpacing: 0.3 }}>{group.label}</span>
-                              <span style={{ fontSize: 11, color: '#c4b5fd', background: 'rgba(255,255,255,0.15)', padding: '2px 9px', borderRadius: 10 }}>{group.entries.length} entr{group.entries.length === 1 ? 'y' : 'ies'}</span>
-                              <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.6)' }}>{group.totalHours}h total</span>
-                              <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: '#fff' }}>AED {group.totalCost.toLocaleString('en-AE')}</span>
+                              <span style={{ fontSize: 14, color: '#7c3aed', minWidth: 14 }}>{expanded ? '▾' : '▸'}</span>
+                              <span style={{ fontSize: 13, fontWeight: 700, color: '#4c1d95', minWidth: 140, letterSpacing: 0.3 }}>{group.label}</span>
+                              <span style={{ fontSize: 11, fontWeight: 600, color: '#6d28d9', background: '#ede9fe', padding: '2px 9px', borderRadius: 10 }}>{group.entries.length} entr{group.entries.length === 1 ? 'y' : 'ies'}</span>
+                              <span style={{ fontSize: 11, color: '#64748b' }}>{group.totalHours}h total</span>
+                              <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: '#5b21b6' }}>AED {group.totalCost.toLocaleString('en-AE')}</span>
                             </div>
                           </td>
                         </tr>
