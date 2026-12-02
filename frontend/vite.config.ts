@@ -7,11 +7,16 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const deptAbbr    = env.VITE_DEPT_ABBR    || 'E&I'
   const companyName = env.VITE_COMPANY_NAME || 'Glass Technology (MENA) L.L.C'
-  const appShortName = env.VITE_APP_SHORT_NAME || 'GT-EI-MMS'
-  const appName      = env.VITE_APP_NAME      || 'GT-EI Maintenance Management System'
+  const appShortName = env.VITE_APP_SHORT_NAME || 'GT_MECH_MMS'
+  const appName      = env.VITE_APP_NAME      || 'GT Mechanical Maintenance Management System'
 
   return {
     plugins: [
+      // Fill the app name into index.html (tab title) even when the env var is not set
+      {
+        name: 'app-name-html',
+        transformIndexHtml: (html: string) => html.replace(/%VITE_APP_SHORT_NAME%/g, appShortName),
+      },
       react(),
       tailwindcss(),
       VitePWA({
