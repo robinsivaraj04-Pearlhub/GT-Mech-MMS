@@ -112,7 +112,7 @@ app.use('/api/tool-self-audits',selfAuditRouter); // Tool custody: employee self
 app.use('/api/hv',hvRoutes);                  // Energy: 11 kV HV load card
 app.use('/api/lv',lvRoutes);                  // Energy: 415 V LV panel load cards
 app.use('/api/tasks',taskRoutes);              // Task list: routine + manual tasks (Manager / Engineer)
-app.use('/api/users',userRoutes);              // Login management (Manager / Deputy)
+app.use('/api/users',userRoutes);              // Login management (Super Admin only)
 app.use('/api/ppe',ppeRoutes);                // Safety: PPE master list, monthly / project PPE requests
 app.use('/api/followup-jobs',followupJobRoutes);
 app.use('/api/reminders',reminderRoutes);

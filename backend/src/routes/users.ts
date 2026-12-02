@@ -4,10 +4,11 @@ import User from '../models/User';
 import { authorize, forgetUserStatus } from '../middleware/auth';
 import { logActivity } from '../middleware/activityLog';
 
-// /api/users — login management for the Manager and Deputy Manager:
+// /api/users — login management, Super Admin only:
 // create a login for each team member, edit, reset password, put on hold / activate, delete.
+// Managers and Deputy Managers cannot list or change logins.
 const router = Router();
-router.use(authorize('super_admin', 'manager', 'deputy_manager'));
+router.use(authorize('super_admin'));
 
 const ROLES = ['super_admin', 'manager', 'deputy_manager', 'shift_engineer', 'guest'];
 const ROLE_LABEL: Record<string, string> = { super_admin: 'Super Admin', manager: 'Manager', deputy_manager: 'Deputy Manager', shift_engineer: 'Engineer', guest: 'User' };
