@@ -21,10 +21,11 @@ function MechanicalFx() {
   return (
     <svg className="lg-fx" viewBox="0 0 1536 864" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       <defs>
+        <linearGradient id="mechSky" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#0875DF"/><stop offset=".48" stopColor="#55B8F5"/><stop offset="1" stopColor="#DDF3FF"/></linearGradient>
         <linearGradient id="mechSteel" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#94A3B8"/><stop offset=".5" stopColor="#334155"/><stop offset="1" stopColor="#0F172A"/></linearGradient>
         <linearGradient id="mechPipe" x1="0" y1="0" x2="1" y2="0"><stop stopColor="#38BDF8"/><stop offset=".5" stopColor="#0EA5E9"/><stop offset="1" stopColor="#075985"/></linearGradient>
       </defs>
-      <path d="M0 0H1536V864H0Z" fill="#0B1F3A"/>
+      <path d="M0 0H1536V864H0Z" fill="url(#mechSky)"/>
       {Array.from({length:16},(_,i)=><path key={'v'+i} d={`M${i*105} 0V864`} stroke="#93C5FD" strokeOpacity=".07"/>)}
       {Array.from({length:9},(_,i)=><path key={'h'+i} d={`M0 ${i*105}H1536`} stroke="#93C5FD" strokeOpacity=".06"/>)}
       <g opacity=".75" stroke="#64748B" strokeWidth="12" fill="none"><path d="M40 130H1490M40 130V760M1490 130V760M40 760H1490"/><path d="M180 130V760M480 130V760M800 130V760M1120 130V760" strokeWidth="5"/></g>
@@ -32,7 +33,23 @@ function MechanicalFx() {
       <g transform="translate(650 590)"><rect x="-180" y="-65" width="205" height="130" rx="18" fill="#1D4ED8" stroke="#93C5FD" strokeWidth="5"/>{Array.from({length:9},(_,i)=><path key={i} d={`M${-150+i*20} -52V52`} stroke="#60A5FA" strokeWidth="5"/>) }<path d="M25 -85H185L225 -45V65L185 85H25Z" fill="url(#mechSteel)" stroke="#CBD5E1" strokeWidth="5"/><circle cx="125" cy="0" r="54" fill="#334155" stroke="#CBD5E1" strokeWidth="7"/><circle cx="125" cy="0" r="18" fill="#0F172A"/><path d="M225 0H290" stroke="#CBD5E1" strokeWidth="18"/></g>
       <g fill="none" stroke="url(#mechPipe)" strokeWidth="25" strokeLinejoin="round"><path d="M1180 120V340Q1180 375 1215 375H1530"/><path d="M1320 120V245Q1320 275 1350 275H1530"/><path d="M1100 460V650Q1100 680 1130 680H1530"/></g>
       <g fill="#0C4A6E" stroke="#7DD3FC" strokeWidth="5"><circle cx="1180" cy="375" r="25"/><circle cx="1320" cy="275" r="25"/><circle cx="1100" cy="650" r="25"/></g>
-      <path d="M0 780L1536 690V864H0Z" fill="#071629" opacity=".8"/>
+      <g transform="translate(900 345)" opacity=".98">
+        <ellipse cx="0" cy="450" rx="185" ry="24" fill="#0F3D68" opacity=".25"/>
+        <path d="M-130 505Q-145 360 -95 245Q-70 190 0 185Q75 190 105 245Q150 360 130 505Z" fill="#082F58"/>
+        <path d="M-100 260Q-35 220 0 235Q40 220 95 260L120 480H-125Z" fill="#FACC15"/>
+        <path d="M-83 270L-55 270L-35 485H-95Z M55 270L82 270L100 485H42Z" fill="#E2F2F8"/>
+        <path d="M-110 325Q-150 350 -175 430L-125 458L-70 370 M100 325Q150 350 175 430L125 458L70 370" fill="none" stroke="#082F58" strokeWidth="55" strokeLinecap="round"/>
+        <path d="M-170 430L-210 500M170 430L205 500" stroke="#CBD5E1" strokeWidth="25" strokeLinecap="round"/>
+        <path d="M-28 190V245M28 190V245" stroke="#F1C7A7" strokeWidth="35" strokeLinecap="round"/>
+        <ellipse cx="0" cy="125" rx="72" ry="88" fill="#B87954"/>
+        <path d="M-72 105Q-72 5 0 12Q75 12 74 110L58 75Q0 42 -60 80Z" fill="#172033"/>
+        <path d="M-88 62Q-72 -30 0 -34Q78 -28 90 62L65 50Q0 22 -65 52Z" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="7"/>
+        <path d="M-82 57H82" stroke="#F59E0B" strokeWidth="9"/>
+        <path d="M-25 125H25" stroke="#334155" strokeWidth="7" strokeLinecap="round"/>
+        <path d="M-90 425L-120 520M90 425L120 520" stroke="#E2E8F0" strokeWidth="18" strokeLinecap="round"/>
+        <path d="M-5 370L-80 490M15 370L90 490" stroke="#94A3B8" strokeWidth="15" strokeLinecap="round"/>
+      </g>
+      <path d="M0 780L1536 690V864H0Z" fill="#0B3157" opacity=".24"/>
     </svg>
   );
 }
