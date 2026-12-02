@@ -1,4 +1,4 @@
-export type UserRole = 'manager' | 'deputy_manager' | 'shift_engineer' | 'guest';
+export type UserRole = 'super_admin' | 'manager' | 'deputy_manager' | 'shift_engineer' | 'guest';
 
 export interface User {
   id: string;

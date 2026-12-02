@@ -11,20 +11,28 @@ interface Login { id: string; name: string; loginId: string; role: string; depar
 const ROLES: [string, string, string][] = [
   ['guest', 'User', 'view everything, raise own requests (PPE, self-audit)'],
   ['shift_engineer', 'Engineer', 'work in the engineer modules (jobs, tools, spares, MR…)'],
-  ['deputy_manager', 'Deputy Manager', 'full access, approvals, manage logins'],
-  ['manager', 'Manager', 'full access, approvals, manage all logins'],
+  ['deputy_manager', 'Deputy Manager', 'full access, approvals, manage logins (except Manager & Super Admin)'],
+  ['manager', 'Manager', 'full access, approvals, manage all logins (except Super Admin)'],
+  ['super_admin', 'Super Admin', 'highest authority — manage all logins including Manager accounts'],
 ];
-const ROLE_C: Record<string, [string, string]> = { manager: ['#EDE9FE', '#6D28D9'], deputy_manager: ['#DBEAFE', '#1D4ED8'], shift_engineer: ['#DCFCE7', '#15803D'], guest: ['#F1F5F9', '#475569'] };
+const ROLE_C: Record<string, [string, string]> = {
+  super_admin:    ['#FEF3C7', '#92400E'],
+  manager:        ['#EDE9FE', '#6D28D9'],
+  deputy_manager: ['#DBEAFE', '#1D4ED8'],
+  shift_engineer: ['#DCFCE7', '#15803D'],
+  guest:          ['#F1F5F9', '#475569'],
+};
 const roleName = (r: string) => ROLES.find(x => x[0] === r)?.[1] || r;
 const nk = (s: string) => (s || '').toLowerCase().replace(/^\s*(mr|mrs|ms|miss|dr)\b\.?/, '').replace(/[^a-z]/g, '');
 const fmtDT = (s?: string | null) => s ? new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 const BLANKV = /^(nil|n\/a|none|--|—|-|na)$/i;
 const guessRole = (designation: string) => /deputy/i.test(designation) ? 'deputy_manager' : /manager/i.test(designation) && !/asst|assistant/i.test(designation) ? 'manager' : /engineer|supervisor|in-?charge/i.test(designation) ? 'shift_engineer' : 'guest';
-const BLANK = { name: '', loginId: '', employeeId: '', role: 'guest', department: 'Electrical & Instrumentation', phone: '', shift: '', password: '' };
+const BLANK = { name: '', loginId: '', employeeId: '', role: 'guest', department: 'Mechanical & Utility', phone: '', shift: '', password: '' };
 
 export default function UserLogins() {
   const { user } = useAuth();
-  const isMgr = user?.role === 'manager';
+  const isSuperAdmin = user?.role === 'super_admin';
+  const isMgr = user?.role === 'manager' || isSuperAdmin;
   const { employees } = useEmployees();
   const staff = useMemo(() => employees.filter(e => e.status !== 'resigned' && e.status !== 'not_joined').sort(byHierarchy), [employees]);
   const [list, setList] = useState<Login[]>([]);
@@ -43,7 +51,12 @@ export default function UserLogins() {
   const empOf = (u: Login) => staff.find(e => e.empId === u.employeeId) || employees.find(e => e.empId === u.employeeId) || staff.find(e => nk(e.name) === nk(u.name));
   const phoneOf = (e: any) => e ? ([e.uaePhone, e.companyPhone, e.indiaPhone].find((v: any) => v && !BLANKV.test(String(v).trim())) || '') : '';
   const self = (u: Login) => u.loginId === (user?.email || '').toLowerCase();
-  const mayTouch = (u: Login) => isMgr || u.role !== 'manager';
+  // super_admin can touch everyone | manager can touch non-super_admin | deputy can touch non-manager and non-super_admin
+  const mayTouch = (u: Login) => {
+    if (isSuperAdmin) return true;
+    if (user?.role === 'manager') return u.role !== 'super_admin';
+    return u.role !== 'manager' && u.role !== 'super_admin';
+  };
 
   const without = useMemo(() => staff.filter(e => !list.some(u => u.employeeId === e.empId || nk(u.name) === nk(e.name))), [staff, list]);
   const shown = useMemo(() => { const t = q.trim().toLowerCase(); return list.filter(u => !t || `${u.name} ${u.loginId} ${u.employeeId} ${roleName(u.role)} ${empOf(u)?.designation || ''}`.toLowerCase().includes(t)); }, [list, q, staff]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -129,7 +142,7 @@ export default function UserLogins() {
                       {!self(u) && (u.isActive ? <button onClick={() => setHold({ u, reason: '' })} style={btn('#FFFBEB', '#FCD34D', '#B45309')}><PauseCircle size={11}/> Hold</button>
                         : <button onClick={() => activate(u)} style={btn('#F0FDF4', '#86EFAC', '#15803D')}><PlayCircle size={11}/> Activate</button>)}
                       {!self(u) && <button title="Delete login" onClick={() => del(u)} style={{ ...btn('#fff', '#FECACA', '#DC2626'), padding: '4px 7px' }}><Trash2 size={11}/></button>}
-                    </> : <span style={{ fontSize: 11, color: '#94A3B8' }}><ShieldCheck size={11}/> Manager login — only the Manager can change it</span>}
+                    </> : <span style={{ fontSize: 11, color: u.role === 'super_admin' ? '#92400E' : '#94A3B8' }}><ShieldCheck size={11}/> {u.role === 'super_admin' ? 'Super Admin — only Super Admin can change this' : 'Manager login — only the Manager or Super Admin can change it'}</span>}
                   </div></td>
                 </tr>); })}
               {shown.length === 0 && <tr><td colSpan={7} style={{ padding: 28, textAlign: 'center', color: '#94A3B8' }}>No logins.</td></tr>}
@@ -150,7 +163,11 @@ export default function UserLogins() {
           <label><span style={lbl}>Mobile (to send the password on WhatsApp)</span><input style={inp} value={form.phone} onChange={e => setForm(f => f && { ...f, phone: e.target.value })} placeholder="+971 5x xxx xxxx"/></label>
           <div style={{ gridColumn: '1 / -1' }}><span style={lbl}>Role *</span>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-              {ROLES.filter(([k]) => k !== 'manager' || isMgr || form.role === 'manager').map(([k, t, sub]) => (
+              {ROLES.filter(([k]) => {
+                if (k === 'super_admin') return isSuperAdmin || form.role === 'super_admin';
+                if (k === 'manager') return isMgr || form.role === 'manager';
+                return true;
+              }).map(([k, t, sub]) => (
                 <button key={k} type="button" disabled={form.id !== undefined && list.find(x => x.id === form.id) && self(list.find(x => x.id === form.id)!) && k !== form.role} onClick={() => setForm(f => f && { ...f, role: k })}
                   style={{ textAlign: 'left', padding: '7px 10px', borderRadius: 8, cursor: 'pointer', border: `1.5px solid ${form.role === k ? ROLE_C[k][1] : '#E2E8F0'}`, background: form.role === k ? ROLE_C[k][0] : '#fff' }}>
                   <div style={{ fontSize: 13, fontWeight: 700, color: form.role === k ? ROLE_C[k][1] : '#334155' }}>{t}</div><div style={{ fontSize: 10, color: '#64748B' }}>{sub}</div></button>
