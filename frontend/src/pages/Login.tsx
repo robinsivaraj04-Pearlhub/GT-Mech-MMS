@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Eye, EyeOff, Zap, Shield, Lock, User, AlertCircle, Wrench, Cpu, Gauge, HardHat, BarChart3, ArrowRight, Sun, CheckCircle2 } from 'lucide-react';
+import { Eye, EyeOff, Zap, Shield, Lock, User, AlertCircle, Wrench, Cpu, Gauge, HardHat, BarChart3, ArrowRight, Sun, CheckCircle2, Cog, Droplets, Truck, Settings, Activity } from 'lucide-react';
 import { DEPT_NAME, COMPANY_NAME, COMPANY_LOC } from '../config/dept';
 
 // Login: full-page photo (glass factory, solar panels, green campus — /login-bg.jpg) with headline + live cards on the left,
@@ -14,67 +14,25 @@ const QUOTES = [
   { text: 'Quality means doing it right when no one is looking.', author: 'Henry Ford' },
   { text: 'Excellence is never an accident — it is the result of high intention and skilful execution.', author: 'Aristotle' },
 ];
-const AREAS: [typeof Zap, string][] = [[Zap, 'Electrical'], [Gauge, 'Instrumentation'], [Cpu, 'Automation'], [Wrench, 'Maintenance'], [HardHat, 'Safety'], [BarChart3, 'Analytics']];
+const AREAS: [typeof Zap, string][] = [[Truck, 'Conveyors'], [Cog, 'Gearboxes & motors'], [Droplets, 'Pumps & water'], [Settings, 'Utilities'], [Wrench, 'Mechanical PM'], [Activity, 'Condition monitoring']];
 
-// ── Animated layer on top of the photo (same 1536×864 frame as the photo, so it lines up at any screen size):
-// sun, sunbeams onto the solar panels, light sweep on the panels, energy flowing from the panels into the plant, wind turbines.
-function PhotoFx() {
-  const turbine = (x: number, y: number, h: number, dur: string) => (
-    <g transform={`translate(${x} ${y})`} opacity=".92">
-      <path d={`M-2.2 0 L2.2 0 L1.2 ${-h} L-1.2 ${-h} Z`} fill="#F8FAFC"/>
-      <g transform={`translate(0 ${-h})`}>
-        <g><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur={dur} repeatCount="indefinite"/>
-          {[0, 120, 240].map(a => <path key={a} transform={`rotate(${a})`} d={`M0 0 C 4 ${-h * .14}, 3.5 ${-h * .36}, 0 ${-h * .48} C -2 ${-h * .36}, -3 ${-h * .14}, 0 0 Z`} fill="#fff"/>)}
-        </g>
-        <circle r="3" fill="#E2E8F0"/>
-      </g>
-    </g>
-  );
-  const flow = 'M 330 712 C 420 690, 470 680, 520 668 S 600 650, 640 640';
-  const flow2 = 'M 640 640 C 760 630, 860 640, 980 650 S 1180 640, 1290 600';
+// Mechanical plant backdrop: conveyors, motor/gearbox and utility pipework.
+function MechanicalFx() {
   return (
     <svg className="lg-fx" viewBox="0 0 1536 864" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       <defs>
-        <radialGradient id="fxSun" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#FFFBEB" stopOpacity="1"/><stop offset=".18" stopColor="#FEF3C7" stopOpacity=".95"/><stop offset=".42" stopColor="#FDE68A" stopOpacity=".45"/><stop offset="1" stopColor="#FDE68A" stopOpacity="0"/></radialGradient>
-        <linearGradient id="fxBeam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#FEF9C3" stopOpacity=".55"/><stop offset="1" stopColor="#FEF9C3" stopOpacity="0"/></linearGradient>
-        <linearGradient id="fxSweep" x1="0" y1="0" x2="1" y2=".3">
-          <stop offset="0" stopColor="#fff" stopOpacity="0"/><stop offset=".5" stopColor="#fff" stopOpacity=".75"/><stop offset="1" stopColor="#fff" stopOpacity="0"/>
-        </linearGradient>
-        <clipPath id="fxPanels"><path d="M0 664 L390 682 L652 752 L180 820 L0 836 Z"/></clipPath>
-        <filter id="fxGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        <linearGradient id="mechSteel" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#94A3B8"/><stop offset=".5" stopColor="#334155"/><stop offset="1" stopColor="#0F172A"/></linearGradient>
+        <linearGradient id="mechPipe" x1="0" y1="0" x2="1" y2="0"><stop stopColor="#38BDF8"/><stop offset=".5" stopColor="#0EA5E9"/><stop offset="1" stopColor="#075985"/></linearGradient>
       </defs>
-      {/* sun + slowly turning rays */}
-      <circle cx="770" cy="130" r="230" fill="url(#fxSun)"><animate attributeName="r" values="215;245;215" dur="6s" repeatCount="indefinite"/></circle>
-      <g transform="translate(770 130)" opacity=".32">
-        <g><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="60s" repeatCount="indefinite"/>
-          {Array.from({ length: 16 }, (_, i) => <path key={i} transform={`rotate(${i * 22.5})`} d="M -3.5 -66 L 0 -150 L 3.5 -66 Z" fill="#FEF9C3"/>)}
-        </g>
-      </g>
-      <circle cx="770" cy="130" r="54" fill="#FFFBEB"/>
-      {/* sunbeams falling on the solar panels */}
-      {[[0, 1], [1, 1.3], [2, .8]].map(([k, o]) => (
-        <path key={k} d={`M ${748 + k * 18} 160 L ${80 + k * 150} 700 L ${200 + k * 150} 760 Z`} fill="url(#fxBeam)" opacity={.35 * o}>
-          <animate attributeName="opacity" values={`${.15 * o};${.45 * o};${.15 * o}`} dur={`${4 + k}s`} repeatCount="indefinite"/>
-        </path>
-      ))}
-      {/* light sweep across the panels */}
-      <g clipPath="url(#fxPanels)">
-        <rect x="-300" y="640" width="260" height="220" fill="url(#fxSweep)" transform="skewX(-25)">
-          <animate attributeName="x" values="-300;900" dur="4.5s" repeatCount="indefinite"/>
-        </rect>
-      </g>
-      {/* solar power → plant → grid */}
-      <path d={flow} stroke="#FDE047" strokeOpacity=".55" strokeWidth="2.5" fill="none" strokeDasharray="4 8"/>
-      <path d={flow2} stroke="#FDE047" strokeOpacity=".35" strokeWidth="2" fill="none" strokeDasharray="4 10"/>
-      {[0, .7, 1.4].map(d => <circle key={d} r="5.5" fill="#FDE047" filter="url(#fxGlow)"><animateMotion dur="2.1s" begin={`${d}s`} repeatCount="indefinite" path={flow}/></circle>)}
-      {[0, 1.2, 2.4].map(d => <circle key={d} r="4" fill="#FEF08A" filter="url(#fxGlow)"><animateMotion dur="3.6s" begin={`${d}s`} repeatCount="indefinite" path={flow2}/></circle>)}
-      <circle cx="640" cy="640" r="9" fill="none" stroke="#FDE047" strokeWidth="2.5"><animate attributeName="r" values="6;18;6" dur="2.1s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;0;1" dur="2.1s" repeatCount="indefinite"/></circle>
-      <g transform="translate(370 726)">
-        <rect x="-4" y="-17" width="168" height="26" rx="13" fill="#0F172A" fillOpacity=".55"/>
-        <text x="80" y="1" textAnchor="middle" fontSize="12.5" fontWeight="700" fill="#FEF9C3" fontFamily="Inter, Arial, sans-serif">☀ Solar power → plant ⚡</text>
-      </g>
-      {/* wind turbines on the horizon */}
-      {turbine(838, 586, 118, '6s')}{turbine(896, 590, 96, '4.8s')}{turbine(948, 596, 78, '5.6s')}
+      <path d="M0 0H1536V864H0Z" fill="#0B1F3A"/>
+      {Array.from({length:16},(_,i)=><path key={'v'+i} d={`M${i*105} 0V864`} stroke="#93C5FD" strokeOpacity=".07"/>)}
+      {Array.from({length:9},(_,i)=><path key={'h'+i} d={`M0 ${i*105}H1536`} stroke="#93C5FD" strokeOpacity=".06"/>)}
+      <g opacity=".75" stroke="#64748B" strokeWidth="12" fill="none"><path d="M40 130H1490M40 130V760M1490 130V760M40 760H1490"/><path d="M180 130V760M480 130V760M800 130V760M1120 130V760" strokeWidth="5"/></g>
+      <g transform="translate(330 300) rotate(-6)"><path d="M0 0H850V150H0Z" fill="#1E293B" stroke="#94A3B8" strokeWidth="8"/>{Array.from({length:21},(_,i)=><rect key={i} x={i*40+5} y="8" width="25" height="132" rx="12" fill="url(#mechSteel)"/>) }<path d="M0 150H850" stroke="#F59E0B" strokeWidth="8"/></g>
+      <g transform="translate(650 590)"><rect x="-180" y="-65" width="205" height="130" rx="18" fill="#1D4ED8" stroke="#93C5FD" strokeWidth="5"/>{Array.from({length:9},(_,i)=><path key={i} d={`M${-150+i*20} -52V52`} stroke="#60A5FA" strokeWidth="5"/>) }<path d="M25 -85H185L225 -45V65L185 85H25Z" fill="url(#mechSteel)" stroke="#CBD5E1" strokeWidth="5"/><circle cx="125" cy="0" r="54" fill="#334155" stroke="#CBD5E1" strokeWidth="7"/><circle cx="125" cy="0" r="18" fill="#0F172A"/><path d="M225 0H290" stroke="#CBD5E1" strokeWidth="18"/></g>
+      <g fill="none" stroke="url(#mechPipe)" strokeWidth="25" strokeLinejoin="round"><path d="M1180 120V340Q1180 375 1215 375H1530"/><path d="M1320 120V245Q1320 275 1350 275H1530"/><path d="M1100 460V650Q1100 680 1130 680H1530"/></g>
+      <g fill="#0C4A6E" stroke="#7DD3FC" strokeWidth="5"><circle cx="1180" cy="375" r="25"/><circle cx="1320" cy="275" r="25"/><circle cx="1100" cy="650" r="25"/></g>
+      <path d="M0 780L1536 690V864H0Z" fill="#071629" opacity=".8"/>
     </svg>
   );
 }
@@ -135,10 +93,10 @@ const IotWave = () => (
   </svg>
 );
 const FUTURE: [() => JSX.Element, string, string, string][] = [
-  [RobotArm, 'Robotics & automation', 'Machines do the heavy work, we do the smart work', '#2563EB'],
-  [AiChip, 'AI predictive maintenance', 'Fix it before it fails', '#7C3AED'],
-  [Drone, 'Drone inspection', 'Safe checks at height, in minutes', '#0891B2'],
-  [IotWave, 'IoT condition monitoring', 'Every motor talks to us', '#16A34A'],
+  [RobotArm, 'Conveyors & material handling', 'Planned material handling maintenance', '#2563EB'],
+  [AiChip, 'Motors & gearboxes', 'Drive train reliability', '#7C3AED'],
+  [Drone, 'Pumps & utilities', 'Water systems and pumps', '#0891B2'],
+  [IotWave, 'Condition monitoring', 'Monitor equipment health', '#16A34A'],
 ];
 
 export default function Login() {
@@ -174,9 +132,9 @@ export default function Login() {
   return (
     <>
       <style>{`
-        .lg-wrap { min-height: 100vh; display: flex; position: relative; font-family: Inter, system-ui, sans-serif; background: #3B82F6 url(/login-bg.jpg) center / cover no-repeat; }
+        .lg-wrap { min-height: 100vh; display: flex; position: relative; font-family: Inter, system-ui, sans-serif; background: radial-gradient(ellipse at 70% 35%, #1e6090 0%, #12365c 42%, #071629 100%); }
         .lg-wrap::before { content: ''; position: absolute; inset: 0; pointer-events: none;
-          background: linear-gradient(90deg, rgba(23,64,175,.78) 0%, rgba(29,78,216,.55) 32%, rgba(37,99,235,.18) 52%, rgba(255,255,255,0) 62%, rgba(255,255,255,.18) 100%); }
+          background: linear-gradient(90deg, rgba(5,22,43,.25) 0%, rgba(5,22,43,.08) 55%, rgba(255,255,255,.12) 100%); }
         .lg-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
         .lg-hero { flex: 1 1 58%; position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; }
         .lg-copy { position: relative; z-index: 2; padding: 44px 56px 0; color: #fff; }
@@ -233,16 +191,16 @@ export default function Login() {
       `}</style>
 
       <div className="lg-wrap">
-        <PhotoFx/>
+        <MechanicalFx/>
         {/* LEFT — sunrise over the plant */}
         <div className="lg-hero">
           <div className="lg-copy">
-            <div className="lg-pill" style={{ marginBottom: 14, marginTop: 8 }}><Sun size={13}/> Powering clean energy with solar glass</div>
+            <div className="lg-pill" style={{ marginBottom: 14, marginTop: 8 }}><Sun size={13}/> MECHANICAL RELIABILITY · INDUSTRY 4.0</div>
             <h1 style={{ fontSize: 40, lineHeight: 1.12, fontWeight: 900, margin: '0 0 12px', letterSpacing: -.5, textShadow: '0 2px 14px rgba(15,23,42,.25)', maxWidth: 560 }}>
-              Smart maintenance for a <span style={{ background: 'linear-gradient(90deg,#FDE68A,#FDBA74)', WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }}>brighter, safer</span> plant.
+              Keeping every machine <span style={{ background: 'linear-gradient(90deg,#FDE68A,#FDBA74)', WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }}>moving.</span>
             </h1>
             <p className="lg-hide-sm" style={{ fontSize: 15, lineHeight: 1.6, opacity: .92, margin: '0 0 18px', maxWidth: 520 }}>
-              Jobs, tools, spares, PPE, attendance and audits — one place for the {DEPT_NAME} team to plan, act and improve every day.
+              Conveyors, gearboxes, motors, pumps, water systems and utilities — one place for the {DEPT_NAME} team to plan maintenance, respond to breakdowns and improve equipment reliability.
             </p>
             <div className="lg-hide-sm" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', maxWidth: 560 }}>
               {AREAS.map(([I, t]) => <span key={t} className="lg-pill"><I size={12}/> {t}</span>)}
@@ -254,7 +212,7 @@ export default function Login() {
             <div className="lg-livecard" style={{ animationDelay: '.8s', minWidth: 170 }}><span style={{ width: 34, height: 34, borderRadius: 10, background: '#DBEAFE', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><BarChart3 size={18} color="#2563EB"/></span>
               <div style={{ flex: 1 }}><div style={{ fontSize: 11, color: '#64748B' }}>PM completed</div><div style={{ height: 7, borderRadius: 4, background: '#E2E8F0', marginTop: 6, overflow: 'hidden' }}><div style={{ height: '100%', width: '88%', borderRadius: 4, background: 'linear-gradient(90deg,#2563EB,#0EA5E9)' }}/></div></div></div>
             <div className="lg-livecard" style={{ animationDelay: '1.6s' }}><span style={{ width: 34, height: 34, borderRadius: 10, background: '#FEF3C7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Zap size={18} color="#F59E0B" fill="#F59E0B"/></span>
-              <div><div style={{ fontSize: 11, color: '#64748B' }}>Solar energy today</div><div style={{ fontSize: 19, fontWeight: 900 }}>+12.4% <span style={{ fontSize: 12, color: '#16A34A' }}>▲</span></div></div></div>
+              <div><div style={{ fontSize: 11, color: '#64748B' }}>Equipment availability</div><div style={{ fontSize: 19, fontWeight: 900 }}>+12.4% <span style={{ fontSize: 12, color: '#16A34A' }}>▲</span></div></div></div>
           </div>
           <div className="lg-hide-sm" style={{ position: 'relative', zIndex: 2, marginTop: 'auto', padding: '0 56px 28px' }}>
             <div style={{ maxWidth: 520, padding: '12px 16px', borderRadius: 14, background: 'rgba(15,23,42,.45)', border: '1px solid rgba(255,255,255,.18)', backdropFilter: 'blur(8px)', color: '#fff', transition: 'opacity .38s', opacity: visible ? 1 : 0 }}>
@@ -316,7 +274,7 @@ export default function Login() {
             <div style={{ textAlign: 'center', marginTop: 12, fontSize: 11, color: '#94A3B8' }}>No login yet? Ask your Manager / Deputy Manager. · Session ends after 5 minutes of inactivity.</div>
           </div>
           <div className="lg-future">
-            <div className="lg-future-head"><span>The future of maintenance is here</span> — ready for it? 🚀</div>
+            <div className="lg-future-head"><span>Mechanical reliability starts here</span> — ready for it? 🚀</div>
             <div className="lg-tiles">
               {FUTURE.map(([Art, t, sub, c], i) => (
                 <div key={t} className="lg-tile" style={{ animationDelay: `${.15 + i * .1}s` }}>
