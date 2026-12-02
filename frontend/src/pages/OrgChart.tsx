@@ -284,6 +284,8 @@ function EditModal({ node, employees, positions, onSave, onDelete, onAddChild, o
   const [recruitmentStatus, setRecruitmentStatus] = useState(pos.recruitmentStatus || (pos.personName ? 'joined' : 'pending'));
   const [roleCategory,      setRoleCategory]      = useState(pos.roleCategory || pos.role);
   const [parentId,          setParentId]          = useState<string>(pos.parentId ?? '');
+  const [role,              setRole]              = useState(pos.role);
+  const [team,              setTeam]              = useState(pos.team || '');
   const [adoptConf,         setAdoptConf]         = useState(false);
   const [saving,  setSaving]  = useState(false);
 
@@ -320,7 +322,10 @@ function EditModal({ node, employees, positions, onSave, onDelete, onAddChild, o
   };
   const handleSave = async () => {
     setSaving(true);
-    const patch: Partial<OrgPos> = { personName: personName.trim(), linkedEmpId, urgent, recruitmentStatus, roleCategory: roleCategory.trim() || pos.role };
+    const newRole = role.trim() || pos.role;
+    // keep the stats group in step with the title unless it was set to something else
+    const cat = roleCategory.trim() === pos.role ? newRole : (roleCategory.trim() || newRole);
+    const patch: Partial<OrgPos> = { role: newRole, team: team.trim(), personName: personName.trim(), linkedEmpId, urgent, recruitmentStatus, roleCategory: cat };
     if (pos.parentId && parentId && parentId !== pos.parentId) {
       patch.parentId = parentId;
       patch.sortOrder = positions.filter(p => p.parentId === parentId).length;  // place at the end
@@ -357,6 +362,19 @@ function EditModal({ node, employees, positions, onSave, onDelete, onAddChild, o
         </div>
 
         <div style={{ padding:18, display:'flex', flexDirection:'column', gap:13 }}>
+          <div style={{ display:'flex', gap:10 }}>
+            <div style={{ flex:2 }}>
+              <label style={{ fontSize:11, color:'#64748b', display:'block', marginBottom:5, fontWeight:600, textTransform:'uppercase', letterSpacing:0.8 }}>Position Title</label>
+              <input value={role} onChange={e => setRole(e.target.value)} placeholder="e.g. Mechanical & Utility Manager"
+                style={{ width:'100%', boxSizing:'border-box', height:40, padding:'0 12px', borderRadius:8, border:'1.5px solid #e2e8f0', fontSize:13, color:'#1e293b', background:'#f8fafc', outline:'none' }}/>
+            </div>
+            <div style={{ flex:1 }}>
+              <label style={{ fontSize:11, color:'#64748b', display:'block', marginBottom:5, fontWeight:600, textTransform:'uppercase', letterSpacing:0.8 }}>Team / Section</label>
+              <input value={team} onChange={e => setTeam(e.target.value)} placeholder="e.g. Team A"
+                style={{ width:'100%', boxSizing:'border-box', height:40, padding:'0 12px', borderRadius:8, border:'1.5px solid #e2e8f0', fontSize:13, color:'#1e293b', background:'#f8fafc', outline:'none' }}/>
+            </div>
+          </div>
+
           <div>
             <label style={{ fontSize:11, color:'#64748b', display:'block', marginBottom:5, fontWeight:600, textTransform:'uppercase', letterSpacing:0.8 }}>Person Name</label>
             <input value={personName} onChange={e => handleNameChange(e.target.value)}
@@ -1022,10 +1040,9 @@ export default function OrgChart() {
                 This will <strong>delete all current positions</strong> and rebuild the org chart with the updated default structure:
               </p>
               <ul style={{ fontSize:12, color:'#64748b', margin:'12px 0 0', paddingLeft:18, lineHeight:2 }}>
-                <li>E&amp;I, IT Manager → E&amp;I, Deputy Manager</li>
-                <li>Deputy Manager → <strong>General E&amp;I Engineer · Automation Engineer · IT Engineer</strong></li>
-                <li>Deputy Manager → <strong>Shift Engineer (A, B, C) · Reliving Shift Engineer</strong></li>
-                <li>Each Shift Engineer → Sub-role → Team Member</li>
+                <li>Mechanical Manager → Mechanical Deputy Manager</li>
+                <li>Deputy Manager → <strong>Shift Engineer (Team A, B, C, General)</strong></li>
+                <li>Shift Engineer → Junior Engineer → Technician</li>
               </ul>
               <p style={{ fontSize:11, color:'#ef4444', marginTop:12, fontWeight:600 }}>
                 ⚠ All manually assigned person names will be lost.
