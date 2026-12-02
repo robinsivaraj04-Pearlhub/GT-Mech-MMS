@@ -1,5 +1,5 @@
 // Which pages each role may open, and where it may only look.
-// Manager and Super Admin: everything. Guest: everything, read-only (server enforced).
+// Super Admin: everything. Manager: everything except User Logins (Super Admin only). Guest: everything, read-only (server enforced).
 // Engineer: only the pages in ENGINEER_PAGES. Dynamic config (from Settings) overrides these defaults.
 import type { UserRole } from '../types';
 
@@ -28,7 +28,9 @@ const ENGINEER_PAGES = [
 ];
 const ENGINEER_VIEW_ONLY = ['/purchase/followup', '/attendance', '/org-chart'];
 
-const MANAGEMENT_PAGES = ['/activity-log', '/user-logins', '/tasks/manager', '/tasks/master'];
+const MANAGEMENT_PAGES = ['/activity-log', '/tasks/manager', '/tasks/master'];
+// Only the Super Admin — not even the Manager — may open these
+const SUPER_ADMIN_PAGES = ['/user-logins'];
 
 // Module key → path prefixes (used by dynamic access control in Settings → Access Control tab)
 export const MODULE_PATHS: Record<string, string[]> = {
@@ -64,6 +66,7 @@ const matches = (list: string[], path: string) => list.some(p => path === p || p
 
 /** May this role open the page at `path`? Accepts optional dynamic config loaded from server. */
 export function canSeePage(role: UserRole | undefined, path: string, dynamicConfig?: RoleAccessConfig): boolean {
+  if (matches(SUPER_ADMIN_PAGES, path)) return role === 'super_admin';
   if (role === 'super_admin' || role === 'manager') return true;
   if (matches(MANAGEMENT_PAGES, path)) return role === 'deputy_manager';
 

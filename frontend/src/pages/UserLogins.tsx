@@ -99,7 +99,7 @@ export default function UserLogins() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="glass-card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div style={{ width: 42, height: 42, borderRadius: 12, background: '#EEF2FF', color: '#4F46E5', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><KeyRound size={22}/></div>
-        <div><div style={{ fontSize: 17, fontWeight: 800, color: '#1E293B' }}>User Logins</div><div style={{ fontSize: 12, color: '#64748B' }}>One login per team member · create · reset password · hold · delete — Manager &amp; Deputy Manager only</div></div>
+        <div><div style={{ fontSize: 17, fontWeight: 800, color: '#1E293B' }}>User Logins</div><div style={{ fontSize: 12, color: '#64748B' }}>One login per team member · create · edit · reset password · hold · delete — Super Admin only</div></div>
         <button className="btn-primary" onClick={() => openNew()} style={{ marginLeft: 'auto', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><UserPlus size={14}/> Add login</button>
       </div>
 
