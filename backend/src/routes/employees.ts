@@ -1,4 +1,4 @@
-import { Router, Request, Response } from 'express';
+﻿import { Router, Request, Response } from 'express';
 import Employee from '../models/Employee';
 import TeamMember from '../models/TeamMember';
 import { authorize } from '../middleware/auth';
@@ -41,7 +41,7 @@ router.post('/', async (req: Request, res: Response) => {
 });
 
 // POST bulk seed — manager/deputy only
-router.post('/seed', authorize('manager', 'deputy_manager'), async (req: Request, res: Response) => {
+router.post('/seed', authorize('super_admin', 'manager', 'deputy_manager'), async (req: Request, res: Response) => {
   try {
     const count = await Employee.countDocuments();
     if (count > 0) {
@@ -75,7 +75,7 @@ router.patch('/:id', async (req: Request, res: Response) => {
 });
 
 // POST /bulk — upsert multiple employees (manager/deputy only)
-router.post('/bulk', authorize('manager', 'deputy_manager'), async (req: Request, res: Response) => {
+router.post('/bulk', authorize('super_admin', 'manager', 'deputy_manager'), async (req: Request, res: Response) => {
   const rows: any[] = req.body;
   if (!Array.isArray(rows) || rows.length === 0) {
     return res.status(400).json({ message: 'No records provided' });

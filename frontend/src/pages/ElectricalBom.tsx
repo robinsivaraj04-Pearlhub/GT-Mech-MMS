@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+﻿import { useEffect, useMemo, useRef, useState } from 'react';
 import { ClipboardList, Download, FileText, Search, Edit2, Trash2, X, Save, Upload, Send, FileSpreadsheet } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -18,7 +18,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 export default function ElectricalBom() {
   const { user } = useAuth();
-  const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
+  const isManager = user?.role === 'super_admin' || user?.role === 'manager' || user?.role === 'deputy_manager';
   const [edit, setEdit] = useState<{ title: string; rows: BomRow[]; f: { make: string; model: string; spec: string; qty: string }; single: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, Fragment } from 'react';
+﻿import { useEffect, useMemo, useState, Fragment } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { TrendingUp, Download, Search, Printer, Undo2, Ban, X, Package, ChevronDown, ChevronRight } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList } from 'recharts';
@@ -32,7 +32,7 @@ export default function SpareConsumption() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const canWrite = !!user && user.role !== 'guest';
-  const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
+  const isManager = user?.role === 'super_admin' || user?.role === 'manager' || user?.role === 'deputy_manager';
   const [list, setList] = useState<Issue[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

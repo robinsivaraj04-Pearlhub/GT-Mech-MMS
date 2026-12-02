@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+﻿import { useState, useEffect, useCallback } from 'react';
 import type { CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, Save, RefreshCw, X, Lock, CalendarDays, BarChart2, Pencil, CheckCircle2, UserPlus, Trash2, Calendar, CalendarRange, Clock, FileDown, MessageSquare } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -23,7 +23,7 @@ const DOW_LETTER  = 'SMTWTFS';
 export default function Attendance() {
   const { user } = useAuth();
   const { employees } = useEmployees();
-  const canEdit = user?.role === 'deputy_manager' || user?.role === 'manager';
+  const canEdit = user?.role === 'super_admin' || user?.role === 'deputy_manager' || user?.role === 'manager';
 
   const now = new Date();
   const [tab,    setTab]    = useState<Tab>('entry');

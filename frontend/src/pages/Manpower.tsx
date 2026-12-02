@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+﻿import React, { useState, useRef, useEffect } from 'react';
 import { Users, UserCheck, UserX, Calendar, CalendarClock, Coffee, Plus, Edit, X, Save, Phone, Camera, MapPin, Trash2, FileDown } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
@@ -201,7 +201,7 @@ const emptyEmp: Employee = {
 
 export default function Manpower() {
   const { user } = useAuth();
-  const canEditSkills = user?.role === 'manager' || user?.role === 'deputy_manager';
+  const canEditSkills = user?.role === 'super_admin' || user?.role === 'manager' || user?.role === 'deputy_manager';
 
   const { employees: contextEmployees, loading: empLoading, updateEmployee } = useEmployees();
   const [employees, setEmployees]       = useState<Employee[]>([]);

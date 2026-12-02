@@ -1,10 +1,10 @@
-import { Router } from 'express';
+﻿import { Router } from 'express';
 import { sendMonthlyReport, previousMonth } from '../services/monthlyReportEmail';
 import ReportLog from '../models/ReportLog';
 import { authorize } from '../middleware/auth';
 
 const router = Router();
-router.use(authorize('manager', 'deputy_manager'));
+router.use(authorize('super_admin', 'manager', 'deputy_manager'));
 
 // POST /api/report-email/send  — manual trigger (from Reports page "Send Now" button)
 router.post('/send', async (req, res) => {

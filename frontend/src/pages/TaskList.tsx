@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ListTodo, CheckCircle2, Plus, X, Edit2, Trash2, RotateCcw, SkipForward, ExternalLink, Repeat, ClipboardList } from 'lucide-react';
 import { apiFetch } from '../utils/api';
@@ -44,7 +44,7 @@ const BLANK_R = { id: '', title: '', description: '', audience: 'manager', frequ
 
 export default function TaskList({ mode }: { mode: 'manager' | 'engineer' | 'master' }) {
   const { user } = useAuth();
-  const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
+  const isManager = user?.role === 'super_admin' || user?.role === 'manager' || user?.role === 'deputy_manager';
   const navigate = useNavigate();
   const { employees } = useEmployees();
   const staff = useMemo(() => employees.filter(e => e.status !== 'resigned' && e.status !== 'not_joined').sort(byHierarchy), [employees]);

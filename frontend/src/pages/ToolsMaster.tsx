@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, Fragment } from 'react';
+﻿import { useEffect, useMemo, useRef, useState, Fragment } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Boxes, Plus, Search, Edit2, Trash2, X, Download, Upload, Printer, ClipboardCheck, Hammer, History, Wrench, FileSpreadsheet, Copy, Info, ChevronDown, ChevronRight } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -70,7 +70,7 @@ const cellToStr = (v: any, field: string) => {
 export default function ToolsMaster() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
+  const isManager = user?.role === 'super_admin' || user?.role === 'manager' || user?.role === 'deputy_manager';
   const canWrite = !!user && user.role !== 'guest';      // may request a tool issue (Tools Log)
   const canEdit = isManager;                              // Tools Master add / edit / upload: Manager & Deputy only
   const canAudit = canWrite;                              // monthly audit marks: Manager, Deputy, Engineer

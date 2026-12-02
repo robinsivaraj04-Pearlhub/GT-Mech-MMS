@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+﻿import React, { createContext, useContext, useState, useEffect } from 'react';
 import { mockEmployees, type FullEmployee } from '../data/employeeData';
 import { useAuth } from './AuthContext';
 
@@ -44,7 +44,7 @@ export function EmployeeProvider({ children }: { children: React.ReactNode }) {
           if (cancelled) return;
           let data: FullEmployee[] = await apiFetch(API);
           // Empty database: only a Manager / Deputy may load the starter list
-          if (data.length === 0 && (user?.role === 'manager' || user?.role === 'deputy_manager')) {
+          if (data.length === 0 && (user?.role === 'super_admin' || user?.role === 'manager' || user?.role === 'deputy_manager')) {
             await apiFetch(`${API}/seed`, { method: 'POST', body: JSON.stringify(mockEmployees) });
             data = await apiFetch(API);
           }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, Fragment } from 'react';
+﻿import { useEffect, useMemo, useState, Fragment } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ShieldCheck, Leaf, HardHat, Upload, Download, Search, X, FileText, CheckCircle2, AlertTriangle, Clock, Ban, Plus, Link2, History, Edit2, Trash2, RefreshCw, Award, CalendarClock, LayoutDashboard, ChevronDown, ChevronRight } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -84,7 +84,7 @@ export default function IsoModule() {
   const std = (STDS.includes(stdParam as IsoStd) ? stdParam : undefined) as IsoStd | undefined;
   const navigate = useNavigate();
   const { user } = useAuth();
-  const canEdit = user?.role === 'manager' || user?.role === 'deputy_manager';
+  const canEdit = user?.role === 'super_admin' || user?.role === 'manager' || user?.role === 'deputy_manager';
 
   const [docs, setDocs] = useState<Doc[]>([]);
   const [settings, setSettings] = useState<ReqSetting[]>([]);

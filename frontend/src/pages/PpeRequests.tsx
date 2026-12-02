@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import { HardHat, Briefcase, ListChecks, History, FileDown, Send, Save, Wand2, Copy, Plus, Trash2, X, Mail, BarChart3, UserPlus, BookmarkCheck, Package, PackagePlus, PackageMinus } from 'lucide-react';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
@@ -31,7 +31,7 @@ const BLANK_PROJ = { name: '', location: '', manpowerType: 'Own team', contracto
 
 export default function PpeRequests() {
   const { user } = useAuth();
-  const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
+  const isManager = user?.role === 'super_admin' || user?.role === 'manager' || user?.role === 'deputy_manager';
   const { employees } = useEmployees();
   const staff = useMemo(() => employees.filter(e => e.status !== 'resigned' && e.status !== 'not_joined').sort(byHierarchy), [employees]);
 

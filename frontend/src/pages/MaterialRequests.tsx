@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, Fragment } from 'react';
+﻿import { useEffect, useMemo, useState, Fragment } from 'react';
 import { PackagePlus, Plus, CheckCircle2, XCircle, Clock, Search, ChevronDown, ChevronRight, Edit2, Ban, Trash2, X, FileText, Layers } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { RFQ_UNITS, RFQ_CATEGORIES, RFQ_DEFAULT_FROM, RFQ_DEFAULT_EMAIL, RFQ_DEFAULT_PHONE, RFQ_DEFAULT_DEADLINE, toRfqUnit } from '../config/rfq';
@@ -62,7 +62,7 @@ function buildLines(mrs: MR[], combine: boolean): RfqLine[] {
 export default function MaterialRequests() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
+  const isManager = user?.role === 'super_admin' || user?.role === 'manager' || user?.role === 'deputy_manager';
   const canRaise = !!user && user.role !== 'guest';
   // Employee who needs the material — chosen from the employee list
   const { employees } = useEmployees();

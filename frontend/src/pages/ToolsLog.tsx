@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, Fragment } from 'react';
+﻿import { useEffect, useMemo, useState, Fragment } from 'react';
 import { Hammer, PackagePlus, Boxes, Search, ChevronDown, ChevronRight, Edit2, Trash2, X, Undo2, CalendarPlus, MessageCircle, Printer, Download, AlertTriangle, PackageCheck, Copy, CheckCheck, UserCheck, ShieldAlert } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { apiFetch } from '../utils/api';
@@ -46,7 +46,7 @@ type Tab = 'pending' | 'out' | 'permanent' | 'overdue' | 'returned' | 'consumed'
 
 export default function ToolsLog() {
   const { user } = useAuth();
-  const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
+  const isManager = user?.role === 'super_admin' || user?.role === 'manager' || user?.role === 'deputy_manager';
   const canWrite = !!user && user.role !== 'guest';
   const { employees } = useEmployees();
   const activeEmps = useMemo(() => employees.filter(e => e.status !== 'resigned' && e.status !== 'not_joined').sort((a, b) => a.name.localeCompare(b.name)), [employees]);

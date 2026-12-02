@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import { Zap, Plus, Trash2, RotateCcw, Save, AlertTriangle, CheckCircle2, Power, Settings2, Activity, FileText, Share2, ClipboardList, FolderOpen } from 'lucide-react';
 import jsPDF from 'jspdf';
 import { COMPANY_NAME } from '../config/dept';
@@ -205,7 +205,7 @@ const planKeyOf = (ids: Iterable<string>) => [...ids].sort().join('+');
 
 export default function HvLoadCard() {
   const { user } = useAuth();
-  const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
+  const isManager = user?.role === 'super_admin' || user?.role === 'manager' || user?.role === 'deputy_manager';
   const [cfg, setCfg] = useState<Cfg | null>(null);
   const [lv, setLv] = useState<Record<string, LvTrLoad>>({});
   const [loading, setLoading] = useState(true);

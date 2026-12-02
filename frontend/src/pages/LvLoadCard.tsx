@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import { Zap, Plus, Trash2, RotateCcw, Save, AlertTriangle, CheckCircle2, Settings2, Activity, Fuel, Building2 } from 'lucide-react';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
@@ -127,7 +127,7 @@ function LvSld({ p, st, on, closed, shed, inc, fdr, onIncomer, onCoupler, onFeed
 type Tab = 'live' | 'dg' | 'feeders';
 export default function LvLoadCard() {
   const { user } = useAuth();
-  const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
+  const isManager = user?.role === 'super_admin' || user?.role === 'manager' || user?.role === 'deputy_manager';
   const [panels, setPanels] = useState<Panel[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

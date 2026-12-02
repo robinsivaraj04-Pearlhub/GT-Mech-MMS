@@ -1,4 +1,4 @@
-// Which pages each role may open, and where it may only look.
+﻿// Which pages each role may open, and where it may only look.
 // Manager and Deputy Manager: everything. User (guest): everything, read-only (server enforced).
 // Engineer: only the pages below. Change these lists to fine-tune access.
 import type { UserRole } from '../types';
@@ -31,7 +31,7 @@ const matches = (list: string[], path: string) => list.some(p => path === p || p
 
 /** May this role open the page at `path`? */
 export function canSeePage(role: UserRole | undefined, path: string): boolean {
-  if (matches(MANAGEMENT_PAGES, path)) return role === 'manager' || role === 'deputy_manager';
+  if (matches(MANAGEMENT_PAGES, path)) return role === 'super_admin' || role === 'manager' || role === 'deputy_manager';
   if (role === 'shift_engineer') return matches(ENGINEER_PAGES, path);
   return true;
 }

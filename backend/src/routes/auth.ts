@@ -1,4 +1,4 @@
-import { Router, Request, Response } from 'express';
+﻿import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import User, { IUser } from '../models/User';
 import { authenticate, authorize, jwtSecret } from '../middleware/auth';
@@ -81,7 +81,7 @@ router.post('/change-password', async (req: Request, res: Response) => {
 });
 
 // POST /api/auth/register — Manager and Deputy Manager only (was open to anyone)
-router.post('/register', authorize('manager', 'deputy_manager'), async (req: Request, res: Response) => {
+router.post('/register', authorize('super_admin', 'manager', 'deputy_manager'), async (req: Request, res: Response) => {
   try {
     const { name, email, password, role, department, employeeId } = req.body;
     const existing = await User.findOne({ email: String(email || '').toLowerCase().trim() });

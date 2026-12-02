@@ -1,4 +1,4 @@
-// @ts-nocheck
+﻿// @ts-nocheck
 import { useState, useEffect, useRef } from 'react';
 import {
   Package, DollarSign, Search, Download, Upload,
@@ -64,7 +64,7 @@ export default function SpareParts() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const canWrite  = !!user && user.role !== 'guest';                                   // Manager, Deputy, Engineer: add / edit / issue
-  const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';       // delete
+  const isManager = user?.role === 'super_admin' || user?.role === 'manager' || user?.role === 'deputy_manager';       // delete
   const [issueItem, setIssueItem] = useState<any>(null);
   const [issued,    setIssued]    = useState<any>(null);   // last slip, for the "print" banner
   const [showOut,   setShowOut]   = useState(false);       // include out-of-stock spares

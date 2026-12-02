@@ -45,7 +45,7 @@ const statusStyle: Record<string, { bg: string; color: string; icon: React.React
 
 export default function ContractMaster() {
   const { user } = useAuth();
-  const canEdit = user?.role === 'manager' || user?.role === 'deputy_manager';
+  const canEdit = user?.role === 'super_admin' || user?.role === 'manager' || user?.role === 'deputy_manager';
 
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [loading,   setLoading]   = useState(true);

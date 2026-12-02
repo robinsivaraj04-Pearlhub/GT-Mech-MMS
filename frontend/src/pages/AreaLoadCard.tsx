@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import { LayoutGrid, ChevronRight, ChevronDown, Download, FileText, Save, Wand2, Search, Receipt } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -68,7 +68,7 @@ const UPS = 'UPS', UPSN1 = 'UPS+N1';
 
 export default function AreaLoadCard({ mode = 'load' }: { mode?: 'load' | 'cost' }) {
   const { user } = useAuth();
-  const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
+  const isManager = user?.role === 'super_admin' || user?.role === 'manager' || user?.role === 'deputy_manager';
   const [panels, setPanels] = useState<any[]>([]);
   const [st, setSt] = useState<EnergySettings | null>(null);
   const [stSaved, setStSaved] = useState<EnergySettings | null>(null);
