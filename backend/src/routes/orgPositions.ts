@@ -156,6 +156,29 @@ router.post('/', async (req: Request, res: Response) => {
   }
 });
 
+// POST adopt-siblings — make every other position under the same parent report to this one
+// (e.g. insert an Assistant Manager between the Deputy Manager and the engineer line)
+router.post('/:posId/adopt-siblings', async (req: Request, res: Response) => {
+  try {
+    const pos = await OrgPosition.findOne({ posId: req.params.posId }).lean();
+    if (!pos) return res.status(404).json({ message: 'Position not found' });
+    if (!pos.parentId) return res.status(400).json({ message: 'Top-level position has no siblings' });
+    const existingKids = await OrgPosition.countDocuments({ parentId: pos.posId });
+    const siblings = await OrgPosition.find({ parentId: pos.parentId, posId: { $ne: pos.posId } })
+      .sort({ sortOrder: 1 }).lean();
+    for (let i = 0; i < siblings.length; i++) {
+      await OrgPosition.updateOne(
+        { posId: siblings[i].posId },
+        { $set: { parentId: pos.posId, sortOrder: existingKids + i } }
+      );
+    }
+    await OrgPosition.updateOne({ posId: pos.posId }, { $set: { sortOrder: 0 } });
+    res.json({ moved: siblings.length });
+  } catch (err: any) {
+    res.status(500).json({ message: 'Failed to move positions', error: err.message });
+  }
+});
+
 // PATCH update position (fill name, link employee, mark urgent, etc.)
 router.patch('/:posId', async (req: Request, res: Response) => {
   try {

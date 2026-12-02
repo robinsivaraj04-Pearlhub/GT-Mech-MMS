@@ -269,9 +269,10 @@ const RS_OPTIONS = [
   { val:'pending',       label:'Pending',        color:'#dc2626' },
 ];
 
-function EditModal({ node, employees, onSave, onDelete, onAddChild, onClose }: {
-  node: OrgNode; employees: FullEmployee[];
+function EditModal({ node, employees, positions, onSave, onDelete, onAddChild, onAdoptSiblings, onClose }: {
+  node: OrgNode; employees: FullEmployee[]; positions: OrgPos[];
   onSave: (posId: string, patch: Partial<OrgPos>) => Promise<void>;
+  onAdoptSiblings: (posId: string) => Promise<void>;
   onDelete: (posId: string) => Promise<void>;
   onAddChild: (parentPosId: string, sortOrder: number) => void;
   onClose: () => void;
@@ -282,7 +283,27 @@ function EditModal({ node, employees, onSave, onDelete, onAddChild, onClose }: {
   const [urgent,            setUrgent]            = useState(pos.urgent);
   const [recruitmentStatus, setRecruitmentStatus] = useState(pos.recruitmentStatus || (pos.personName ? 'joined' : 'pending'));
   const [roleCategory,      setRoleCategory]      = useState(pos.roleCategory || pos.role);
+  const [parentId,          setParentId]          = useState<string>(pos.parentId ?? '');
+  const [adoptConf,         setAdoptConf]         = useState(false);
   const [saving,  setSaving]  = useState(false);
+
+  // A position cannot report to itself or to anyone below it
+  const descendantIds = useMemo(() => {
+    const ids = new Set<string>([pos.posId]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      positions.forEach(p => { if (p.parentId && ids.has(p.parentId) && !ids.has(p.posId)) { ids.add(p.posId); changed = true; } });
+    }
+    return ids;
+  }, [positions, pos.posId]);
+  const parentOptions = useMemo(() =>
+    positions.filter(p => !descendantIds.has(p.posId))
+      .map(p => ({ id: p.posId, label: `${p.team ? p.team + ' · ' : ''}${p.role}${p.personName ? ' — ' + p.personName : ''}` }))
+      .sort((a, b) => a.label.localeCompare(b.label)),
+  [positions, descendantIds]);
+  const siblingCount = pos.parentId ? positions.filter(p => p.parentId === pos.parentId && p.posId !== pos.posId).length : 0;
+  const currentParent = positions.find(p => p.posId === pos.parentId);
   const [delConf, setDelConf] = useState(false);
 
   const handleNameChange = (v: string) => {
@@ -299,13 +320,21 @@ function EditModal({ node, employees, onSave, onDelete, onAddChild, onClose }: {
   };
   const handleSave = async () => {
     setSaving(true);
-    await onSave(pos.posId, { personName: personName.trim(), linkedEmpId, urgent, recruitmentStatus, roleCategory: roleCategory.trim() || pos.role });
+    const patch: Partial<OrgPos> = { personName: personName.trim(), linkedEmpId, urgent, recruitmentStatus, roleCategory: roleCategory.trim() || pos.role };
+    if (pos.parentId && parentId && parentId !== pos.parentId) {
+      patch.parentId = parentId;
+      patch.sortOrder = positions.filter(p => p.parentId === parentId).length;  // place at the end
+    }
+    await onSave(pos.posId, patch);
     setSaving(false); onClose();
   };
   const handleClear = async () => {
     setSaving(true);
     await onSave(pos.posId, { personName: '', linkedEmpId: '', recruitmentStatus: 'pending' });
     setSaving(false); onClose();
+  };
+  const handleAdopt = async () => {
+    setSaving(true); await onAdoptSiblings(pos.posId); setSaving(false); onClose();
   };
   const handleDelete = async () => {
     setSaving(true); await onDelete(pos.posId); setSaving(false); onClose();
@@ -368,6 +397,40 @@ function EditModal({ node, employees, onSave, onDelete, onAddChild, onClose }: {
             <input value={roleCategory} onChange={e => setRoleCategory(e.target.value)} placeholder={pos.role}
               style={{ width:'100%', boxSizing:'border-box', height:36, padding:'0 12px', borderRadius:8, border:'1.5px solid #e2e8f0', fontSize:12, color:'#1e293b', background:'#f8fafc', outline:'none' }}/>
           </div>
+
+          {pos.parentId && (
+            <div>
+              <label style={{ fontSize:11, color:'#64748b', display:'block', marginBottom:5, fontWeight:600, textTransform:'uppercase', letterSpacing:0.8 }}>
+                Reports To <span style={{ fontSize:10, fontWeight:400, textTransform:'none', color:'#94a3b8' }}>(moves this card and everything below it)</span>
+              </label>
+              <select value={parentId} onChange={e => setParentId(e.target.value)}
+                style={{ width:'100%', height:36, padding:'0 10px', borderRadius:8, border:'1.5px solid #e2e8f0', fontSize:12, color:'#1e293b', background:'#f8fafc', outline:'none' }}>
+                {parentOptions.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+              </select>
+            </div>
+          )}
+
+          {pos.parentId && siblingCount > 0 && (
+            <div style={{ background:'#eff6ff', border:'1px solid #bfdbfe', borderRadius:9, padding:'9px 13px', display:'flex', alignItems:'center', gap:10 }}>
+              <div style={{ flex:1 }}>
+                <div style={{ fontSize:12, fontWeight:600, color:'#1d4ed8' }}>Move team under this position</div>
+                <div style={{ fontSize:11, color:'#64748b', marginTop:1 }}>
+                  The other {siblingCount} position{siblingCount > 1 ? 's' : ''} under {currentParent?.role ?? 'the same manager'} will report to {pos.role}
+                </div>
+              </div>
+              {!adoptConf ? (
+                <button onClick={() => setAdoptConf(true)} disabled={saving}
+                  style={{ padding:'6px 10px', fontSize:11, background:'#fff', border:'1px solid #93c5fd', borderRadius:8, color:'#2563eb', cursor:'pointer', fontWeight:600, whiteSpace:'nowrap' }}>
+                  Move team
+                </button>
+              ) : (
+                <button onClick={handleAdopt} disabled={saving}
+                  style={{ padding:'6px 10px', fontSize:11, background:'#2563eb', border:'none', borderRadius:8, color:'#fff', cursor:'pointer', fontWeight:700, whiteSpace:'nowrap' }}>
+                  Confirm move
+                </button>
+              )}
+            </div>
+          )}
 
           <label style={{ display:'flex', alignItems:'center', gap:10, cursor:'pointer', background:'#fff7ed', border:'1px solid #fdba74', borderRadius:9, padding:'9px 13px' }}>
             <input type="checkbox" checked={urgent} onChange={e => setUrgent(e.target.checked)} style={{ accentColor:'#ea580c', width:15, height:15 }}/>
@@ -685,6 +748,15 @@ export default function OrgChart() {
     } catch { /**/ }
   }, [positions]);
 
+  const handleAdoptSiblings = useCallback(async (posId: string) => {
+    try {
+      await apiFetch(`${API}/${posId}/adopt-siblings`, { method:'POST' });
+      const data: OrgPos[] = await apiFetch(API);
+      setPositions(data);
+      setCollapsedIds(new Set());
+    } catch { /**/ }
+  }, []);
+
   const handleAddPos = useCallback(async (data: Partial<OrgPos>) => {
     try {
       const newPos: OrgPos = await apiFetch(API, { method:'POST', body:JSON.stringify(data) });
@@ -922,7 +994,8 @@ export default function OrgChart() {
 
       {/* Edit modal */}
       {editingNode && (
-        <EditModal node={editingNode} employees={employees} onSave={handleSavePos} onDelete={handleDeletePos}
+        <EditModal node={editingNode} employees={employees} positions={positions} onSave={handleSavePos} onDelete={handleDeletePos}
+          onAdoptSiblings={handleAdoptSiblings}
           onAddChild={(parentPosId, sortOrder) => setAddingUnder({ parentPosId, sortOrder })} onClose={() => setEditingNode(null)}/>
       )}
 
