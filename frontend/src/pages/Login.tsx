@@ -14,7 +14,7 @@ const QUOTES = [
   { text: 'Quality means doing it right when no one is looking.', author: 'Henry Ford' },
   { text: 'Excellence is never an accident — it is the result of high intention and skilful execution.', author: 'Aristotle' },
 ];
-const AREAS: [typeof Zap, string][] = [[Truck, 'Conveyors'], [Cog, 'Gearboxes & motors'], [Droplets, 'Pumps & water'], [Settings, 'Utilities'], [Wrench, 'Mechanical PM'], [Activity, 'Condition monitoring']];
+const AREAS: [typeof Zap, string][] = [[Wrench, 'Mechanical'], [Truck, 'Conveyors'], [Cog, 'Gear Box'], [Activity, 'Pumps & Fans'], [Droplets, 'Utilities'], [Settings, 'Maintenance'], [BarChart3, 'Analytics']];
 
 // Mechanical plant backdrop: conveyors, motor/gearbox and utility pipework.
 function MechanicalFx() {
@@ -93,10 +93,10 @@ const IotWave = () => (
   </svg>
 );
 const FUTURE: [() => JSX.Element, string, string, string][] = [
-  [RobotArm, 'Conveyors & material handling', 'Planned material handling maintenance', '#2563EB'],
-  [AiChip, 'Motors & gearboxes', 'Drive train reliability', '#7C3AED'],
-  [Drone, 'Pumps & utilities', 'Water systems and pumps', '#0891B2'],
-  [IotWave, 'Condition monitoring', 'Monitor equipment health', '#16A34A'],
+  [RobotArm, 'Mechanical Automation', 'Equipment automation', '#2563EB'],
+  [AiChip, 'Conveyor Monitoring', 'Material handling systems', '#7C3AED'],
+  [Drone, 'Predictive Maintenance', 'Prevent failures early', '#0891B2'],
+  [IotWave, 'Utilities Management', 'Pumps, fans & utilities', '#16A34A'],
 ];
 
 export default function Login() {
@@ -132,16 +132,16 @@ export default function Login() {
   return (
     <>
       <style>{`
-        .lg-wrap { min-height: 100vh; display: flex; position: relative; font-family: Inter, system-ui, sans-serif; background: radial-gradient(ellipse at 70% 35%, #1e6090 0%, #12365c 42%, #071629 100%); }
+        .lg-wrap { min-height: 100vh; display: flex; position: relative; font-family: Inter, system-ui, sans-serif; background: linear-gradient(120deg,#0875df 0%,#39a5f4 44%,#eaf6ff 100%); }
         .lg-wrap::before { content: ''; position: absolute; inset: 0; pointer-events: none;
-          background: linear-gradient(90deg, rgba(5,22,43,.25) 0%, rgba(5,22,43,.08) 55%, rgba(255,255,255,.12) 100%); }
+          background: linear-gradient(90deg,rgba(0,91,190,.18) 0%,rgba(12,111,207,.08) 58%,rgba(255,255,255,.25) 100%); }
         .lg-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
-        .lg-hero { flex: 1 1 58%; position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; }
+        .lg-hero { flex: 1 1 64%; position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; }
         .lg-copy { position: relative; z-index: 2; padding: 44px 56px 0; color: #fff; }
         .lg-live { display: flex; gap: 14px; flex-wrap: wrap; padding: 26px 56px 0; position: relative; z-index: 2; }
         .lg-livecard { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 16px; background: rgba(255,255,255,.9); backdrop-filter: blur(10px);
           box-shadow: 0 14px 30px -14px rgba(15,23,42,.45); color: #0F172A; animation: lg-float 5s ease-in-out infinite; }
-        .lg-side { flex: 0 0 42%; position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; padding: 32px 24px; }
+        .lg-side { flex: 0 0 36%; position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; padding: 32px 24px; }
         .lg-col { width: 100%; max-width: 520px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
         .lg-brand { width: 100%; max-width: 440px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 0; background: #fff; border-radius: 20px; overflow: hidden; box-shadow: 0 20px 50px -14px rgba(15,23,42,.22), 0 0 0 1px rgba(226,232,240,.8); animation: lg-up .5s ease both; }
         .lg-logo { width: 100%; box-sizing: border-box; display: flex; justify-content: center; padding: 16px 26px 10px; }
@@ -182,7 +182,7 @@ export default function Login() {
           .lg-wrap { flex-direction: column; }
           .lg-wrap { background: #F1F5F9; overflow-x: hidden; }
           .lg-wrap::before { display: none; } .lg-fx { display: none; }
-          .lg-hero { min-height: 340px; flex: 0 0 auto; background: linear-gradient(180deg, rgba(23,64,175,.72) 0%, rgba(29,78,216,.3) 55%, rgba(241,245,249,0) 80%, #F1F5F9 100%), url(/login-bg-sm.jpg) 30% center / cover no-repeat; }
+          .lg-hero { min-height: 340px; flex: 0 0 auto; background: linear-gradient(180deg,rgba(23,64,175,.45),rgba(241,245,249,0) 80%,#F1F5F9),linear-gradient(120deg,#0875df,#39a5f4); }
           .lg-portal-co { white-space: normal; }
           .lg-copy { padding: 24px 20px 0; } .lg-copy h1 { font-size: 26px !important; } .lg-hide-sm { display: none !important; }
           .lg-side { flex: 1 0 auto; padding: 0 16px 32px; margin-top: -70px; position: relative; z-index: 3; }
@@ -195,12 +195,12 @@ export default function Login() {
         {/* LEFT — sunrise over the plant */}
         <div className="lg-hero">
           <div className="lg-copy">
-            <div className="lg-pill" style={{ marginBottom: 14, marginTop: 8 }}><Sun size={13}/> MECHANICAL RELIABILITY · INDUSTRY 4.0</div>
+            <div className="lg-pill" style={{ marginBottom: 14, marginTop: 8 }}><Settings size={13}/> Keeping machinery running at its best</div>
             <h1 style={{ fontSize: 40, lineHeight: 1.12, fontWeight: 900, margin: '0 0 12px', letterSpacing: -.5, textShadow: '0 2px 14px rgba(15,23,42,.25)', maxWidth: 560 }}>
-              Keeping every machine <span style={{ background: 'linear-gradient(90deg,#FDE68A,#FDBA74)', WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }}>moving.</span>
+              Smart maintenance for a <span style={{ background: 'linear-gradient(90deg,#FDE047,#FDBA12)', WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }}>stronger,</span> more efficient plant.
             </h1>
             <p className="lg-hide-sm" style={{ fontSize: 15, lineHeight: 1.6, opacity: .92, margin: '0 0 18px', maxWidth: 520 }}>
-              Conveyors, gearboxes, motors, pumps, water systems and utilities — one place for the {DEPT_NAME} team to plan maintenance, respond to breakdowns and improve equipment reliability.
+              Jobs, tools, spares, PM, attendance and more — one place for the {DEPT_NAME} team to plan, act and improve every day.
             </p>
             <div className="lg-hide-sm" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', maxWidth: 560 }}>
               {AREAS.map(([I, t]) => <span key={t} className="lg-pill"><I size={12}/> {t}</span>)}
@@ -208,16 +208,16 @@ export default function Login() {
           </div>
           <div className="lg-live lg-hide-sm">
             <div className="lg-livecard"><span style={{ width: 34, height: 34, borderRadius: 10, background: '#DCFCE7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><CheckCircle2 size={20} color="#16A34A"/></span>
-              <div><div style={{ fontSize: 11, color: '#64748B' }}>Plant uptime</div><div style={{ fontSize: 19, fontWeight: 900 }}>99.2%</div></div></div>
+              <div><div style={{ fontSize: 11, color: '#64748B' }}>Plant uptime</div><div style={{ fontSize: 19, fontWeight: 900 }}>98.5%</div></div></div>
             <div className="lg-livecard" style={{ animationDelay: '.8s', minWidth: 170 }}><span style={{ width: 34, height: 34, borderRadius: 10, background: '#DBEAFE', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><BarChart3 size={18} color="#2563EB"/></span>
               <div style={{ flex: 1 }}><div style={{ fontSize: 11, color: '#64748B' }}>PM completed</div><div style={{ height: 7, borderRadius: 4, background: '#E2E8F0', marginTop: 6, overflow: 'hidden' }}><div style={{ height: '100%', width: '88%', borderRadius: 4, background: 'linear-gradient(90deg,#2563EB,#0EA5E9)' }}/></div></div></div>
             <div className="lg-livecard" style={{ animationDelay: '1.6s' }}><span style={{ width: 34, height: 34, borderRadius: 10, background: '#FEF3C7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Zap size={18} color="#F59E0B" fill="#F59E0B"/></span>
-              <div><div style={{ fontSize: 11, color: '#64748B' }}>Equipment availability</div><div style={{ fontSize: 19, fontWeight: 900 }}>+12.4% <span style={{ fontSize: 12, color: '#16A34A' }}>▲</span></div></div></div>
+              <div><div style={{ fontSize: 11, color: '#64748B' }}>Mechanical energy today</div><div style={{ fontSize: 19, fontWeight: 900 }}>+8.7% <span style={{ fontSize: 12, color: '#16A34A' }}>▲</span></div></div></div>
           </div>
           <div className="lg-hide-sm" style={{ position: 'relative', zIndex: 2, marginTop: 'auto', padding: '0 56px 28px' }}>
             <div style={{ maxWidth: 520, padding: '12px 16px', borderRadius: 14, background: 'rgba(15,23,42,.45)', border: '1px solid rgba(255,255,255,.18)', backdropFilter: 'blur(8px)', color: '#fff', transition: 'opacity .38s', opacity: visible ? 1 : 0 }}>
-              <div style={{ fontSize: 13, fontStyle: 'italic', lineHeight: 1.5 }}>“{q.text}”</div>
-              {q.author && <div style={{ fontSize: 11, opacity: .75, marginTop: 4 }}>— {q.author}</div>}
+              <div style={{ fontSize: 13, fontStyle: 'italic', lineHeight: 1.5 }}>“Reliable maintenance · Sustainable tomorrow”</div>
+              
             </div>
           </div>
         </div>
@@ -274,7 +274,7 @@ export default function Login() {
             <div style={{ textAlign: 'center', marginTop: 12, fontSize: 11, color: '#94A3B8' }}>No login yet? Ask your Manager / Deputy Manager. · Session ends after 5 minutes of inactivity.</div>
           </div>
           <div className="lg-future">
-            <div className="lg-future-head"><span>Mechanical reliability starts here</span> — ready for it? 🚀</div>
+            <div className="lg-future-head"><span>The future of maintenance is here</span> — ready for it? 🚀</div>
             <div className="lg-tiles">
               {FUTURE.map(([Art, t, sub, c], i) => (
                 <div key={t} className="lg-tile" style={{ animationDelay: `${.15 + i * .1}s` }}>
