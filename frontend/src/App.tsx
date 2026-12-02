@@ -7,6 +7,7 @@ import { startServerWarmup } from './utils/api';
 startServerWarmup();
 import { AuthProvider } from './context/AuthContext';
 import { EmployeeProvider } from './context/EmployeeContext';
+import { AccessConfigProvider } from './context/AccessConfigContext';
 import Layout from './components/layout/Layout';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -74,6 +75,7 @@ export default function App() {
   return (
     <AuthProvider>
       <KeepAlive />
+      <AccessConfigProvider>
       <EmployeeProvider>
       <BrowserRouter>
         <Toaster
@@ -170,6 +172,7 @@ export default function App() {
         </Routes>
       </BrowserRouter>
       </EmployeeProvider>
+      </AccessConfigProvider>
     </AuthProvider>
   );
 }

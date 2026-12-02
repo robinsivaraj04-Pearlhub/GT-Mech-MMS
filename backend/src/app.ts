@@ -43,6 +43,7 @@ import sparePartRoutes from './routes/spareParts';
 import spareIssueRoutes from './routes/spareIssues';
 import qualityRoutes from './routes/quality';
 import reportEmailRoutes from './routes/reportEmail';
+import accessConfigRoutes from './routes/accessConfig';
 const CLIENT_ORIGIN = process.env.CLIENT_URL || 'http://localhost:3000';
 if (!process.env.CLIENT_URL) {
   console.warn('⚠️  CLIENT_URL is not set — CORS is falling back to localhost:3000. Set it in production.');
@@ -119,6 +120,7 @@ app.use('/api/spare-parts',sparePartRoutes);
 app.use('/api/spare-issues',spareIssueRoutes);   // spare issue slips = spare consumption
 app.use('/api/quality',qualityRoutes);
 app.use('/api/report-email',reportEmailRoutes);
+app.use('/api/access-config',accessConfigRoutes);
 app.use((req,res)=>res.status(404).json({message:`Route ${req.originalUrl} not found`}));
 // Catch-all error handler — keeps one failing request from taking the server down.
 app.use((err: any, req: Request, res: Response, _next: NextFunction) => {

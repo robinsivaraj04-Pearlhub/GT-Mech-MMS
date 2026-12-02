@@ -1,9 +1,11 @@
 ﻿import { useState, useEffect } from 'react';
-import { User, Bell, Shield, Database, Globe, Save, Check } from 'lucide-react';
+import { User, Bell, Shield, Database, Globe, Save, Check, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLocation } from 'react-router-dom';
 import { useEmployees } from '../context/EmployeeContext';
 import DbUsage from '../components/system/DbUsage';
+import { useAccessConfig, DEFAULT_ACCESS_CONFIG } from '../context/AccessConfigContext';
+import type { AccessLevel, RoleAccessConfig } from '../config/access';
 
 const LANGUAGES = ['English', 'Tamil (தமிழ்)', 'Hindi'];
 const THEMES = ['Dark (Default)', 'Light', 'System'];
@@ -12,7 +14,7 @@ export default function Settings() {
   const { user, updateUser } = useAuth();
   const { employees } = useEmployees();
   const location = useLocation();
-  const [tab, setTab] = useState<'profile' | 'notifications' | 'security' | 'system' | 'database'>((location.state as any)?.tab ?? 'profile');
+  const [tab, setTab] = useState<'profile' | 'notifications' | 'security' | 'system' | 'database' | 'access'>((location.state as any)?.tab ?? 'profile');
   const [saved, setSaved] = useState(false);
 
   // Linked employee state (by empId)
@@ -100,7 +102,8 @@ export default function Settings() {
           { key: 'notifications', label: 'Notifications', icon: <Bell size={13} /> },
           { key: 'security', label: 'Security', icon: <Shield size={13} /> },
           { key: 'system', label: 'System', icon: <Database size={13} /> },
-          ...(['manager', 'deputy_manager'].includes(user?.role || '') ? [{ key: 'database', label: 'Database usage', icon: <Database size={13} /> }] : []),
+          ...(['super_admin', 'manager', 'deputy_manager'].includes(user?.role || '') ? [{ key: 'database', label: 'Database usage', icon: <Database size={13} /> }] : []),
+          ...(['super_admin', 'manager'].includes(user?.role || '') ? [{ key: 'access', label: 'Access Control', icon: <Lock size={13} /> }] : []),
         ].map(t => (
           <button key={t.key} onClick={() => setTab(t.key as any)} style={{
             padding: '7px 16px', borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 500,
@@ -298,7 +301,9 @@ export default function Settings() {
         </div>
       )}
 
-      {tab === 'database' && ['manager', 'deputy_manager'].includes(user?.role || '') && <DbUsage/>}
+      {tab === 'database' && ['super_admin', 'manager', 'deputy_manager'].includes(user?.role || '') && <DbUsage/>}
+
+      {tab === 'access' && ['super_admin', 'manager'].includes(user?.role || '') && <AccessControlTab />}
 
       {tab === 'system' && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
@@ -404,5 +409,190 @@ function ChangePasswordCard() {
       {msg && <div style={{ fontSize: 12, marginBottom: 12, color: msg.ok ? '#15803d' : '#b91c1c' }}>{msg.text}</div>}
       <button type="submit" className="btn-primary" disabled={busy} style={{ fontSize: 12 }}>{busy ? 'Saving…' : 'Update Password'}</button>
     </form>
+  );
+}
+
+// ── Access Control Tab ────────────────────────────────────────────────────────
+
+const AC_MODULES = [
+  { key: 'employees',    label: 'Employee Profiles',           group: 'People & HR' },
+  { key: 'attendance',   label: 'Attendance',                  group: 'People & HR' },
+  { key: 'org-chart',    label: 'Org Chart & Team Summary',    group: 'People & HR' },
+  { key: 'manpower',     label: 'Shift & Skills Matrix',       group: 'People & HR' },
+  { key: 'training',     label: 'Training',                    group: 'People & HR' },
+  { key: 'task-list',    label: 'Task List',                   group: 'Operations' },
+  { key: 'maintenance',  label: 'Job Tracker & Maintenance',   group: 'Operations' },
+  { key: 'safety',       label: 'Safety & PPE',                group: 'Operations' },
+  { key: 'iso',          label: 'ISO & Quality Module',        group: 'Operations' },
+  { key: 'assets',       label: 'Assets & Machines',           group: 'Assets & Maintenance' },
+  { key: 'spare-parts',  label: 'Spare Parts & Consumption',   group: 'Assets & Maintenance' },
+  { key: 'projects',     label: 'Projects',                    group: 'Assets & Maintenance' },
+  { key: 'purchase',     label: 'Purchase (RFQ / PO)',         group: 'Procurement' },
+  { key: 'outsource',    label: 'Outsource & Contracts',       group: 'Procurement' },
+  { key: 'equipment',    label: 'Equipment & Rental',          group: 'Procurement' },
+  { key: 'energy',       label: 'Energy (HV/LV Load Cards)',   group: 'Energy' },
+  { key: 'finance',      label: 'Finance & Budgeting',         group: 'Finance & Reporting' },
+  { key: 'reports',      label: 'Reports',                     group: 'Finance & Reporting' },
+  { key: 'activity-log', label: 'Activity Log',                group: 'Finance & Reporting' },
+];
+
+const AC_ROLES: { key: keyof RoleAccessConfig; label: string; color: string }[] = [
+  { key: 'deputy_manager', label: 'Deputy Manager', color: '#7c3aed' },
+  { key: 'shift_engineer', label: 'Engineer',        color: '#0369a1' },
+  { key: 'guest',          label: 'Team Member',     color: '#0f766e' },
+];
+
+function AccessToggle({ value, onChange }: { value: AccessLevel; onChange: (v: AccessLevel) => void }) {
+  const opts: { v: AccessLevel; label: string; active: { bg: string; color: string } }[] = [
+    { v: 'full', label: 'Full', active: { bg: '#dcfce7', color: '#16a34a' } },
+    { v: 'view', label: 'View', active: { bg: '#dbeafe', color: '#2563eb' } },
+    { v: 'none', label: 'None', active: { bg: '#fee2e2', color: '#dc2626' } },
+  ];
+  return (
+    <div style={{ display: 'flex', borderRadius: 6, overflow: 'hidden', border: '1px solid #e2e8f0' }}>
+      {opts.map((o, i) => (
+        <button
+          key={o.v}
+          onClick={() => onChange(o.v)}
+          style={{
+            padding: '4px 10px', border: 'none',
+            borderRight: i < 2 ? '1px solid #e2e8f0' : undefined,
+            cursor: 'pointer', fontSize: 11,
+            fontWeight: value === o.v ? 700 : 400,
+            background: value === o.v ? o.active.bg : '#f8fafc',
+            color: value === o.v ? o.active.color : '#94a3b8',
+            transition: 'all 0.15s',
+          }}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function AccessControlTab() {
+  const { config, loading, saveConfig } = useAccessConfig();
+  const [draft, setDraft] = useState<RoleAccessConfig>(config);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => { setDraft(config); }, [config]);
+
+  const setLevel = (role: keyof RoleAccessConfig, mod: string, level: AccessLevel) => {
+    setDraft(prev => ({ ...prev, [role]: { ...prev[role], [mod]: level } }));
+    setSaved(false);
+  };
+
+  const handleSave = async () => {
+    setSaving(true); setError('');
+    try {
+      await saveConfig(draft);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    } catch (e: any) { setError(e.message); }
+    setSaving(false);
+  };
+
+  const handleReset = () => { setDraft(DEFAULT_ACCESS_CONFIG); setSaved(false); };
+
+  const groups = [...new Set(AC_MODULES.map(m => m.group))];
+
+  if (loading) return <div style={{ padding: 24, color: '#94a3b8', fontSize: 13 }}>Loading access config…</div>;
+
+  return (
+    <div>
+      {/* Header card */}
+      <div className="glass-card" style={{ padding: '16px 20px', marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: '#1e293b', marginBottom: 3 }}>Role Access Control</div>
+          <div style={{ fontSize: 12, color: '#64748b' }}>
+            Set permissions for each role. <strong>Super Admin</strong> and <strong>Manager</strong> always have full access to everything.
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <button
+            onClick={handleReset}
+            style={{ padding: '7px 14px', borderRadius: 7, border: '1px solid #e2e8f0', background: '#f8fafc', color: '#64748b', cursor: 'pointer', fontSize: 12, fontWeight: 500 }}
+          >
+            Reset Defaults
+          </button>
+          <button
+            onClick={handleSave}
+            disabled={saving}
+            className="btn-primary"
+            style={{ fontSize: 12, padding: '7px 20px', display: 'flex', alignItems: 'center', gap: 6 }}
+          >
+            {saved ? <Check size={13} /> : <Save size={13} />}
+            {saving ? 'Saving…' : saved ? 'Saved!' : 'Save Changes'}
+          </button>
+        </div>
+        {error && <div style={{ width: '100%', fontSize: 12, color: '#dc2626', background: '#fee2e2', padding: '8px 12px', borderRadius: 6 }}>{error}</div>}
+      </div>
+
+      {/* Matrix table */}
+      <div className="glass-card" style={{ overflow: 'hidden' }}>
+        {/* Column headers */}
+        <div style={{
+          display: 'grid', gridTemplateColumns: '1fr repeat(3, 170px)',
+          background: '#f1f5f9', padding: '10px 20px',
+          borderBottom: '1px solid #e2e8f0',
+        }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: '#64748b' }}>Module / Page</div>
+          {AC_ROLES.map(r => (
+            <div key={r.key} style={{ fontSize: 12, fontWeight: 700, color: r.color, textAlign: 'center' }}>{r.label}</div>
+          ))}
+        </div>
+
+        {/* Module rows grouped */}
+        {groups.map((group, gi) => (
+          <div key={group}>
+            {/* Group header */}
+            <div style={{
+              padding: '7px 20px',
+              background: '#f8fafc',
+              borderTop: gi > 0 ? '1px solid #e2e8f0' : undefined,
+            }}>
+              <span style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: 1 }}>{group}</span>
+            </div>
+
+            {/* Rows */}
+            {AC_MODULES.filter(m => m.group === group).map((mod, i) => (
+              <div key={mod.key} style={{
+                display: 'grid', gridTemplateColumns: '1fr repeat(3, 170px)',
+                padding: '9px 20px', alignItems: 'center',
+                borderTop: '1px solid #f1f5f9',
+                background: i % 2 === 0 ? '#ffffff' : '#fafafa',
+              }}>
+                <div style={{ fontSize: 13, color: '#374151', fontWeight: 500 }}>{mod.label}</div>
+                {AC_ROLES.map(r => (
+                  <div key={r.key} style={{ display: 'flex', justifyContent: 'center' }}>
+                    <AccessToggle
+                      value={(draft[r.key][mod.key] ?? 'full') as AccessLevel}
+                      onChange={level => setLevel(r.key, mod.key, level)}
+                    />
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+
+      {/* Legend */}
+      <div style={{ marginTop: 12, display: 'flex', gap: 20, padding: '8px 4px', flexWrap: 'wrap' }}>
+        {[
+          { label: 'Full Access', desc: 'Can view, create, edit & delete',  bg: '#dcfce7', color: '#16a34a' },
+          { label: 'View Only',   desc: 'Can see data but cannot modify',    bg: '#dbeafe', color: '#2563eb' },
+          { label: 'No Access',   desc: 'Hidden from sidebar & page blocked', bg: '#fee2e2', color: '#dc2626' },
+        ].map(l => (
+          <div key={l.label} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ padding: '3px 10px', borderRadius: 5, background: l.bg, color: l.color, fontSize: 11, fontWeight: 600 }}>{l.label}</span>
+            <span style={{ fontSize: 11, color: '#64748b' }}>{l.desc}</span>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

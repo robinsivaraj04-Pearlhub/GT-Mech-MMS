@@ -9,6 +9,7 @@ import {
   Briefcase, Truck, Fuel, ShoppingCart, Hammer, UserCheck, HardHat, KeyRound, ListTodo, Repeat,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useAccessConfig } from '../../context/AccessConfigContext';
 import { canSeePage } from '../../config/access';
 import { DEPT_ABBR, DEPT_NAME } from '../../config/dept';
 
@@ -138,10 +139,11 @@ export default function Sidebar({ collapsed, onToggle, isMobile, mobileOpen }: S
     return [...new Set(['Maintenance', ...(cur ? [cur.label] : [])])];
   });
   const { user } = useAuth();
+  const { config } = useAccessConfig();
   // Hide pages this role can't open (groups with no allowed pages disappear)
   const visibleItems = navItems
-    .map(item => item.children ? { ...item, children: item.children.filter(c => canSeePage(user?.role, c.path)) } : item)
-    .filter(item => item.children ? item.children.length > 0 : canSeePage(user?.role, item.path || ''));
+    .map(item => item.children ? { ...item, children: item.children.filter(c => canSeePage(user?.role, c.path, config)) } : item)
+    .filter(item => item.children ? item.children.length > 0 : canSeePage(user?.role, item.path || '', config));
 
   const toggleGroup = (label: string) => {
     setOpenGroups(prev => prev.includes(label) ? prev.filter(g => g !== label) : [...prev, label]);
