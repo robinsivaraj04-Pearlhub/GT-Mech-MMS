@@ -1,13 +1,14 @@
 import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Eye, EyeOff, Zap, Shield, Lock, User, AlertCircle, Cog, Gauge, HardHat, ArrowRight, Wifi, Package, Droplets, Settings2 } from 'lucide-react';
+import { Eye, EyeOff, Zap, Shield, Lock, User, AlertCircle, Cog, Gauge, HardHat, ArrowRight, Wifi, Flame, Layers, Scissors, Bot } from 'lucide-react';
 import { DEPT_NAME, COMPANY_NAME, COMPANY_LOC } from '../config/dept';
 
 // three.js scene is loaded on its own so the sign-in form appears instantly
-const MechScene3D = lazy(() => import('../components/login/MechScene3D'));
+const GlassLineScene3D = lazy(() => import('../components/login/GlassLineScene3D'));
 
-// Login: live 3D mechanical plant (motor → gearbox → conveyor, IoT sensors) behind the headline on the left,
+// Login: live 3D solar-glass line (furnace → rolling → annealing lehr → inspection → cutting → robot stacking, IoT sensors)
+// with a maintenance technician in full PPE on the left,
 // brand, sign-in card and future-of-maintenance tiles on the right.
 
 const QUOTES = [
@@ -17,7 +18,7 @@ const QUOTES = [
   { text: 'Quality means doing it right when no one is looking.', author: 'Henry Ford' },
   { text: 'Excellence is never an accident — it is the result of high intention and skilful execution.', author: 'Aristotle' },
 ];
-const AREAS: [typeof Zap, string][] = [[Package, 'Conveyors'], [Cog, 'Gearboxes'], [Droplets, 'Pumps & Compressors'], [Settings2, 'Hydraulics & Pneumatics'], [Wifi, 'IoT Condition Monitoring'], [HardHat, 'Safety']];
+const AREAS: [typeof Zap, string][] = [[Flame, 'Furnace & Melting'], [Layers, 'Rolling & Annealing'], [Scissors, 'Cutting Line'], [Bot, 'Robotic Handling'], [Wifi, 'IoT Condition Monitoring'], [HardHat, 'Safety First']];
 
 // ── Future-of-maintenance illustrations (original SVG, animated) ──
 const RobotArm = () => (
@@ -122,6 +123,9 @@ export default function Login() {
           background: linear-gradient(180deg, rgba(6,22,48,.92) 0%, rgba(6,22,48,.55) 30%, rgba(6,22,48,0) 48%),
                       linear-gradient(90deg, rgba(6,22,48,0) 55%, rgba(6,22,48,.35) 100%); }
         .lg-3d { position: absolute; inset: 0; z-index: 0; transition: opacity 1.2s ease; }
+        .lg-quote { padding: 0 24px 56px calc(min(56vh, 560px) * .52 + 34px); }
+        .m3d-person .m3d-chip { border-style: dashed; bottom: auto; top: -14px; transform: none; } .m3d-person .m3d-stem { display: none; }
+        @media (max-width: 1500px) { .m3d-label:nth-of-type(4) { display: none; } }
         .m3d { position: absolute; inset: 0; pointer-events: none; }
         .m3d-label { position: absolute; left: 0; top: 0; will-change: transform; transition: opacity .3s; }
         .m3d-chip { position: absolute; left: 0; bottom: 26px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; white-space: nowrap;
@@ -182,7 +186,7 @@ export default function Login() {
           .lg-wrap { background: linear-gradient(180deg, #0B2548 0, #0B2548 380px, #F1F5F9 470px); overflow-x: hidden; }
           .lg-wrap::before { background: linear-gradient(180deg, rgba(6,22,48,.9) 0%, rgba(6,22,48,.35) 120px, rgba(6,22,48,0) 200px); height: 380px; }
           .lg-3d { bottom: auto; height: 400px; }
-          .m3d-chip { font-size: 9.5px; padding: 3px 7px; } .m3d-label:not(:nth-of-type(2)):not(:nth-of-type(4)) { display: none; }
+          .m3d-chip { font-size: 9.5px; padding: 3px 7px; } .m3d-label:not(:nth-of-type(3)) { display: none; }
           .lg-hero { min-height: 380px; flex: 0 0 auto; }
           .lg-portal-co { white-space: normal; }
           .lg-copy { padding: 24px 20px 0; } .lg-copy h1 { font-size: 26px !important; } .lg-hide-sm { display: none !important; }
@@ -193,24 +197,24 @@ export default function Login() {
 
       <div className="lg-wrap">
         <div className="lg-3d" style={{ opacity: sceneReady ? 1 : 0 }}>
-          <Suspense fallback={null}><MechScene3D onReady={onSceneReady}/></Suspense>
+          <Suspense fallback={null}><GlassLineScene3D onReady={onSceneReady}/></Suspense>
         </div>
-        {/* LEFT — live 3D plant: motor → gearbox → conveyor, IoT sensors */}
+        {/* LEFT — live 3D solar-glass line + technician */}
         <div className="lg-hero">
           <div className="lg-copy">
-            <div className="lg-pill" style={{ marginBottom: 14, marginTop: 8 }}><Cog size={13} className="lg-spin"/> Industry 4.0 · Smart mechanical maintenance</div>
+            <div className="lg-pill" style={{ marginBottom: 14, marginTop: 8 }}><Cog size={13} className="lg-spin"/> Solar glass manufacturing · Industry 4.0</div>
             <h1 style={{ fontSize: 40, lineHeight: 1.12, fontWeight: 900, margin: '0 0 12px', letterSpacing: -.5, textShadow: '0 2px 14px rgba(15,23,42,.25)', maxWidth: 560 }}>
-              Keep every <span style={{ background: 'linear-gradient(90deg,#FDE68A,#FBBF24 40%,#22D3EE)', WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }}>gear, belt &amp; bearing</span> running.
+              From <span style={{ background: 'linear-gradient(90deg,#FDBA74,#FBBF24 40%,#22D3EE)', WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }}>furnace to robot</span>, every line running.
             </h1>
             <p className="lg-hide-sm" style={{ fontSize: 15, lineHeight: 1.6, opacity: .92, margin: '0 0 18px', maxWidth: 520 }}>
-              Conveyors, gearboxes, pumps and drives — watched by IoT sensors, planned with PM, fixed before they fail. One place for the {DEPT_NAME} team to plan, act and improve every day.
+              Melting, rolling, annealing, cutting and robotic stacking of solar glass — watched by IoT sensors, planned with PM and fixed before it fails. One place for the {DEPT_NAME} team to plan, act and improve every day.
             </p>
             <div className="lg-hide-sm" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', maxWidth: 560 }}>
               {AREAS.map(([I, t]) => <span key={t} className="lg-pill"><I size={12}/> {t}</span>)}
             </div>
           </div>
-          <div className="lg-hide-sm" style={{ position: 'relative', zIndex: 2, marginTop: 'auto', padding: '0 56px 28px', pointerEvents: 'auto' }}>
-            <div style={{ maxWidth: 520, padding: '12px 16px', borderRadius: 14, background: 'rgba(6,22,48,.6)', border: '1px solid rgba(147,197,253,.25)', backdropFilter: 'blur(8px)', color: '#fff', transition: 'opacity .38s', opacity: visible ? 1 : 0 }}>
+          <div className="lg-hide-sm lg-quote" style={{ position: 'relative', zIndex: 2, marginTop: 'auto', pointerEvents: 'auto' }}>
+            <div style={{ maxWidth: 440, padding: '12px 16px', borderRadius: 14, background: 'rgba(6,22,48,.6)', border: '1px solid rgba(147,197,253,.25)', backdropFilter: 'blur(8px)', color: '#fff', transition: 'opacity .38s', opacity: visible ? 1 : 0 }}>
               <div style={{ fontSize: 13, fontStyle: 'italic', lineHeight: 1.5 }}>“{q.text}”</div>
               {q.author && <div style={{ fontSize: 11, opacity: .75, marginTop: 4 }}>— {q.author}</div>}
             </div>
