@@ -99,6 +99,15 @@ const iconBtn = (color: string): React.CSSProperties => ({
   borderRadius:6, color:`rgb(${color})`, cursor:'pointer', display:'flex', alignItems:'center', gap:3,
 });
 
+const MECH_DESIGNATIONS = ['Manager','Deputy Manager','Shift Engineer','General Engineer','Junior Engineer','Supervisor','Technician','Apprentice'];
+const MECH_DEPARTMENTS   = ['Mechanical & Utility','Production','Quality','HSE/Safety','Administration','Finance','HR','Other'];
+const GRADES             = ['G10','G9','G8','G7','G6','G5','G4','G3','G2'];
+const EMPLOYEE_TYPES     = ['Permanent','Contract','Temporary','Probation','Trainee'];
+const DESIG_SENIORITY: Record<string,number> = {
+  'Manager':8,'Deputy Manager':7,'Shift Engineer':6,'General Engineer':5,
+  'Junior Engineer':4,'Supervisor':3,'Technician':2,'Apprentice':1,
+};
+
 export default function EmployeeProfile() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -747,14 +756,49 @@ export default function EmployeeProfile() {
             <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
               {secHdr('Identity & Role', <User size={12}/>)}
               <div style={r3}>
-                <TI label="Designation" field="designation" form={personalForm} setForm={setPersonalForm}/>
-                <TI label="Department" field="department" form={personalForm} setForm={setPersonalForm}/>
+                <F label="Designation">
+                  <select style={inp} value={personalForm.designation||''} onChange={e => setPersonalForm(p=>({...p,designation:e.target.value}))}>
+                    <option value="">— Select —</option>
+                    {MECH_DESIGNATIONS.map(d=><option key={d} value={d}>{d}</option>)}
+                  </select>
+                </F>
+                <F label="Department">
+                  <select style={inp} value={personalForm.department||'Mechanical & Utility'} onChange={e => setPersonalForm(p=>({...p,department:e.target.value}))}>
+                    {MECH_DEPARTMENTS.map(d=><option key={d} value={d}>{d}</option>)}
+                  </select>
+                </F>
                 <TI label="Section" field="section" form={personalForm} setForm={setPersonalForm}/>
               </div>
               <div style={r3}>
-                <TI label="Reporting Manager" field="reportingManager" form={personalForm} setForm={setPersonalForm}/>
-                <TI label="Employee Type" field="employeeType" form={personalForm} setForm={setPersonalForm}/>
-                <TI label="Grade" field="grade" form={personalForm} setForm={setPersonalForm}/>
+                <F label="Reporting Manager">
+                  <select style={inp} value={personalForm.reportingManager||''} onChange={e => setPersonalForm(p=>({...p,reportingManager:e.target.value}))}>
+                    <option value="">— None / Select —</option>
+                    {employees
+                      .filter(e => {
+                        if (e.id === emp.id) return false;
+                        if (e.status === 'resigned') return false;
+                        const mySeniority = DESIG_SENIORITY[personalForm.designation||''] ?? 0;
+                        const theirSeniority = DESIG_SENIORITY[e.designation||''] ?? 0;
+                        return mySeniority === 0 || theirSeniority > mySeniority;
+                      })
+                      .sort((a,b) => (DESIG_SENIORITY[b.designation||'']||0) - (DESIG_SENIORITY[a.designation||'']||0))
+                      .map(e => (
+                        <option key={e.id} value={e.name}>{e.name} — {e.designation || e.empId}</option>
+                      ))}
+                  </select>
+                </F>
+                <F label="Employee Type">
+                  <select style={inp} value={personalForm.employeeType||''} onChange={e => setPersonalForm(p=>({...p,employeeType:e.target.value}))}>
+                    <option value="">— Select —</option>
+                    {EMPLOYEE_TYPES.map(t=><option key={t} value={t}>{t}</option>)}
+                  </select>
+                </F>
+                <F label="Grade">
+                  <select style={inp} value={personalForm.grade||''} onChange={e => setPersonalForm(p=>({...p,grade:e.target.value}))}>
+                    <option value="">— Select —</option>
+                    {GRADES.map(g=><option key={g} value={g}>{g}</option>)}
+                  </select>
+                </F>
               </div>
               <div style={r2}><F label="Status"><select style={inp} value={personalForm.status||'active'} onChange={e => setPersonalForm(p=>({...p,status:e.target.value as any}))}>
                 <option value="active">Active</option><option value="on_leave">On Leave</option><option value="suspended">Suspended</option><option value="resigned">Resigned</option><option value="not_joined">Not Yet Joined</option>
